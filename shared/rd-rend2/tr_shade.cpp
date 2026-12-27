@@ -2035,7 +2035,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 						uniformDataWriter.SetUniformVec4(UNIFORM_CUBEMAPINFO, vec);
 					}
 
-					if (r_ssao->integer && tr.world && backEnd.framePostProcessed == qfalse)
+					if (r_ssao->integer > 1 && tr.world && backEnd.framePostProcessed == qfalse)
 						samplerBindingsWriter.AddStaticImage(tr.screenSsaoImage, TB_SSAOMAP);
 					else if (r_ssao->integer)
 						samplerBindingsWriter.AddStaticImage(tr.whiteImage, TB_SSAOMAP);
@@ -2118,6 +2118,90 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 }
 
 /*
+=================
+RB_SSRFill
+
+Writes the surface into the reflection mask, or saber blades into the depth
+copy the reflection rays are tested against.
+=================
+*/
+static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *vertexArrays )
+{
+	Allocator& frameAllocator = *backEndData->perFrameMemory;
+
+	vertexAttribute_t attribs[ATTR_INDEX_MAX] = {};
+	GL_VertexArraysToAttribs(attribs, ARRAY_LEN(attribs), vertexArrays);
+
+	const bool lines = backEnd.ssrFill == SSRFILL_LINES;
+	// grates: the holes do not reflect
+	shaderStage_t *cutout = nullptr;
+	AlphaTestType cutoutType = ALPHA_TEST_NONE;
+	for (int i = 0; i < input->numPasses && !lines && !cutout; i++)
+	{
+		if (!input->xstages[i])
+			continue;
+		cutoutType = R_SSRCutout(input->shader, input->xstages[i]);
+		if (cutoutType != ALPHA_TEST_NONE)
+			cutout = input->xstages[i];
+	}
+	const vec4_t color = {
+		lines ? (float)SSRCLASS_LINES : (float)input->shader->ssrClass,
+		lines ? 0.0f : input->shader->ssrReflectivity * r_ssrSurface[input->shader->ssrClass]->value,
+		fmodf(backEnd.refdef.floatTime, 3600.0f),
+		(float)cutoutType
+	};
+
+	shaderProgram_t *sp = &tr.ssrMaskShader[cutout ? 1 : 0];
+	UniformDataWriter uniformDataWriter;
+	uniformDataWriter.Start(sp);
+	uniformDataWriter.SetUniformVec4(UNIFORM_COLOR, color);
+
+	SamplerBindingsWriter samplerBindingsWriter;
+	if (cutout)
+	{
+		vec4_t texMatrix;
+		vec4_t texOffTurb;
+		ComputeTexMods(cutout, TB_DIFFUSEMAP, texMatrix, texOffTurb);
+		uniformDataWriter.SetUniformVec4(UNIFORM_DIFFUSETEXMATRIX, texMatrix);
+		uniformDataWriter.SetUniformVec4(UNIFORM_DIFFUSETEXOFFTURB, texOffTurb);
+		samplerBindingsWriter.AddStaticImage(cutout->bundle[0].image[0], 0);
+	}
+
+	const UniformBlockBinding uniformBlockBindings[] = {
+		GetCameraBlockUniformBinding(backEnd.currentEntity),
+		GetEntityBlockUniformBinding(backEnd.currentEntity)
+	};
+
+	DrawItem item = {};
+	item.samplerBindings = samplerBindingsWriter.Finish(
+		frameAllocator, &item.numSamplerBindings);
+	if (lines)
+	{
+		item.renderState.stateBits = GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
+		item.renderState.cullType = CT_TWO_SIDED;
+	}
+	else
+	{
+		item.renderState.stateBits = GLS_POLYGON_OFFSET_FILL;
+		item.renderState.cullType = RB_GetCullType(
+			&backEnd.viewParms, backEnd.currentEntity, input->shader->cullType);
+	}
+	item.renderState.depthRange = RB_GetDepthRange(backEnd.currentEntity, input->shader);
+	item.program = sp;
+	item.ibo = input->externalIBO ? input->externalIBO : backEndData->currentFrame->dynamicIbo;
+	item.uniformData = uniformDataWriter.Finish(frameAllocator);
+
+	DrawItemSetVertexAttributes(
+		item, attribs, vertexArrays->numVertexArrays, frameAllocator);
+	DrawItemSetUniformBlockBindings(
+		item, uniformBlockBindings, frameAllocator);
+
+	RB_FillDrawCommand(item.draw, GL_TRIANGLES, 1, input);
+
+	RB_AddDrawItem(backEndData->currentPass, RB_CreateSortKey(item, 0, 1), item);
+}
+
+/*
 ** RB_StageIteratorGeneric
 */
 void RB_StageIteratorGeneric( void )
@@ -2170,7 +2254,11 @@ void RB_StageIteratorGeneric( void )
 		CalculateVertexArraysFromVBO(vertexAttribs, glState.currentVBO, &vertexArrays);
 	}
 
-	if ( backEnd.depthFill )
+	if ( backEnd.ssrFill )
+	{
+		RB_SSRFill( input, &vertexArrays );
+	}
+	else if ( backEnd.depthFill )
 	{
 		RB_IterateStagesGeneric( input, &vertexArrays );
 	}

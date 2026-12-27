@@ -4083,6 +4083,231 @@ Returns a freshly allocated shader with all the needed info
 from the current global working shader
 =========================
 */
+#define SSR_MATERIAL_MASK	0x1f	// same values as code/game/surfaceflags.h
+enum
+{
+	SSR_MAT_SOLIDMETAL = 3, SSR_MAT_HOLLOWMETAL = 4, SSR_MAT_SHORTGRASS = 5,
+	SSR_MAT_LONGGRASS = 6, SSR_MAT_DIRT = 7, SSR_MAT_SAND = 8, SSR_MAT_GRAVEL = 9,
+	SSR_MAT_GLASS = 10, SSR_MAT_CONCRETE = 11, SSR_MAT_MARBLE = 12, SSR_MAT_WATER = 13, SSR_MAT_SNOW = 14,
+	SSR_MAT_ICE = 15, SSR_MAT_MUD = 17, SSR_MAT_BPGLASS = 18, SSR_MAT_ROCK = 23,
+	SSR_MAT_TILES = 26, SSR_MAT_CARPET = 27
+};
+
+/*
+=================
+R_ClassifyShaderForSSR
+
+The original art has no roughness maps, so guess from what the shader does have:
+the footstep/impact material, environment mapped stages and the name.
+=================
+*/
+// Which texels of a grate are metal. Some have no alpha test and only blend the holes in,
+// yet write depth there as well.
+AlphaTestType R_SSRCutout( const shader_t *sh, const shaderStage_t *stage )
+{
+	if (stage->alphaTestType != ALPHA_TEST_NONE)
+		return stage->alphaTestType;
+	if (sh->sort == SS_SEE_THROUGH && (stage->stateBits & GLS_DEPTHMASK_TRUE) && !stage->bundle[0].isLightmap)
+	{
+		if ((stage->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA)
+			return ALPHA_TEST_GE128;
+		if ((stage->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_SRC_ALPHA)
+			return ALPHA_TEST_LT128;
+	}
+	return ALPHA_TEST_NONE;
+}
+
+static bool R_ShaderNameHas( const char *const *words )
+{
+	for (; *words; words++)
+	{
+		if (Q_stristr(shader.name, *words))
+			return true;
+	}
+	return false;
+}
+
+static void R_ClassifyShaderForSSR( void )
+{
+	static const char *const dullNames[] = {
+		"skies/", "system/", "decal", "dust", "carpet", "curtain", "cloth", "canvas", "fabric",
+		"wood", "bark", "tree", "vine", "sand", "snow", "sky", "fog", "beam", "flare",
+		"/light", "_light", "water", "wfall", "waterf", "lava", "tauntaun", "plant", "fern", "bone",
+		"_screen", "_glow", "bulb", nullptr };
+	static const char *const obsidianNames[] = { "obsidian", "marble", nullptr };
+	static const char *const groundNames[] = {
+		"ground", "leaves", "grass", "mud", "dirt", "moss", "jungle", nullptr };
+	static const char *const stoneNames[] = {
+		"stone", "rock", "terrain", "shale", "concrete", "temple", "boulder", "cliff", "brick",
+		"gardenwall", "strius", "yavin/ymix", "korriban/", "cave", "block",
+		"yavin/marbly", "yavin/supports", "yavin/ceiling", "yavin/paved", "yavin/stair", "yavin/door_", nullptr };
+	static const char *const metalNames[] = {
+		"metal", "panel", "steel", "chrome", "garrison", "imperial/", "vjun/", "impdetention/",
+		"doomgiver/", "bespin/", "wedge/", "factory/", "rail/", "byss/", "danger/", "kejim/",
+		"hoth/", "h_evil/", "cairn/", "narshaddaa/", "nar_hideout/", "ships/", nullptr };
+	// only for models: railings, machines, ships and furniture, textures of the same maps are walls
+	static const char *const modelMetalNames[] = {
+		"desert/", "imp_mine/", "imp_detention/", "roof_top/", "taspir/", "cinematics/",
+		"bounty/", "nar_shaddar/", "ypboxill", "rocky_ruins/pipe", "rocky_ruins/portcullis",
+		"rocky_ruins/switch", "rocky_ruins/monitor", "rocky_ruins/floor_grate", nullptr };
+	static const char *const lampNames[] = { "light_post", "light_base", "brace_new_light", nullptr };
+	static const char *const grateNames[] = { "grate", "grating", "grill", "mesh", nullptr };
+
+	shader.ssrClass = SSRCLASS_WATER;
+	shader.ssrReflectivity = 0.0f;
+
+	const bool model = !Q_stricmpn(shader.name, "models/map_objects/", 19);
+	if (shader.isSky || shader.polygonOffset || shader.useDistortion ||
+		(!model && Q_stricmpn(shader.name, "textures/", 9)))
+		return;
+
+	const int material = shader.surfaceFlags & SSR_MATERIAL_MASK;
+	if (material == SSR_MAT_WATER)
+	{
+		shader.ssrReflectivity = 0.95f;
+		return;
+	}
+
+	bool environment = false;
+	bool cutout = false;
+	for (int i = 0; i < MAX_SHADER_STAGES; i++)
+	{
+		if (!stages[i].active)
+			continue;
+		// blades growing on the ground are separate geometry
+		if (stages[i].ss && stages[i].ss->type != SURFSPRITE_NONE)
+			continue;
+		if (R_SSRCutout(&shader, &stages[i]) != ALPHA_TEST_NONE)
+			cutout = true;
+		for (int b = 0; b < NUM_TEXTURE_BUNDLES; b++)
+		{
+			if (stages[i].bundle[b].image[0] &&
+				stages[i].bundle[b].tcGen >= TCGEN_ENVIRONMENT_MAPPED &&
+				stages[i].bundle[b].tcGen <= TCGEN_ENVIRONMENT_MAPPED_SP_FP)
+				environment = true;
+		}
+	}
+
+	// metal grates and fences, ssrmask.glsl leaves the holes out. Leaves and flags are no metal.
+	if (cutout)
+	{
+		if (shader.sort <= SS_SEE_THROUGH && !R_ShaderNameHas(dullNames) &&
+			(material == SSR_MAT_SOLIDMETAL || material == SSR_MAT_HOLLOWMETAL || R_ShaderNameHas(grateNames)))
+		{
+			shader.ssrClass = SSRCLASS_METAL;
+			shader.ssrReflectivity = 0.85f;
+		}
+		return;
+	}
+
+	// window panes of models have no material, only a name and something to see through
+	if (material == SSR_MAT_GLASS || material == SSR_MAT_BPGLASS ||
+		(shader.sort > SS_OPAQUE && Q_stristr(shader.name, "glass") && !Q_stristr(shader.name, "broken")))
+	{
+		// above 0.9 ssr.glsl takes it for glass and not for a polished floor
+		shader.ssrClass = SSRCLASS_POLISHED;
+		shader.ssrReflectivity = 0.95f;
+		return;
+	}
+
+	// blended layers, their surface is somewhere below
+	if (shader.sort > SS_OPAQUE)
+		return;
+
+	const bool floor = Q_stristr(shader.name, "floor") || Q_stristr(shader.name, "flr") || Q_stristr(shader.name, "walkway");
+
+	if (material == SSR_MAT_ICE || material == SSR_MAT_MARBLE || material == SSR_MAT_TILES || Q_stristr(shader.name, "shiny"))
+	{
+		shader.ssrClass = SSRCLASS_POLISHED;
+		shader.ssrReflectivity = 0.60f;
+	}
+	else if (R_ShaderNameHas(obsidianNames))
+	{
+		shader.ssrClass = SSRCLASS_STONE;
+		shader.ssrReflectivity = 0.55f;
+	}
+	else if (environment)
+	{
+		shader.ssrClass = SSRCLASS_POLISHED;
+		shader.ssrReflectivity = floor ? 0.60f : 0.40f;
+	}
+	else if (material == SSR_MAT_SOLIDMETAL || material == SSR_MAT_HOLLOWMETAL)
+	{
+		shader.ssrClass = SSRCLASS_METAL;
+		shader.ssrReflectivity = 0.45f;
+	}
+	else if (material == SSR_MAT_SAND || material == SSR_MAT_SNOW || material == SSR_MAT_CARPET)
+	{
+		return;
+	}
+	else if (material == SSR_MAT_SHORTGRASS || material == SSR_MAT_LONGGRASS || material == SSR_MAT_DIRT || material == SSR_MAT_MUD)
+	{
+		shader.ssrClass = SSRCLASS_GROUND;
+		shader.ssrReflectivity = material == SSR_MAT_MUD ? 0.95f : 0.85f;
+	}
+	else if (material == SSR_MAT_ROCK || material == SSR_MAT_GRAVEL || material == SSR_MAT_CONCRETE)
+	{
+		shader.ssrClass = SSRCLASS_STONE;
+		shader.ssrReflectivity = material == SSR_MAT_GRAVEL ? 0.30f : 0.50f;
+	}
+	else if (model && !Q_stristr(shader.name, "bulb") && !Q_stristr(shader.name, "glow") && R_ShaderNameHas(lampNames))
+	{
+		shader.ssrClass = SSRCLASS_METAL;
+		shader.ssrReflectivity = 0.42f;
+	}
+	else if (R_ShaderNameHas(dullNames))
+	{
+		return;
+	}
+	else if (R_ShaderNameHas(groundNames))
+	{
+		shader.ssrClass = SSRCLASS_GROUND;
+		shader.ssrReflectivity = 0.85f;
+	}
+	else if (model && R_ShaderNameHas(modelMetalNames) && !Q_stristr(shader.name, "cave") && !Q_stristr(shader.name, "rockwall"))
+	{
+		shader.ssrClass = SSRCLASS_METAL;
+		shader.ssrReflectivity = 0.42f;
+	}
+	else if (R_ShaderNameHas(stoneNames))
+	{
+		shader.ssrClass = SSRCLASS_STONE;
+		shader.ssrReflectivity = 0.50f;
+	}
+	else if (R_ShaderNameHas(metalNames))
+	{
+		shader.ssrClass = SSRCLASS_METAL;
+		shader.ssrReflectivity = 0.42f;
+	}
+	else if (floor)
+	{
+		shader.ssrClass = SSRCLASS_STONE;
+		shader.ssrReflectivity = 0.40f;
+	}
+
+	// railings, machines and ships are smoother than metal walls
+	if (model && shader.ssrClass == SSRCLASS_METAL)
+		shader.ssrReflectivity = 0.90f;
+
+	// cliffs are models too, wet looking ones are too much
+	if (Q_stristr(shader.name, "terrain"))
+		shader.ssrReflectivity = 0.12f;
+
+	// slabs people walk on, 0.55 and up makes them smoother in ssr.glsl
+	static const char *const slabNames[] = { "concrete", "stone_walk", "paved", nullptr };
+	if (shader.ssrClass == SSRCLASS_STONE && shader.ssrReflectivity > 0.0f &&
+		(floor || material == SSR_MAT_CONCRETE || R_ShaderNameHas(slabNames)))
+		shader.ssrReflectivity = 0.55f;
+
+	// dusty floors on Tatooine, they looked wet
+	if (!model && shader.ssrReflectivity > 0.0f && Q_stristr(shader.name, "desert/") &&
+		(floor || shader.ssrClass == SSRCLASS_STONE))
+	{
+		shader.ssrClass = SSRCLASS_STONE;
+		shader.ssrReflectivity = MIN(shader.ssrReflectivity, 0.16f);
+	}
+}
+
 static shader_t *FinishShader( void ) {
 	int stage;
 	uint32_t shaderStateBits = 0;
@@ -4401,6 +4626,8 @@ static shader_t *FinishShader( void ) {
 
 	// determine which vertex attributes this shader needs
 	ComputeVertexAttribs();
+
+	R_ClassifyShaderForSSR();
 
 	return GeneratePermanentShader();
 }

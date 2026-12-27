@@ -561,6 +561,14 @@ static void SetViewportAndScissor( void ) {
 }
 
 /*
+With a scaled 3D view everything 2D goes straight to the screen, so it keeps the full resolution
+*/
+bool RB_Draw2DToScreen( void )
+{
+	return !tr.renderFbo || backEnd.framePostProcessed || tr.renderWidth != glConfig.vidWidth;
+}
+
+/*
 =================
 RB_BeginDrawingView
 
@@ -580,7 +588,7 @@ void RB_BeginDrawingView (void) {
 	FBO_t *targetFBO = backEnd.viewParms.targetFbo;
 	if (backEnd.viewParms.targetFbo == NULL &&
 		tr.renderFbo &&
-		!(backEnd.framePostProcessed && (backEnd.refdef.rdflags & RDF_NOWORLDMODEL)))
+		!(RB_Draw2DToScreen() && (backEnd.refdef.rdflags & RDF_NOWORLDMODEL)))
 	{
 		targetFBO = tr.renderFbo;
 	}
@@ -1419,6 +1427,70 @@ static void RB_SubmitDrawSurfs(
 	}
 }
 
+static void RB_SubmitDrawSurfsForSSR(
+	drawSurf_t *drawSurfs,
+	int numDrawSurfs,
+	float originalTime )
+{
+	const bool lines = backEnd.ssrFill == SSRFILL_LINES;
+	shader_t *oldShader = nullptr;
+	int oldEntityNum = -1;
+
+	drawSurf_t *drawSurf = drawSurfs;
+	for ( int i = 0; i < numDrawSurfs; i++, drawSurf++ )
+	{
+		const surfaceType_t surfaceType = *drawSurf->surface;
+		if (lines)
+		{
+			if (surfaceType != SF_ENTITY)
+				continue;
+		}
+		else if (surfaceType != SF_FACE && surfaceType != SF_GRID &&
+				surfaceType != SF_TRIANGLES && surfaceType != SF_VBO_MESH &&
+				surfaceType != SF_MDV && surfaceType != SF_VBO_MDVMESH)
+		{
+			continue;
+		}
+
+		shader_t *shader;
+		int cubemapIndex;
+		int postRender;
+		int entityNum;
+		R_DecomposeSort(drawSurf->sort, &entityNum, &shader, &cubemapIndex, &postRender);
+
+		if (lines)
+		{
+			if (entityNum == REFENTITYNUM_WORLD ||
+				backEnd.refdef.entities[entityNum].e.reType != RT_LINE)
+				continue;
+		}
+		else if (shader->ssrReflectivity <= 0.0f)
+		{
+			continue;
+		}
+
+		if ( shader != oldShader || entityNum != oldEntityNum )
+		{
+			if ( oldShader != nullptr )
+				RB_EndSurface();
+
+			RB_BeginSurface(shader, 0, 0);
+			oldShader = shader;
+		}
+
+		if ( entityNum != oldEntityNum )
+		{
+			RB_PrepareForEntity(entityNum, originalTime);
+			oldEntityNum = entityNum;
+		}
+
+		rb_surfaceTable[surfaceType](drawSurf->surface);
+	}
+
+	if ( oldShader != nullptr )
+		RB_EndSurface();
+}
+
 static void RB_SubmitRenderPass(
 	Pass& renderPass,
 	Allocator& allocator )
@@ -1491,7 +1563,12 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs )
 	backEnd.currentEntity = &tr.worldEntity;
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
-	if ( backEnd.depthFill )
+	if ( backEnd.ssrFill )
+	{
+		R_PushDebugGroup(AL_STAGE, "SSR fill");
+		RB_SubmitDrawSurfsForSSR(drawSurfs, numDrawSurfs, originalTime);
+	}
+	else if ( backEnd.depthFill )
 	{
 		R_PushDebugGroup(AL_STAGE, "Depthpass");
 		RB_SubmitDrawSurfsForDepthFill(drawSurfs, numDrawSurfs, originalTime);
@@ -1666,7 +1743,7 @@ void RE_StretchRaw (int x, int y, int w, int h, int cols, int rows, const byte *
 	}
 
 	// FIXME: HUGE hack
-	if (!tr.renderFbo || backEnd.framePostProcessed)
+	if (RB_Draw2DToScreen())
 	{
 		FBO_Bind(NULL);
 	}
@@ -1749,7 +1826,7 @@ static const void *RB_StretchPic ( const void *data ) {
 	cmd = (const stretchPicCommand_t *)data;
 
 	// FIXME: HUGE hack
-	if (!tr.renderFbo || backEnd.framePostProcessed)
+	if (RB_Draw2DToScreen())
 	{
 		FBO_Bind(NULL);
 	}
@@ -1833,7 +1910,7 @@ static const void *RB_RotatePic ( const void *data )
 	cmd = (const rotatePicCommand_t *)data;
 
 	// FIXME: HUGE hack
-	if (!tr.renderFbo || backEnd.framePostProcessed)
+	if (RB_Draw2DToScreen())
 	{
 		FBO_Bind(NULL);
 	}
@@ -1927,7 +2004,7 @@ static const void *RB_RotatePic2 ( const void *data )
 	cmd = (const rotatePicCommand_t *)data;
 
 	// FIXME: HUGE hack
-	if (!tr.renderFbo || backEnd.framePostProcessed)
+	if (RB_Draw2DToScreen())
 	{
 		FBO_Bind(NULL);
 	}
@@ -2080,6 +2157,23 @@ static const void *RB_PrefilterEnvMap(const void *data) {
 	}
 	assert(cmd->cubemap->image);
 
+	if (!r_cubeMapping->integer)
+	{
+		// only for the water: no need for a filter per roughness, mip maps are blurred enough
+		qglEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+		GL_SelectTexture(0);
+		for (int i = 0; i < 6; i++)
+		{
+			FBO_Bind(tr.renderCubeFbo[i]);
+			qglBindTexture(GL_TEXTURE_CUBE_MAP, cmd->cubemap->image->texnum);
+			qglCopyTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, 0, 0, 0, 0,
+				CUBE_MAP_SIZE, CUBE_MAP_SIZE);
+		}
+		qglGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+		qglBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+		return (const void *)(cmd + 1);
+	}
+
 	int width = cmd->cubemap->image->width;
 	int height = cmd->cubemap->image->height;
 	float roughnessMips = (float)CUBE_MAP_ROUGHNESS_MIPS;
@@ -2159,6 +2253,306 @@ static void RB_RenderSSAO()
 	RB_InstantTriangle();
 }
 
+/*
+=============
+RB_HalveDepth
+
+Half resolution copy of the scene depth. Takes every other pixel as it is: a mix of
+near and far would be a surface that is not there.
+=============
+*/
+static void RB_HalveDepth()
+{
+	FBO_Bind(tr.ssrDepthFbo);
+	GL_SetViewportAndScissor(0, 0, tr.ssrDepthFbo->width, tr.ssrDepthFbo->height);
+	GL_DepthRange(0.0f, 1.0f);
+	GL_State(GLS_DEPTHTEST_DISABLE);
+	GL_Cull(CT_TWO_SIDED);
+	GLSL_BindProgram(&tr.gtaoShader[3]);
+	GL_BindToTMU(tr.renderDepthImage, 2);
+	// every other pixel, or all of them when an effect runs at more than half resolution
+	const vec4_t parms = { tr.ssrDepthPercent == 100 ? 1.0f : 2.0f, 0.0f, 0.0f, 0.0f };
+	GLSL_SetUniformVec4(&tr.gtaoShader[3], UNIFORM_COLOR, parms);
+	RB_InstantTriangle();
+}
+
+/*
+=================
+RB_RenderGTAO
+
+Ambient occlusion from the finished depth buffer. The old r_ssao only darkens the
+ambient part of lightall surfaces a few units around edges, which hardly shows, so
+it now runs only for its debug view (r_ssao 2).
+=================
+*/
+static bool RB_RenderGTAO()
+{
+	if (!r_ao->integer || !tr.renderFbo || tr.msaaResolveFbo ||
+		backEnd.framePostProcessed ||
+		glState.currentFBO != tr.renderFbo ||
+		backEnd.viewParms.viewParmType != VPT_MAIN ||
+		backEnd.viewParms.isSkyPortal ||
+		(backEnd.viewParms.flags & VPF_DEPTHSHADOW) ||
+		(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
+	{
+		return false;
+	}
+
+	const vec4_t parms = {
+		Q_max(r_aoStrength->value, 0.0f), Q_max(r_aoRadius->value, 1.0f), 0.0f, 0.0f };
+	const gpuFrame_t *frame = backEndData->currentFrame;
+	const float fboWidth = tr.renderFbo->width;
+	const float fboHeight = tr.renderFbo->height;
+	const vec4_t viewToTexture = {
+		backEnd.viewParms.viewportWidth / fboWidth,
+		backEnd.viewParms.viewportHeight / fboHeight,
+		backEnd.viewParms.viewportX / fboWidth,
+		backEnd.viewParms.viewportY / fboHeight
+	};
+
+	RB_HalveDepth();
+	GL_DepthRange(0.0f, 1.0f);
+	RB_BindUniformBlock(
+		frame->ubo[frame->currentScene],
+		UNIFORM_BLOCK_CAMERA,
+		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
+
+	for (int i = 0; i < 2; i++)
+	{
+		FBO_Bind(tr.gtaoFbo[i]);
+		GL_SetViewportAndScissor(0, 0, tr.gtaoFbo[i]->width, tr.gtaoFbo[i]->height);
+		GL_State(GLS_DEPTHTEST_DISABLE);
+		GL_Cull(CT_TWO_SIDED);
+		GLSL_BindProgram(&tr.gtaoShader[i]);
+		GL_BindToTMU(i == 0 ? tr.whiteImage : tr.gtaoImage[0], 0);
+		GL_BindToTMU(i == 1 ? tr.renderImage : tr.whiteImage, 1);
+		GL_BindToTMU(tr.ssrDepthImage, 2);
+		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_COLOR, parms);
+		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_NORMALSCALE, viewToTexture);
+		RB_InstantTriangle();
+	}
+	FBO_Bind(tr.renderFbo);
+
+	return true;
+}
+
+/*
+=================
+RB_RenderSSR
+
+Screen space reflections on water and smooth floors. Everything here works on
+the finished main view, before bloom, anti aliasing and tone mapping.
+=================
+*/
+// Picks the cube map the water uses and fades over when it changes. Returns how far the fade is
+static float RB_UpdateWaterCubemap()
+{
+	const int fadeTime = 700;
+	const int now = backEnd.refdef.time;
+	const float *eye = backEnd.viewParms.ori.origin;
+
+	auto distanceTo = [&](int index) -> float
+	{
+		const cubemap_t *cubemap = &tr.cubemaps[index - 1];
+		if (!cubemap->image)
+			return 1e9f;
+		// one in another room would show the wrong walls
+		return Distance(eye, cubemap->origin) + (R_inPVS(eye, cubemap->origin, NULL) ? 0.0f : 1e6f);
+	};
+
+	const int elapsed = now - tr.waterCubemapTime;
+	if (elapsed < 0 || elapsed >= fadeTime)
+	{
+		int best = 0;
+		float bestDistance = 1e8f;
+		for (int i = 1; i <= tr.numCubemaps; i++)
+		{
+			const float distance = distanceTo(i);
+			if (distance < bestDistance)
+			{
+				bestDistance = distance;
+				best = i;
+			}
+		}
+		// not back and forth halfway between two
+		if (best && best != tr.waterCubemap &&
+			(!tr.waterCubemap || bestDistance < distanceTo(tr.waterCubemap) * 0.85f))
+		{
+			tr.waterCubemapOld = tr.waterCubemap ? tr.waterCubemap : best;
+			tr.waterCubemap = best;
+			tr.waterCubemapTime = now;
+			return 0.0f;
+		}
+		return 1.0f;
+	}
+	return elapsed / (float)fadeTime;
+}
+
+// depthCopied: RB_RenderGTAO has already filled tr.ssrDepthFbo
+static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCopied )
+{
+	if (!r_ssr->integer || !tr.renderFbo || tr.msaaResolveFbo ||
+		backEnd.framePostProcessed ||
+		glState.currentFBO != tr.renderFbo ||
+		backEnd.viewParms.viewParmType != VPT_MAIN ||
+		backEnd.viewParms.isSkyPortal ||
+		(backEnd.viewParms.flags & VPF_DEPTHSHADOW) ||
+		(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
+	{
+		return false;
+	}
+
+	bool anyReflective = false;
+	for (int i = 0; i < numDrawSurfs && !anyReflective; i++)
+	{
+		shader_t *shader;
+		int entityNum, cubemapIndex, postRender;
+		R_DecomposeSort(drawSurfs[i].sort, &entityNum, &shader, &cubemapIndex, &postRender);
+		anyReflective = shader->ssrReflectivity > 0.0f;
+	}
+	if (!anyReflective)
+		return false;
+
+	// which pixels reflect, and how
+	FBO_Bind(tr.ssrMaskFbo);
+	SetViewportAndScissor();
+	const vec4_t noReflection = { 0.0f, 0.0f, 0.0f, -1.0f };
+	qglClearBufferfv(GL_COLOR, 0, noReflection);
+	backEnd.ssrFill = SSRFILL_MASK;
+	RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
+
+	// half resolution scene depth plus saber blades, which never write depth themselves
+	if (!depthCopied)
+		RB_HalveDepth();
+	FBO_Bind(tr.ssrDepthFbo);
+	const int depthStep = tr.ssrDepthPercent == 100 ? 1 : 2;
+	GL_SetViewportAndScissor(
+		backEnd.viewParms.viewportX / depthStep, backEnd.viewParms.viewportY / depthStep,
+		backEnd.viewParms.viewportWidth / depthStep, backEnd.viewParms.viewportHeight / depthStep);
+	qglBlendEquation(GL_MIN);
+	backEnd.ssrFill = SSRFILL_LINES;
+	RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
+	qglBlendEquation(GL_FUNC_ADD);
+	backEnd.ssrFill = SSRFILL_NONE;
+
+	const vec4_t parms = { r_ssrStrength->value, 0.0f, (float)r_ssrDebug->integer, 0.0f };
+	const gpuFrame_t *frame = backEndData->currentFrame;
+	const float fboWidth = tr.renderFbo->width;
+	const float fboHeight = tr.renderFbo->height;
+	// the small targets cover just the view, the others the whole frame
+	const vec4_t viewToTexture = {
+		backEnd.viewParms.viewportWidth / fboWidth,
+		backEnd.viewParms.viewportHeight / fboHeight,
+		backEnd.viewParms.viewportX / fboWidth,
+		backEnd.viewParms.viewportY / fboHeight
+	};
+
+	// trace and blur at r_ssrScale resolution
+	RB_BindUniformBlock(
+		frame->ubo[frame->currentScene],
+		UNIFORM_BLOCK_CAMERA,
+		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
+
+	const float cubemapFade = RB_UpdateWaterCubemap();
+	const cubemap_t *cubemaps[2] = {
+		tr.waterCubemap ? &tr.cubemaps[tr.waterCubemap - 1] : nullptr,
+		tr.waterCubemapOld ? &tr.cubemaps[tr.waterCubemapOld - 1] : nullptr
+	};
+	// w: weight, the rest is up to the shader when there is none
+	vec4_t cubemapInfo[2] = {};
+	for (int i = 0; i < 2; i++)
+	{
+		if (!cubemaps[i])
+			continue;
+		VectorCopy(cubemaps[i]->origin, cubemapInfo[i]);
+		cubemapInfo[i][3] = i == 0 ? cubemapFade : 1.0f - cubemapFade;
+		GL_BindToTMU(cubemaps[i]->image, 3 + i);
+	}
+	GLSL_BindProgram(&tr.ssrShader[0]);
+	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPINFO, cubemapInfo[0]);
+	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPOLDINFO, cubemapInfo[1]);
+
+	for (int i = 0; i < 2; i++)
+	{
+		FBO_Bind(tr.ssrFbo[i]);
+		GL_SetViewportAndScissor(0, 0, tr.ssrFbo[i]->width, tr.ssrFbo[i]->height);
+		GL_DepthRange(0.0f, 1.0f);
+		GL_State(GLS_DEPTHTEST_DISABLE);
+		GL_Cull(CT_TWO_SIDED);
+		GLSL_BindProgram(&tr.ssrShader[i]);
+		GL_BindToTMU(i == 0 ? tr.renderImage : tr.ssrImage[0], 0);
+		GL_BindToTMU(tr.ssrMaskImage, 1);
+		GL_BindToTMU(i == 0 ? tr.ssrDepthImage : tr.ssrInfoImage, 2);
+		GLSL_SetUniformVec4(&tr.ssrShader[i], UNIFORM_COLOR, parms);
+		GLSL_SetUniformVec4(&tr.ssrShader[i], UNIFORM_NORMALSCALE, viewToTexture);
+		RB_InstantTriangle();
+	}
+	FBO_Bind(tr.renderFbo);
+
+	return true;
+}
+
+/*
+=============
+RB_ApplyScreenSpaceEffects
+
+Blends the results of RB_RenderGTAO and RB_RenderSSR over the scene, into the colour
+buffer alone: on tile based GPUs all that is attached has to be loaded and stored.
+=============
+*/
+static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
+{
+	if (!ao && !ssr)
+		return;
+
+	const gpuFrame_t *frame = backEndData->currentFrame;
+	const float fboWidth = tr.renderFbo->width;
+	const float fboHeight = tr.renderFbo->height;
+	const vec4_t viewToTexture = {
+		backEnd.viewParms.viewportWidth / fboWidth,
+		backEnd.viewParms.viewportHeight / fboHeight,
+		backEnd.viewParms.viewportX / fboWidth,
+		backEnd.viewParms.viewportY / fboHeight
+	};
+
+	FBO_Bind(tr.sceneColorFbo);
+	SetViewportAndScissor();
+	GL_DepthRange(0.0f, 1.0f);
+	GL_Cull(CT_TWO_SIDED);
+	RB_BindUniformBlock(
+		frame->ubo[frame->currentScene],
+		UNIFORM_BLOCK_CAMERA,
+		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
+
+	if (ao)
+	{
+		GL_State(GLS_DEPTHTEST_DISABLE | (r_ao->integer == 2 ?
+			0 : (GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO)));
+		GLSL_BindProgram(&tr.gtaoShader[2]);
+		GL_BindToTMU(tr.gtaoImage[1], 0);
+		GL_BindToTMU(tr.whiteImage, 1);
+		GL_BindToTMU(tr.renderDepthImage, 2);
+		GLSL_SetUniformVec4(&tr.gtaoShader[2], UNIFORM_NORMALSCALE, viewToTexture);
+		RB_InstantTriangle();
+	}
+
+	if (ssr)
+	{
+		const vec4_t parms = { r_ssrStrength->value, 0.0f, (float)r_ssrDebug->integer, 0.0f };
+		GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
+		GLSL_BindProgram(&tr.ssrShader[2]);
+		GL_BindToTMU(tr.ssrImage[1], 0);
+		GL_BindToTMU(tr.ssrMaskImage, 1);
+		GL_BindToTMU(tr.ssrInfoImage, 2);
+		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_COLOR, parms);
+		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_NORMALSCALE, viewToTexture);
+		RB_InstantTriangle();
+	}
+
+	FBO_Bind(tr.renderFbo);
+	SetViewportAndScissor();
+}
+
 static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
 {
 	backEnd.depthFill = qtrue;
@@ -2215,7 +2609,7 @@ static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
 			glConfig.vidHeight, 0);
 	}
 
-	if (r_ssao->integer &&
+	if (r_ssao->integer > 1 &&
 		!(backEnd.viewParms.flags & VPF_DEPTHSHADOW) &&
 		!(tr.viewParms.isSkyPortal))
 	{
@@ -2227,14 +2621,31 @@ static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
 	}
 }
 
-static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
+static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 {
 	if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
 	{
-		return;
+		return false;
 	}
 
-	RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
+	// ambient occlusion belongs to the solid world, smoke and flashes are drawn over it
+	int numSolid = 0;
+	for (; numSolid < numDrawSurfs; numSolid++)
+	{
+		shader_t *shader;
+		int entityNum, cubemapIndex, postRender;
+		R_DecomposeSort(drawSurfs[numSolid].sort, &entityNum, &shader, &cubemapIndex, &postRender);
+		if (shader->sort > SS_SEE_THROUGH)
+			break;
+	}
+
+	RB_RenderDrawSurfList(drawSurfs, numSolid);
+
+	const bool ao = RB_RenderGTAO();
+	RB_ApplyScreenSpaceEffects(ao, false);
+
+	if (numSolid < numDrawSurfs)
+		RB_RenderDrawSurfList(drawSurfs + numSolid, numDrawSurfs - numSolid);
 
 	if (r_drawSun->integer)
 	{
@@ -2263,6 +2674,8 @@ static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 	RB_ShadowFinish();
 
 	RB_RenderFlares();
+
+	return ao;
 }
 
 static void RB_RenderAllDepthRelatedPasses( drawSurf_t *drawSurfs, int numDrawSurfs )
@@ -2286,7 +2699,7 @@ static void RB_RenderAllDepthRelatedPasses( drawSurf_t *drawSurfs, int numDrawSu
 
 	RB_RenderDepthOnly(drawSurfs, numDrawSurfs);
 
-	if (r_ssao->integer &&
+	if (r_ssao->integer > 1 &&
 		!(backEnd.viewParms.flags & VPF_DEPTHSHADOW) &&
 		!(tr.viewParms.isSkyPortal))
 	{
@@ -2406,7 +2819,7 @@ static void RB_UpdateLightsConstants(gpuFrame_t *frame, const trRefdef_t *refdef
 			dlight->origin[0],
 			dlight->origin[1],
 			dlight->origin[2],
-			1.0f);
+			dlight->castShadows ? 1.0f : 0.0f);
 		VectorCopy(dlight->color, lightData->color);
 		lightData->radius = dlight->radius;
 	}
@@ -2962,7 +3375,7 @@ static const void *RB_ClearDepth(const void *data)
 	if (r_showImages->integer)
 		RB_ShowImages();
 
-	if (!tr.renderFbo || backEnd.framePostProcessed)
+	if (RB_Draw2DToScreen())
 	{
 		FBO_Bind(NULL);
 	}
@@ -3026,7 +3439,7 @@ static const void	*RB_SwapBuffers( const void *data ) {
 		Hunk_FreeTempMemory( stencilReadback );
 	}
 
-	if (!backEnd.framePostProcessed)
+	if (!RB_Draw2DToScreen())
 	{
 		if (tr.msaaResolveFbo && r_hdr->integer)
 		{
@@ -3099,10 +3512,15 @@ const void *RB_PostProcess(const void *data)
 		}
 	}
 
-	dstBox[0] = backEnd.viewParms.viewportX;
-	dstBox[1] = backEnd.viewParms.viewportY;
-	dstBox[2] = backEnd.viewParms.viewportWidth;
-	dstBox[3] = backEnd.viewParms.viewportHeight;
+	// the view on the screen, srcBox is the same view in the render buffer
+	dstBox[0] = backEnd.refdef.x;
+	dstBox[1] = backEnd.refdef.y;
+	dstBox[2] = backEnd.refdef.width;
+	dstBox[3] = backEnd.refdef.height;
+	const vec4_t smaaMetrics = {
+		1.0f / tr.renderFbo->width, 1.0f / tr.renderFbo->height,
+		(float)tr.renderFbo->width, (float)tr.renderFbo->height
+	};
 
 #if 0
 	if (r_ssao->integer)
@@ -3165,6 +3583,7 @@ const void *RB_PostProcess(const void *data)
 		GL_SetViewportAndScissor(0, 0, tr.smaaEdgeFbo->width, tr.smaaEdgeFbo->height);
 		qglClearBufferfv(GL_COLOR, 0, colorBlack);
 		GLSL_BindProgram(&tr.smaaEdgeShader);
+		GLSL_SetUniformVec4(&tr.smaaEdgeShader, UNIFORM_SMAAMETRICS, smaaMetrics);
 		GL_BindToTMU(tr.renderImage, 0);
 		qglDrawArrays(GL_TRIANGLES, 0, 3);
 
@@ -3172,6 +3591,7 @@ const void *RB_PostProcess(const void *data)
 		GL_SetViewportAndScissor(0, 0, tr.smaaBlendFbo->width, tr.smaaBlendFbo->height);
 		qglClearBufferfv(GL_COLOR, 0, colorBlack);
 		GLSL_BindProgram(&tr.smaaBlendShader);
+		GLSL_SetUniformVec4(&tr.smaaBlendShader, UNIFORM_SMAAMETRICS, smaaMetrics);
 		vec4_t subsamplesIndices;
 		if (r_smaa->integer == 1 || r_smaa->integer == 3)
 			VectorSet4(subsamplesIndices, 0.f, 0.f, 0.f, 0.f);
@@ -3193,6 +3613,7 @@ const void *RB_PostProcess(const void *data)
 			FBO_Bind(tr.smaaResolveFbo);
 			GL_SetViewportAndScissor(0, 0, tr.smaaResolveFbo->width, tr.smaaResolveFbo->height);
 			GLSL_BindProgram(&tr.smaaResolveShader);
+			GLSL_SetUniformVec4(&tr.smaaResolveShader, UNIFORM_SMAAMETRICS, smaaMetrics);
 			GL_BindToTMU(tr.renderImage, 0);
 			GL_BindToTMU(tr.smaaBlendImage, 1);
 			GL_BindToTMU(tr.velocityImage, 2);
@@ -3208,7 +3629,7 @@ const void *RB_PostProcess(const void *data)
 			GLSL_SetUniformVec4(&tr.smaaResolveShader, UNIFORM_COLOR, colorWhite);
 			qglDrawArrays(GL_TRIANGLES, 0, 3);
 
-			FBO_FastBlitFromTexture(tr.renderImage, tr.historyFbo, dstBox, NULL, 0);
+			FBO_FastBlitFromTexture(tr.renderImage, tr.historyFbo, srcBox, NULL, 0);
 		}
 	}
 
@@ -3224,8 +3645,9 @@ const void *RB_PostProcess(const void *data)
 		else if (r_smaa->integer == 1)
 		{
 			FBO_Bind(NULL);
-			GL_SetViewportAndScissor(0, 0, srcFbo->width, srcFbo->height);
+			GL_SetViewportAndScissor(dstBox[0], dstBox[1], dstBox[2], dstBox[3]);
 			GLSL_BindProgram(&tr.smaaResolveShader);
+			GLSL_SetUniformVec4(&tr.smaaResolveShader, UNIFORM_SMAAMETRICS, smaaMetrics);
 			GL_BindToTMU(tr.renderImage, 0);
 			GL_BindToTMU(tr.smaaBlendImage, 1);
 			GL_BindToTMU(tr.velocityImage, 2);
@@ -3246,7 +3668,7 @@ const void *RB_PostProcess(const void *data)
 		}
 		else if (exposure == 0.0f)
 		{
-			FBO_FastBlit(srcFbo, srcBox, NULL, dstBox, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			FBO_FastBlit(srcFbo, srcBox, NULL, dstBox, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		}
 		else
 		{
@@ -3265,7 +3687,7 @@ const void *RB_PostProcess(const void *data)
 	}
 
 	if (r_drawSunRays->integer)
-		RB_SunRays(NULL, srcBox, NULL, dstBox);
+		RB_SunRays(NULL, dstBox, NULL, dstBox);
 
 #if 0
 	if (backEnd.refdef.blurFactor > 0.0f)
@@ -3341,6 +3763,7 @@ const void *RB_PostProcess(const void *data)
 
 	backEnd.framePostProcessed = qtrue;
 	FBO_Bind(NULL);
+	GL_SetViewportAndScissor(dstBox[0], dstBox[1], dstBox[2], dstBox[3]);
 	backEnd.refractionFill = qtrue;
 	RB_RenderDrawSurfList(
 		backEnd.refdef.drawSurfs + backEnd.refdef.fistDrawSurf,
@@ -3353,7 +3776,8 @@ const void *RB_PostProcess(const void *data)
 static const void *RB_BeginTimedBlock( const void *data )
 {
 	const beginTimedBlockCommand_t *cmd = (const beginTimedBlockCommand_t *)data;
-	if ( glRefConfig.timerQuery )
+	// on macOS every timestamp makes the CPU wait for the GPU, so only when somebody looks
+	if ( glRefConfig.timerQuery && r_speeds->integer == 100 )
 	{
 		gpuFrame_t *currentFrame = &backEndData->frames[backEndData->realFrameNumber % MAX_FRAMES];
 		gpuTimer_t *timer = currentFrame->timers + currentFrame->numTimers++;
@@ -3376,7 +3800,8 @@ static const void *RB_BeginTimedBlock( const void *data )
 static const void *RB_EndTimedBlock( const void *data )
 {
 	const endTimedBlockCommand_t *cmd = (const endTimedBlockCommand_t *)data;
-	if ( glRefConfig.timerQuery )
+	// on macOS every timestamp makes the CPU wait for the GPU, so only when somebody looks
+	if ( glRefConfig.timerQuery && r_speeds->integer == 100 )
 	{
 		gpuFrame_t *currentFrame = &backEndData->frames[backEndData->realFrameNumber % MAX_FRAMES];
 		gpuTimer_t *timer = currentFrame->timers + currentFrame->numTimers++;
@@ -3420,7 +3845,9 @@ static const void *RB_DrawSurfs(const void *data) {
 	{
 		RB_RenderAllDepthRelatedPasses(cmd->drawSurfs, cmd->numDrawSurfs);
 
-		RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs);
+		const bool ao = RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs);
+		const bool ssr = RB_RenderSSR(cmd->drawSurfs, cmd->numDrawSurfs, ao);
+		RB_ApplyScreenSpaceEffects(false, ssr);
 	}
 
 	return (const void *)(cmd + 1);

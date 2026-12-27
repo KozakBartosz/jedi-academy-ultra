@@ -2506,7 +2506,9 @@ void R_RenderCubemapSide(int cubemapIndex, int cubemapSide, bool bounce)
 
 	RE_BeginFrame(STEREO_CENTER);
 
+	tr.noViewScale = true;
 	RE_BeginScene(&refdef);
+	tr.noViewScale = false;
 
 	tr.refdef.colorScale = 1.0f;
 
@@ -2531,6 +2533,23 @@ void R_RenderCubemapSide(int cubemapIndex, int cubemapSide, bool bounce)
 	R_NewFrameSync();
 }
 
+// from screen pixels to pixels of the 3D render buffer
+void R_ScaleViewport(viewParms_t *parms)
+{
+	if (tr.noViewScale || tr.renderWidth == glConfig.vidWidth)
+		return;
+
+	const float sx = tr.renderWidth / (float)glConfig.vidWidth;
+	const float sy = tr.renderHeight / (float)glConfig.vidHeight;
+	const int x1 = (int)((parms->viewportX + parms->viewportWidth) * sx + 0.5f);
+	const int y1 = (int)((parms->viewportY + parms->viewportHeight) * sy + 0.5f);
+
+	parms->viewportX = (int)(parms->viewportX * sx + 0.5f);
+	parms->viewportY = (int)(parms->viewportY * sy + 0.5f);
+	parms->viewportWidth = x1 - parms->viewportX;
+	parms->viewportHeight = y1 - parms->viewportY;
+}
+
 void R_SetupViewParms(const trRefdef_t *refdef)
 {
 	tr.viewCount++;
@@ -2545,6 +2564,8 @@ void R_SetupViewParms(const trRefdef_t *refdef)
 
 	tr.viewParms.viewportWidth = refdef->width;
 	tr.viewParms.viewportHeight = refdef->height;
+	if (!(refdef->rdflags & RDF_NOWORLDMODEL))
+		R_ScaleViewport(&tr.viewParms);
 	tr.viewParms.zNear = r_znear->value;
 
 	tr.viewParms.fovX = refdef->fov_x;
@@ -2685,6 +2706,56 @@ static float CalcSplit(float n, float f, float i, float m)
 	return (n * pow(f / n, i / m) + (f - n) * i / m) / 2.0f;
 }
 
+/*
+================
+R_ChooseShadowDlights
+
+Shadows of one light mean drawing its surroundings six times, and a fire fight has
+a light for every shot. Only the ones that matter most on the screen get them.
+================
+*/
+static void R_ChooseShadowDlights(const trRefdef_t *refdef)
+{
+	float score[MAX_DLIGHTS] = {};
+	const int numDlights = Q_min(refdef->num_dlights, MAX_DLIGHTS);
+	const float halfX = refdef->fov_x * M_PI / 360.0f;
+	const float halfY = refdef->fov_y * M_PI / 360.0f;
+
+	for (int i = 0; i < numDlights; i++)
+	{
+		dlight_t *dl = &refdef->dlights[i];
+		dl->castShadows = false;
+
+		vec3_t diff;
+		VectorSubtract(dl->origin, refdef->vieworg, diff);
+		const float x = DotProduct(diff, refdef->viewaxis[0]);
+		const float y = fabsf(DotProduct(diff, refdef->viewaxis[1]));
+		const float z = fabsf(DotProduct(diff, refdef->viewaxis[2]));
+
+		// nothing it lights up is in view
+		if (x < -dl->radius ||
+			y * cosf(halfX) - x * sinf(halfX) > dl->radius ||
+			z * cosf(halfY) - x * sinf(halfY) > dl->radius)
+			continue;
+
+		score[i] = dl->radius / (VectorLength(diff) + 64.0f);
+	}
+
+	for (int n = 0; n < r_dlightShadows->integer; n++)
+	{
+		int best = -1;
+		for (int i = 0; i < numDlights; i++)
+		{
+			if (score[i] > 0.0f && (best < 0 || score[i] > score[best]))
+				best = i;
+		}
+		if (best < 0)
+			break;
+		refdef->dlights[best].castShadows = true;
+		score[best] = 0.0f;
+	}
+}
+
 void R_GatherFrameViews(trRefdef_t *refdef)
 {
 	int mainFlags = 0;
@@ -2724,8 +2795,13 @@ void R_GatherFrameViews(trRefdef_t *refdef)
 		// dlight shadowmaps
 		if (refdef->num_dlights && r_dlightMode->integer >= 2)
 		{
+			R_ChooseShadowDlights(refdef);
+
 			for (int i = 0; i < refdef->num_dlights; i++)
 			{
+				if (!refdef->dlights[i].castShadows)
+					continue;
+
 				viewParms_t		shadowParms;
 				int j;
 
@@ -3091,8 +3167,8 @@ void R_GatherFrameViews(trRefdef_t *refdef)
 				{-.25f, 0.25f},
 				{0.25f, -.25f},
 			};
-			tr.viewParms.projectionMatrix[2] = 2.0 * jitterPos[backEndData->realFrameNumber % 2][0] / glConfig.vidWidth;
-			tr.viewParms.projectionMatrix[6] = 2.0 * jitterPos[backEndData->realFrameNumber % 2][1] / glConfig.vidHeight;
+			tr.viewParms.projectionMatrix[2] = 2.0 * jitterPos[backEndData->realFrameNumber % 2][0] / tr.renderWidth;
+			tr.viewParms.projectionMatrix[6] = 2.0 * jitterPos[backEndData->realFrameNumber % 2][1] / tr.renderHeight;
 		}
 
 		Com_Memcpy(&tr.cachedViewParms[tr.numCachedViewParms], &tr.viewParms, sizeof(viewParms_t));

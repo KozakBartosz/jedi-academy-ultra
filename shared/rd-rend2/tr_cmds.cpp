@@ -675,6 +675,8 @@ void RE_BeginFrame( stereoFrame_t stereoFrame ) {
 		R_SetColorMappings();
 	}
 
+	R_UpdateRenderSize();
+
 	// check for errors
 	if ( !r_ignoreGLErrors->integer )
 	{

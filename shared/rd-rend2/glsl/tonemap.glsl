@@ -190,6 +190,66 @@ vec3 ACESFitted(vec3 color)
 }
 
 
+#if defined(POSTFX_STYLE)
+// standalone version for a stock renderer: settings are fixed
+const vec4 u_PostFX = vec4(POSTFX_STYLE, 1.0, 1.0, 1.0);
+#else
+uniform vec4 u_PostFX; // style, grading strength, vignette, sharpening
+#endif
+
+// contrast limited sharpening on the scene colour
+vec3 PostFX_Sharpen(vec3 center)
+{
+	vec3 n = textureLodOffset(u_TextureMap, var_TexCoords, 0.0, ivec2( 0,  1)).rgb;
+	vec3 s = textureLodOffset(u_TextureMap, var_TexCoords, 0.0, ivec2( 0, -1)).rgb;
+	vec3 e = textureLodOffset(u_TextureMap, var_TexCoords, 0.0, ivec2( 1,  0)).rgb;
+	vec3 w = textureLodOffset(u_TextureMap, var_TexCoords, 0.0, ivec2(-1,  0)).rgb;
+	vec3 lo = min(center, min(min(n, s), min(e, w)));
+	vec3 hi = max(center, max(max(n, s), max(e, w)));
+	// little on hard edges, so no halos
+	vec3 amount = 0.55 * u_PostFX.w * (1.0 - clamp((hi - lo) / max(hi, vec3(0.001)), 0.0, 1.0));
+	return clamp(center + (center - (n + s + e + w) * 0.25) * amount, lo * 0.85, hi * 1.15);
+}
+
+vec3 PostFX_Grade(vec3 c)
+{
+	const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+	vec3 src = c;
+	float l = dot(c, luma);
+	float vignette = 0.0;
+
+	if (u_PostFX.x < 1.5)
+	{
+		// cinematic: cool shadows, warm highlights, more contrast
+		c = mix(c, c * c * (3.0 - 2.0 * c), 0.28);
+		c = mix(vec3(dot(c, luma)), c, 1.12);
+		c *= mix(vec3(0.94, 1.00, 1.08), vec3(1.06, 1.00, 0.93), smoothstep(0.02, 0.60, l));
+		c *= 1.08;
+		vignette = 0.30;
+	}
+	else if (u_PostFX.x < 2.5)
+	{
+		// dark: washed out, cold, deep shadows
+		c = mix(c, c * c * (3.0 - 2.0 * c), 0.45);
+		c = mix(vec3(dot(c, luma)), c, 0.78);
+		c *= vec3(0.90, 0.96, 1.05);
+		c *= 0.90;
+		vignette = 0.60;
+	}
+	else
+	{
+		vignette = 0.16;
+	}
+	c = mix(src, c, u_PostFX.y);
+
+	vec2 d = (var_TexCoords - 0.5) * vec2(1.05, 1.0);
+	c *= 1.0 - vignette * u_PostFX.z * smoothstep(0.12, 0.62, dot(d, d) * 1.25);
+
+	// hide banding
+	float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	return c + (noise - 0.5) / 255.0;
+}
+
 void main()
 {
 	#if defined(USE_SMAA)
@@ -200,6 +260,9 @@ void main()
 	#else
 	vec4 color = texture(u_TextureMap, var_TexCoords) * u_Color;
 	#endif
+
+	if (u_PostFX.x > 0.5 && u_PostFX.w > 0.0)
+		color.rgb = PostFX_Sharpen(color.rgb / u_Color.rgb) * u_Color.rgb;
 
 	vec3 minAvgMax = texture(u_LevelsMap, var_TexCoords).rgb;
 	vec3 logMinAvgMaxLum = clamp(minAvgMax * 20.0 - 10.0, -u_AutoExposureMinMax.y, -u_AutoExposureMinMax.x);
@@ -216,6 +279,10 @@ void main()
 	#if defined(USE_LINEAR_LIGHT)
 		color.rgb = LinearTosRGB(color.rgb);
 	#endif
+
+	color.rgb = clamp(color.rgb, 0.0, 1.0);
+	if (u_PostFX.x > 0.5)
+		color.rgb = PostFX_Grade(color.rgb);
 
 	out_Color = clamp(color, 0.0, 1.0);
 }

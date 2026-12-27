@@ -735,6 +735,10 @@ static mnode_t *R_PointInLeaf( const vec3_t p ) {
 	return node;
 }
 
+qboolean R_PointInSolid( const vec3_t p ) {
+	return (qboolean)(R_PointInLeaf(p)->cluster < 0);
+}
+
 /*
 ==============
 R_ClusterPVS

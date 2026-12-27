@@ -419,6 +419,8 @@ typedef struct cubemap_s {
 	image_t *image;
 } cubemap_t;
 
+#define MAX_WATER_CUBEMAPS 12
+
 typedef struct dlight_s {
 	vec3_t	origin;
 	vec3_t	color;				// range from 0.0 to 1.0, should be color normalized
@@ -426,6 +428,7 @@ typedef struct dlight_s {
 
 	vec3_t	transformed;		// origin in local coordinate system
 	int		additive;			// texture detail is lost tho when the lightmap is dark
+	bool	castShadows;		// set by R_ChooseShadowDlights
 } dlight_t;
 
 // a trRefEntity_t has all the information passed in by
@@ -1012,6 +1015,28 @@ typedef enum {
 	DEPTHPREPASS_SKIP
 } depthPrepass_t;
 
+enum ssrClass_t
+{
+	SSRCLASS_WATER,
+	SSRCLASS_POLISHED,	// shiny floors, glass, ice
+	SSRCLASS_METAL,		// satin metal
+	SSRCLASS_STONE,		// concrete, rock
+	SSRCLASS_GROUND,	// leaves, grass, dirt
+	SSRCLASS_COUNT,
+
+	SSRCLASS_LINES = 9	// not a surface, see SSRFILL_LINES
+};
+
+enum ssrFill_t
+{
+	SSRFILL_NONE,
+	SSRFILL_MASK,	// reflective world surfaces
+	SSRFILL_LINES	// saber blades, into the depth copy used by the ray march
+};
+
+struct shader_s;
+AlphaTestType R_SSRCutout( const struct shader_s *sh, const shaderStage_t *stage );
+
 typedef struct shader_s {
 	char		name[MAX_QPATH];		// game path, including extension
 	int			lightmapIndex[MAXLIGHTMAPS];	// for a shader to match, both name and all lightmapIndex must match
@@ -1031,6 +1056,8 @@ typedef struct shader_s {
 	qboolean	explicitlyDefined;		// found in a .shader file
 
 	int			surfaceFlags;			// if explicitlyDefined, this will have SURF_* flags
+	int			ssrClass;				// see ssrClass_t
+	float		ssrReflectivity;		// 0 = no screen space reflections
 	int			contentFlags;
 
 	qboolean	entityMergable;			// merge across entites optimizable (smoke, blood)
@@ -1443,6 +1470,7 @@ typedef enum
 	UNIFORM_LEVELSMAP,
 	UNIFORM_CUBEMAP,
 	UNIFORM_ENVBRDFMAP,
+	UNIFORM_CUBEMAPOLD,
 
 	UNIFORM_SCREENIMAGEMAP,
 	UNIFORM_SCREENDEPTHMAP,
@@ -1507,6 +1535,7 @@ typedef enum
 	UNIFORM_TONEMINAVGMAXLINEAR,
 
 	UNIFORM_CUBEMAPINFO,
+	UNIFORM_CUBEMAPOLDINFO,
 
 	UNIFORM_ALPHA_TEST_TYPE,
 
@@ -1517,6 +1546,8 @@ typedef enum
 	UNIFORM_CHUNK_PARTICLES,
 
 	UNIFORM_BLOOMSTRENGTH,
+	UNIFORM_POSTFX,
+	UNIFORM_SMAAMETRICS,
 
 	UNIFORM_COUNT
 } uniform_t;
@@ -2493,6 +2524,7 @@ typedef struct {
 	qboolean    framePostProcessed;
 	qboolean    depthFill;
 	qboolean    refractionFill;
+	int         ssrFill;		// see ssrFill_t
 } backEndState_t;
 
 /*
@@ -2562,6 +2594,11 @@ typedef struct trGlobals_s {
 	image_t					*sunShadowArrayImage;
 	image_t					*pointShadowArrayImage;
 	image_t                 *screenSsaoImage;
+	image_t                 *ssrMaskImage;
+	image_t                 *ssrDepthImage;
+	image_t                 *ssrImage[2];
+	image_t                 *ssrInfoImage;
+	image_t                 *gtaoImage[2];
 	image_t					*hdrDepthImage;
 	image_t                 *renderCubeImage;
 	image_t                 *renderCubeDepthImage;
@@ -2589,6 +2626,11 @@ typedef struct trGlobals_s {
 	FBO_t					*targetLevelsFbo;
 	FBO_t					*sunShadowFbo[3];
 	FBO_t					*screenSsaoFbo;
+	FBO_t					*ssrMaskFbo;
+	FBO_t					*ssrDepthFbo;
+	FBO_t					*ssrFbo[2];
+	FBO_t					*sceneColorFbo;
+	FBO_t					*gtaoFbo[2];
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo[6];
 	FBO_t                   *filterCubeFbo;
@@ -2624,6 +2666,13 @@ typedef struct trGlobals_s {
 	int                     numCubemaps;
 	cubemap_t               *cubemaps;
 
+	// what the water mirrors where screen space reflections find nothing, see
+	// R_PlaceWaterCubemaps. Used through cubemaps when r_cubeMapping is off
+	cubemap_t               waterCubemaps[MAX_WATER_CUBEMAPS];
+	int                     waterCubemap;       // index + 1 of the one in use
+	int                     waterCubemapOld;    // fades out while waterCubemap fades in
+	int                     waterCubemapTime;   // when they changed
+
 	trRefEntity_t			worldEntity;		// point currentEntity at this when rendering world
 	model_t					*currentModel;
 
@@ -2646,6 +2695,9 @@ typedef struct trGlobals_s {
 	shaderProgram_t tonemapShader[2];
 	shaderProgram_t calclevels4xShader[2];
 	shaderProgram_t ssaoShader;
+	shaderProgram_t ssrMaskShader[2];	// [1]: with alpha test
+	shaderProgram_t ssrShader[3];
+	shaderProgram_t gtaoShader[4];
 	shaderProgram_t highpassShader;
 	shaderProgram_t depthBlurShader[2];
 	shaderProgram_t prefilterEnvMapShader;
@@ -2733,6 +2785,13 @@ typedef struct trGlobals_s {
 	int						numImages;
 	image_t					*images;
 	image_t					*imagesFreeList;
+
+	int						renderWidth;	// size of the 3D view, 2D uses glConfig.vidWidth
+	int						renderHeight;
+	int						aoPercent;		// of the 3D view, 0: not set up yet
+	int						ssrPercent;
+	int						ssrDepthPercent;
+	bool					noViewScale;	// drawing into a cubemap
 
 	int						numFBOs;
 	FBO_t					*fbos[MAX_FBOS];
@@ -2897,6 +2956,17 @@ extern  cvar_t  *r_cameraExposure;
 
 extern  cvar_t  *r_depthPrepass;
 extern  cvar_t  *r_ssao;
+extern  cvar_t  *r_ssr;
+extern  cvar_t  *r_ssrStrength;
+extern  cvar_t  *r_ssrDebug;
+extern  cvar_t  *r_ao;
+extern  cvar_t  *r_aoStrength;
+extern  cvar_t  *r_aoRadius;
+extern  cvar_t  *r_ssrSurface[SSRCLASS_COUNT];
+extern  cvar_t  *r_postfx;
+extern  cvar_t  *r_postfxStrength;
+extern  cvar_t  *r_postfxVignette;
+extern  cvar_t  *r_postfxSharpen;
 
 extern  cvar_t  *r_normalMapping;
 extern  cvar_t  *r_specularMapping;
@@ -2910,6 +2980,13 @@ extern  cvar_t  *r_baseNormalY;
 extern  cvar_t  *r_baseParallax;
 extern  cvar_t  *r_baseSpecular;
 extern  cvar_t  *r_dlightMode;
+extern  cvar_t  *r_dlightShadows;
+extern  cvar_t  *r_renderScale;
+extern  cvar_t  *r_renderScaleInfo;
+extern  cvar_t  *r_aoScale;
+extern  cvar_t  *r_aoScaleInfo;
+extern  cvar_t  *r_ssrScale;
+extern  cvar_t  *r_ssrScaleInfo;
 extern  cvar_t  *r_pshadowDist;
 extern  cvar_t  *r_recalcMD3Normals;
 extern  cvar_t  *r_imageUpsample;
@@ -2991,6 +3068,7 @@ void R_RenderView( viewParms_t *parms );
 void R_RenderDlightCubemaps(const refdef_t *fd);
 void R_SetupPshadowMaps(const refdef_t *fd);
 void R_RenderCubemapSide( int cubemapIndex, int cubemapSide, bool bounce);
+qboolean R_PointInSolid( const vec3_t p );
 void R_GatherFrameViews(trRefdef_t *refdef);
 
 void R_AddMD3Surfaces( trRefEntity_t *e, int entityNum );
@@ -3106,6 +3184,10 @@ void	R_InitFogTable( void );
 float	R_FogFactor( float s, float t );
 void	R_InitImagesPool();
 void	R_InitImages( void );
+void	R_UpdateRenderSize( void );
+void	R_ScaleViewport( viewParms_t *parms );
+bool	RB_Draw2DToScreen( void );
+
 void	R_LoadHDRImage(const char *filename, byte **data, int *width, int *height);
 void	R_DeleteTextures( void );
 int		R_SumOfUsedImages( void );

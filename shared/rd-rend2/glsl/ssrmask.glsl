@@ -1,0 +1,181 @@
+/*[Vertex]*/
+in vec3 attr_Position;
+in vec3 attr_Normal;
+#if defined(USE_ALPHA_TEST)
+in vec2 attr_TexCoord0;
+#endif
+
+layout(std140) uniform Camera
+{
+	mat4 u_viewProjectionMatrix;
+	vec4 u_ViewInfo;
+	vec3 u_ViewOrigin;
+	vec3 u_ViewForward;
+	vec3 u_ViewLeft;
+	vec3 u_ViewUp;
+};
+
+layout(std140) uniform Entity
+{
+	mat4 u_ModelMatrix;
+	vec4 u_LocalLightOrigin;
+	vec3 u_AmbientLight;
+	float u_entityTime;
+	vec3 u_DirectedLight;
+	float u_FXVolumetricBase;
+	vec3 u_ModelLightDir;
+	float u_VertexLerp;
+};
+
+#if defined(USE_ALPHA_TEST)
+uniform vec4 u_DiffuseTexMatrix;
+uniform vec4 u_DiffuseTexOffTurb;
+#endif
+
+out vec3 var_RelPos;
+out vec3 var_WorldPos;
+out vec3 var_Normal;
+#if defined(USE_ALPHA_TEST)
+out vec2 var_TexCoords;
+#endif
+
+void main()
+{
+	vec4 worldPos = u_ModelMatrix * vec4(attr_Position, 1.0);
+	gl_Position = u_viewProjectionMatrix * worldPos;
+	var_WorldPos = worldPos.xyz;
+#if defined(USE_ALPHA_TEST)
+	var_TexCoords = mat2(u_DiffuseTexMatrix) * attr_TexCoord0 + u_DiffuseTexOffTurb.xy;
+#endif
+	var_Normal = mat3(u_ModelMatrix) * (attr_Normal * 2.0 - 1.0);
+	var_RelPos = worldPos.xyz - u_ViewOrigin;
+}
+
+/*[Fragment]*/
+// x: surface class (0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade -> depth only)
+// y: reflectivity
+// z: time in seconds
+// w: alpha test, same numbers as AlphaTestType in tr_local.h
+uniform vec4 u_Color;
+#if defined(USE_ALPHA_TEST)
+uniform sampler2D u_TextureMap;
+#endif
+
+in vec3 var_RelPos;
+in vec3 var_WorldPos;
+in vec3 var_Normal;
+#if defined(USE_ALPHA_TEST)
+in vec2 var_TexCoords;
+#endif
+
+out vec4 out_Color;
+
+vec2 OctWrap(vec2 v)
+{
+	return (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+}
+
+vec2 EncodeNormal(vec3 n)
+{
+	n /= (abs(n.x) + abs(n.y) + abs(n.z));
+	n.xy = n.z >= 0.0 ? n.xy : OctWrap(n.xy);
+	return n.xy;
+}
+
+float Hash(vec2 p)
+{
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+// slope of smooth random bumps
+vec2 NoiseSlope(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	vec2 du = 6.0 * f * (1.0 - f);
+	float a = Hash(i);
+	float b = Hash(i + vec2(1.0, 0.0));
+	float c = Hash(i + vec2(0.0, 1.0));
+	float d = Hash(i + vec2(1.0, 1.0));
+	return du * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+}
+
+// Slope of the big waves, xy world units. Random too: crossing sines look like a grid from
+// above. Each layer is turned differently and moves its own way, so nothing repeats.
+vec2 WaterSlope(vec2 p, float t)
+{
+	p = mod(p, 16384.0);
+	mat2 r1 = mat2(0.80, 0.60, -0.60, 0.80);
+	mat2 r2 = mat2(-0.28, 0.96, -0.96, -0.28);
+	return NoiseSlope(p * 0.0085 + vec2(0.16, 0.10) * t) * 0.60
+		+ NoiseSlope(r1 * p * 0.019 + vec2(-0.22, 0.17) * t + 19.0) * r1 * 0.50
+		+ NoiseSlope(r2 * p * 0.043 + vec2(0.30, -0.36) * t + 53.0) * r2 * 0.40;
+}
+
+// ripples that only matter up close, random because sines showed as a grid
+vec2 RippleSlope(vec2 p, float t)
+{
+	// wrapped so the hash stays exact on big maps
+	p = mod(p, 4096.0);
+	vec2 q = mat2(0.80, 0.60, -0.60, 0.80) * p;
+	return NoiseSlope(p * 0.11 + vec2(0.55, 0.30) * t) * 0.35
+		+ NoiseSlope(q * 0.19 + vec2(-0.60, 0.45) * t + 37.0) * 0.30
+		+ NoiseSlope(p * 0.37 + vec2(0.35, -0.90) * t + 71.0) * 0.20;
+}
+
+void main()
+{
+	if (u_Color.x > 8.5)
+	{
+		out_Color = vec4(gl_FragCoord.z);
+		return;
+	}
+
+	vec3 n = normalize(cross(dFdx(var_RelPos), dFdy(var_RelPos)));
+	if (dot(n, var_RelPos) > 0.0)
+		n = -n;
+	if (abs(n.z) > 0.999)
+		n = vec3(0.0, 0.0, sign(n.z));
+
+	// rounded terrain and boulders
+	if (u_Color.x > 1.5 && dot(var_Normal, var_Normal) > 0.25)
+	{
+		vec3 smoothNormal = normalize(var_Normal);
+		if (dot(smoothNormal, n) > 0.5)
+			n = smoothNormal;
+	}
+
+	float k = u_Color.y;
+
+	// worn smooth and wet where people walk, metal walls stay duller
+	if (u_Color.x > 1.5 && u_Color.x < 3.5)
+		k *= 1.0 + 0.8 * (u_Color.x > 2.5 ? 1.0 : smoothstep(0.4, 0.8, n.z));
+	if (u_Color.x < 0.5)
+	{
+		// no reflections on waterfalls or on the surface seen from below
+		k *= smoothstep(0.6, 0.9, n.z);
+		float dist = length(var_RelPos);
+		// waves smaller than a pixel only make noise
+		float fade = 1.0 / (1.0 + dist * 0.0015);
+		vec2 slope = WaterSlope(var_WorldPos.xy, u_Color.z) * 0.12 * fade;
+		slope += RippleSlope(var_WorldPos.xy, u_Color.z) * 0.09 * (1.0 - smoothstep(250.0, 1100.0, dist));
+		n = normalize(n + vec3(slope, 0.0));
+	}
+
+	// last, the slopes above need the neighbouring pixels
+#if defined(USE_ALPHA_TEST)
+	if (u_Color.w > 0.5)
+	{
+		float alpha = texture(u_TextureMap, var_TexCoords).a;
+		int test = int(u_Color.w + 0.5);
+		if ((test == 1 && alpha == 0.0) || (test == 2 && alpha >= 0.5) || (test == 3 && alpha < 0.5) ||
+			(test == 4 && alpha < 0.75) || (test == 5 && alpha < 1.0))
+			discard;
+	}
+
+#endif
+	out_Color = vec4(EncodeNormal(n), 1.0 / gl_FragCoord.w, floor(u_Color.x + 0.5) + clamp(k, 0.0, 0.99));
+}

@@ -1,0 +1,524 @@
+/*[Vertex]*/
+out vec2 var_TexCoords;
+
+void main()
+{
+	vec2 position = vec2(2.0 * float(gl_VertexID & 2) - 1.0, 4.0 * float(gl_VertexID & 1) - 1.0);
+	gl_Position = vec4(position, 0.0, 1.0);
+	var_TexCoords = position * 0.5 + vec2(0.5);
+}
+
+/*[Fragment]*/
+// SSR_TRACE and SSR_BLUR work at quarter resolution, SSR_APPLY blends over the scene
+uniform sampler2D u_TextureMap;     // SSR_TRACE: scene colour, the others: reflections
+uniform sampler2D u_ScreenImageMap; // mask: octahedral normal, linear depth, class + reflectivity
+uniform sampler2D u_ScreenDepthMap; // SSR_TRACE: raw scene depth including saber blades, the others: mask.zw of each reflection
+
+uniform vec4 u_Color;               // x: strength, z: debug
+uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
+
+layout(std140) uniform Camera
+{
+	mat4 u_viewProjectionMatrix;
+	vec4 u_ViewInfo;                // zfar / znear, zfar
+	vec3 u_ViewOrigin;
+	vec3 u_ViewForward;
+	vec3 u_ViewLeft;
+	vec3 u_ViewUp;
+};
+
+in vec2 var_TexCoords;
+
+out vec4 out_Color;
+
+// the view can be smaller than the frame buffer (odd window sizes, cg_viewsize)
+vec2 ToTexture(vec2 uv)
+{
+	return clamp(uv, vec2(0.0), vec2(1.0)) * u_NormalScale.xy + u_NormalScale.zw;
+}
+
+// never filtered, the class in w must not be blended
+vec4 Mask(vec2 uv)
+{
+	ivec2 size = textureSize(u_ScreenImageMap, 0);
+	return texelFetch(u_ScreenImageMap, clamp(ivec2(ToTexture(uv) * vec2(size)), ivec2(0), size - 1), 0);
+}
+
+vec3 DecodeNormal(vec2 e)
+{
+	vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+	if (n.z < 0.0)
+		n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+	return normalize(n);
+}
+
+#if defined(SSR_TRACE)
+
+out vec4 out_Glow;                  // linear depth, class + reflectivity
+
+uniform samplerCube u_CubeMap;      // water: surroundings from the closest point they were rendered at
+uniform samplerCube u_CubeMapOld;   // the one before, while it fades out
+uniform vec4 u_CubeMapInfo;         // origin, weight
+uniform vec4 u_CubeMapOldInfo;
+
+#define NUM_STEPS 40
+#define NUM_REFINE 5
+
+float LinearDepth(float d)
+{
+	return u_ViewInfo.y / mix(u_ViewInfo.x, 1.0, d);
+}
+
+float SceneDepth(vec2 uv)
+{
+	ivec2 size = textureSize(u_ScreenDepthMap, 0);
+	return texelFetch(u_ScreenDepthMap, clamp(ivec2(ToTexture(uv) * vec2(size)), ivec2(0), size - 1), 0).r;
+}
+
+// Three patterns that hold each of 25 values once in every 5x5 pixels: SSR_BLUR always
+// averages the full set, so no pattern is left. Interleaved gradient noise showed as vertical stripes at high r_ssrScale.
+vec3 Noise(ivec2 p)
+{
+	int u = (p.x + 2 * p.y) % 5;
+	int v = (2 * p.x + p.y) % 5;
+	int w = (u + 2 * v) % 5;
+	return (vec3(u * 5 + v, v * 5 + u, w * 5 + u) + 0.5) / 25.0;
+}
+
+// returns how much the result in hitUV can be trusted
+float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLength, int numSteps, float noise, out vec2 hitUV)
+{
+	hitUV = vec2(0.0);
+	vec3 start = relPos + normal * (0.25 + pixelDepth * 0.002);
+	vec3 forward = u_ViewForward / u_ViewInfo.y;
+
+	// keep the end of the ray in front of the camera
+	float maxDist = min(rayLength, u_ViewInfo.y * 0.9);
+	float startZ = dot(start, forward);
+	float dirZ = dot(dir, forward);
+	// back to the camera, the fade at the end would throw the result away
+	if (dirZ <= -0.45)
+		return 0.0;
+	if (dirZ < 0.0)
+		maxDist = min(maxDist, (startZ - 4.5) / -dirZ);
+	if (maxDist <= 1.0)
+		return 0.0;
+
+	// depth is linear in screen space, so the ray can be walked there directly
+	vec4 clip0 = u_viewProjectionMatrix * vec4(u_ViewOrigin + start, 1.0);
+	vec4 clip1 = u_viewProjectionMatrix * vec4(u_ViewOrigin + start + dir * maxDist, 1.0);
+	vec3 p0 = clip0.xyz / clip0.w * 0.5 + 0.5;
+	vec3 p1 = clip1.xyz / clip1.w * 0.5 + 0.5;
+	vec3 delta = p1 - p0;
+
+	// clip to the screen
+	float tMax = 1.0;
+	if (delta.x > 0.0) tMax = min(tMax, (1.0 - p0.x) / delta.x);
+	if (delta.x < 0.0) tMax = min(tMax, -p0.x / delta.x);
+	if (delta.y > 0.0) tMax = min(tMax, (1.0 - p0.y) / delta.y);
+	if (delta.y < 0.0) tMax = min(tMax, -p0.y / delta.y);
+	if (tMax <= 0.0)
+		return 0.0;
+	bool leavesScreen = tMax < 0.999;
+
+	// something see-through (a saber blade) is in front of this pixel
+	float startGap = LinearDepth(p0.z) - LinearDepth(SceneDepth(p0.xy));
+	if (startGap > 4.0 + pixelDepth * 0.01)
+		return 0.0;
+
+	// only going from in front of a surface to behind it is a hit, rays that
+	// pass behind a character have to come out on the other side first
+	bool inFront = true;
+	float tPrev = 0.0;
+	float t = 0.0;
+	bool hit = false;
+	for (int i = 0; i < numSteps; i++)
+	{
+		// denser near the surface
+		float s = (float(i) + 0.35 + noise * 0.65) / float(numSteps);
+		t = tMax * mix(s, s * s, 0.6);
+
+		vec3 p = p0 + delta * t;
+		float sceneRaw = SceneDepth(p.xy);
+		if (p.z > sceneRaw)
+		{
+			float rayZ = LinearDepth(p.z);
+			float sceneZ = LinearDepth(sceneRaw);
+			float prevZ = LinearDepth(p0.z + delta.z * tPrev);
+			float thickness = 6.0 + sceneZ * 0.02 + abs(rayZ - prevZ) * 1.2;
+			if (inFront && rayZ - sceneZ < thickness)
+			{
+				hit = true;
+				break;
+			}
+			inFront = false;
+		}
+		else
+		{
+			inFront = true;
+		}
+		tPrev = t;
+	}
+
+	float weight = 1.0;
+
+	if (hit)
+	{
+		float lo = tPrev;
+		float hi = t;
+		for (int i = 0; i < NUM_REFINE; i++)
+		{
+			float mid = (lo + hi) * 0.5;
+			vec3 p = p0 + delta * mid;
+			if (p.z > SceneDepth(p.xy))
+				hi = mid;
+			else
+				lo = mid;
+		}
+		vec3 p = p0 + delta * hi;
+		hitUV = p.xy;
+
+		// a real crossing ends up close to the surface, a jump behind an object does not
+		float rayZ = LinearDepth(p.z);
+		float gap = rayZ - LinearDepth(SceneDepth(p.xy));
+		weight *= 1.0 - smoothstep(4.0 + rayZ * 0.01, 10.0 + rayZ * 0.03, gap);
+	}
+	else
+	{
+		// the ray flew off into the sky
+		vec3 p = p0 + delta * tMax;
+		hitUV = p.xy;
+		if (SceneDepth(clamp(hitUV, vec2(0.002), vec2(0.998))) < 0.99995 || dirZ < 0.0)
+			return 0.0;
+		if (leavesScreen)
+			weight *= 0.8;
+	}
+
+	// fade out where the information ends
+	vec2 edge = smoothstep(vec2(0.0), vec2(0.10, 0.10), hitUV) * (1.0 - smoothstep(vec2(0.90, 0.72), vec2(1.0), hitUV));
+	weight *= edge.x * edge.y;
+	// rays coming back to the camera would show the back side of things
+	weight *= smoothstep(-0.45, -0.05, dirZ);
+
+	return weight;
+}
+
+// What a matte surface sees where the ray finds nothing on the screen: about as
+// much light as falls on it, which its own brightness gives away, mostly from above.
+// Follows shadows and saber light by itself.
+vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir)
+{
+	vec2 texel = 1.0 / vec2(textureSize(u_TextureMap, 0));
+	vec3 light = textureLod(u_TextureMap, ToTexture(uv), 0.0).rgb;
+	float own = dot(light, vec3(0.2126, 0.7152, 0.0722));
+	float total = 1.0;
+	for (int i = 0; i < 4; i++)
+	{
+		float a = float(i) * 1.5707963 + 0.4;
+		vec2 tap = uv + vec2(cos(a), sin(a)) * texel * ((i & 1) == 0 ? 7.0 : 15.0);
+		vec4 m = Mask(tap);
+		if (floor(m.w) != floor(mask.w) || abs(m.z - mask.z) > mask.z * 0.1 + 8.0)
+			continue;
+		light += textureLod(u_TextureMap, ToTexture(tap), 0.0).rgb;
+		total += 1.0;
+	}
+	light /= total;
+	// leaves shine on top, not in the dark gaps between them
+	if (mask.w > 3.0)
+	{
+		float height = (own + 0.002) / (dot(light, vec3(0.2126, 0.7152, 0.0722)) + 0.002);
+		light *= min(height * height, 3.0);
+	}
+	// saber glow in front of the surface is not light falling on it
+	light /= 1.0 + 1.5 * dot(light, vec3(0.2126, 0.7152, 0.0722));
+	// most of the texture's own colour goes, the light's tint stays a little
+	light = mix(vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), light, mask.w < 3.0 ? 0.8 : 0.4);
+	// its own brightness says too little about the light on a dark stone wall
+	if (mask.w > 3.0 && mask.w < 4.0)
+		light *= 1.0 + 1.5 * exp(-12.0 * dot(light, vec3(0.2126, 0.7152, 0.0722)));
+	float up = dir.z * 0.5 + 0.5;
+	// and a bright spot above and ahead, picks out the bumps that lean towards it
+	vec2 ahead = viewDir.xy / max(length(viewDir.xy), 0.001);
+	vec3 brightest = normalize(vec3(ahead * 0.7, 1.0));
+	// mostly the bumps, or flat stone would get one big bright patch
+	bool ground = mask.w > 4.0;
+	float sharpness = ground ? 9.0 : 20.0;
+	float glint = pow(max(dot(dir, brightest), 0.0), sharpness);
+	float flatGlint = pow(max(dot(flatDir, brightest), 0.0), sharpness);
+	glint = max(glint - flatGlint, 0.0) + (ground ? 0.10 : 0.35) * min(glint, flatGlint);
+	if (mask.w < 3.0)
+		return light * (0.2 + 1.2 * up * up + glint);
+	return light * (0.1 + 0.6 * up * up + (ground ? 38.0 : 16.0) * glint);
+}
+
+// A polished floor is no mirror: the further away the reflected thing, the wider the
+// area it is averaged over. Otherwise every thin bright edge on a wall becomes a long
+// sharp line across the floor.
+vec3 PolishedColor(vec2 hitUV, vec3 relPos, vec3 noise, float blur)
+{
+	vec2 size = vec2(textureSize(u_TextureMap, 0));
+	float hitDepth = LinearDepth(SceneDepth(hitUV));
+	vec2 ndc = hitUV * 2.0 - 1.0;
+	vec3 hitPos = (u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) / u_ViewInfo.y * hitDepth;
+	float radius = clamp(distance(hitPos, relPos) / max(hitDepth, 1.0) * 0.022, 0.0, 0.03) * blur;
+	vec2 scale = radius * vec2(1.0, size.x / size.y);
+
+	vec3 sum = vec3(0.0);
+	float total = 0.0;
+	for (int i = 0; i < 16; i++)
+	{
+		float a = (float(i) + noise.x) * 2.3999632;
+		vec2 uv = hitUV + vec2(cos(a), sin(a)) * sqrt((float(i) + noise.y) / 16.0) * scale;
+		vec3 c = textureLod(u_TextureMap, ToTexture(uv), 0.0).rgb;
+		// small lights must not outshine everything around them
+		float w = 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)));
+		sum += c * w;
+		total += w;
+	}
+	return sum / total;
+}
+
+// What water mirrors where the ray finds nothing: a cube map rendered at load just above
+// the water. Without one an even tone, the average of the top of the picture. Never
+// something that changes only from left to right, that draws lines down the whole lake.
+vec3 CubeColor(samplerCube cube, vec4 info, vec3 worldPos, vec3 dir)
+{
+	if (info.w <= 0.0)
+		return vec3(0.0);
+	// as if everything were 1000 units away, so the picture shifts when walking along the shore
+	vec3 offset = (worldPos - info.xyz) / 1000.0;
+	offset /= max(1.0, length(offset) / 0.5);
+	return min(textureLod(cube, dir + offset, 2.0).rgb, vec3(8.0)) * info.w;
+}
+
+vec3 WaterSurroundings(vec3 worldPos, vec3 dir)
+{
+	// a wave never mirrors what is below the water
+	dir = normalize(vec3(dir.xy, max(dir.z, 0.03)));
+	if (u_CubeMapInfo.w + u_CubeMapOldInfo.w > 0.5)
+		return CubeColor(u_CubeMap, u_CubeMapInfo, worldPos, dir) +
+			CubeColor(u_CubeMapOld, u_CubeMapOldInfo, worldPos, dir);
+
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 8; i++)
+	{
+		vec2 uv = vec2(0.08 + 0.28 * float(i & 3), i < 4 ? 0.95 : 0.80);
+		sum += min(textureLod(u_TextureMap, ToTexture(uv), 0.0).rgb, vec3(1.0));
+	}
+	return sum / 8.0;
+}
+
+void main()
+{
+	out_Color = vec4(0.0);
+
+	vec4 mask = Mask(var_TexCoords);
+	out_Glow = vec4(mask.zw, 0.0, 0.0);
+	if (mask.w <= 0.0)
+		return;
+
+	float surfaceClass = floor(mask.w);
+	float reflectivity = fract(mask.w);
+	if (reflectivity < 0.004)
+		return;
+
+	vec3 normal = DecodeNormal(mask.xy);
+	vec2 ndc = var_TexCoords * 2.0 - 1.0;
+	vec3 toPixel = (u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) / u_ViewInfo.y;
+	// the mask is only half precision, exact enough to tell a saber blade in front
+	float pixelDepth = LinearDepth(SceneDepth(var_TexCoords));
+	if (abs(pixelDepth - mask.z) > mask.z * 0.01 + 0.1)
+		pixelDepth = mask.z;
+	vec3 relPos = toPixel * pixelDepth;
+	vec3 viewDir = normalize(relPos);
+
+	vec3 noise = Noise(ivec2(gl_FragCoord.xy));
+
+	bool rough = surfaceClass > 2.5;
+	bool ground = surfaceClass > 3.5;
+	bool textured = surfaceClass > 1.5;
+	vec3 flatDir = reflect(viewDir, normal);
+	// concrete and stone slabs people walk on, tr_shader.cpp marks them by their reflectivity:
+	// worn smooth, they mirror what stands on them instead of only catching some light
+	// railings, machines, ships and grates
+	bool object = textured && !rough && reflectivity > 0.87;
+	bool glass = surfaceClass > 0.5 && surfaceClass < 1.5 && reflectivity > 0.9;
+	float slab = rough && !ground ? smoothstep(0.93, 0.98, reflectivity) * smoothstep(0.7, 0.95, normal.z) : 0.0;
+
+	// no normal maps in the old art, so take the relief from the texture itself:
+	// brighter is higher
+	if (textured)
+	{
+		// the texture is magnified up close, look further apart there
+		vec2 px = clamp(450.0 / mask.z, 1.5, 5.0) / vec2(textureSize(u_TextureMap, 0));
+		vec2 uv = ToTexture(var_TexCoords);
+		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+		float hx = log2((dot(textureLod(u_TextureMap, uv + vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004) /
+						(dot(textureLod(u_TextureMap, uv - vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004));
+		float hy = log2((dot(textureLod(u_TextureMap, uv + vec2(0.0, px.y), 0.0).rgb, luma) + 0.004) /
+						(dot(textureLod(u_TextureMap, uv - vec2(0.0, px.y), 0.0).rgb, luma) + 0.004));
+		vec3 slope = -normalize(u_ViewLeft) * clamp(hx, -2.0, 2.0) + normalize(u_ViewUp) * clamp(hy, -2.0, 2.0);
+		slope -= normal * dot(slope, normal);
+		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(0.25, 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
+		if (dot(viewDir, normal) > -0.02)
+			normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
+	}
+
+	vec3 sheenDir = reflect(viewDir, normal);
+
+	// everything but water and polish scatters the ray
+	if (textured)
+	{
+		float a = noise.x * 6.2831853;
+		// at a flat angle a small tilt already throws the ray far off
+		float r = noise.y * smoothstep(-0.05, 0.35, -dot(viewDir, normal));
+		vec3 t = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+		vec3 b = cross(normal, t);
+		normal = normalize(normal + (t * cos(a) + b * sin(a)) * r * (ground ? 0.10 : (rough ? mix(0.07, 0.020, slab) : 0.035)));
+	}
+
+	vec3 dir = reflect(viewDir, normal);
+
+	float cosTheta = clamp(-dot(viewDir, normal), 0.0, 1.0);
+	float f0 = surfaceClass < 0.5 ? 0.30 : (ground ? 0.28 : (rough ? mix(0.20, 0.35, slab) : 0.35));
+	float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosTheta, 3.0);
+	// how much each kind of surface shows: water and stone a lot, plants only a hint
+	float gain = surfaceClass < 0.5 ? 3.0 : (ground ? 0.35 : (rough ? 3.0 : (object ? 2.0 : (textured ? 1.3 : (glass ? 2.5 : 1.0)))));
+
+	vec2 hitUV;
+	if (fresnel * reflectivity * gain * u_Color.x < 0.004)
+		return;
+	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 ? 24 : NUM_STEPS, noise.z, hitUV);
+	vec3 color;
+	if (((surfaceClass > 0.5 && surfaceClass < 1.5) || slab > 0.5) && weight > 0.0)
+		color = PolishedColor(hitUV, relPos, noise, glass ? 0.3 : 1.0);
+	else
+		color = min(textureLod(u_TextureMap, ToTexture(hitUV), 0.0).rgb, vec3(8.0));
+
+	if (textured)
+	{
+		color = mix(min(Surroundings(var_TexCoords, mask, viewDir, sheenDir, flatDir), vec3(4.0)), color, weight);
+		weight = 1.0;
+	}
+	else if (surfaceClass < 0.5)
+	{
+		color = mix(WaterSurroundings(u_ViewOrigin + relPos, dir), color, weight);
+		// lights and lit walls stand out on the dark water
+		float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+		color *= (1.5 + 1.5 * smoothstep(0.02, 0.30, luma)) / (1.0 + 2.5 * luma);
+		weight = 1.0;
+	}
+
+	float alpha = clamp(weight * fresnel * reflectivity * gain * u_Color.x, 0.0,
+		// more would hide the detail painted on a model
+		surfaceClass < 0.5 ? 0.92 : (object ? 0.22 : 1.0));
+	// on matte surfaces the sheen adds to the texture instead of hiding it
+	out_Color = vec4(color * alpha, rough ? alpha * mix(0.25, 0.75, slab) : (textured ? alpha * 0.7 : (glass ? alpha * 0.5 : alpha)));
+}
+
+#elif defined(SSR_BLUR)
+
+void main()
+{
+	out_Color = vec4(0.0);
+
+	ivec2 size = textureSize(u_TextureMap, 0);
+	ivec2 center = ivec2(gl_FragCoord.xy);
+	vec2 mask = texelFetch(u_ScreenDepthMap, center, 0).xy;
+	if (mask.y <= 0.0)
+		return;
+
+	float surfaceClass = floor(mask.y);
+	// water stays the clearest
+	float falloff = surfaceClass < 0.5 ? 0.45 : (surfaceClass < 1.5 ? 0.30 : 0.16);
+
+	// at a higher r_ssrScale the pixels are smaller: weigh them all alike, which evens out
+	// the noise completely
+	float scale = float(size.x) / float(textureSize(u_ScreenImageMap, 0).x);
+	if (surfaceClass > 0.5)
+		falloff *= 1.0 - 0.9 * smoothstep(0.25, 0.75, scale);
+
+	vec4 sum = vec4(0.0);
+	float total = 0.0;
+	for (int y = -2; y <= 2; y++)
+	{
+		for (int x = -2; x <= 2; x++)
+		{
+			ivec2 p = clamp(center + ivec2(x, y), ivec2(0), size - 1);
+			vec2 m = texelFetch(u_ScreenDepthMap, p, 0).xy;
+			if (m.y <= 0.0 || floor(m.y) != surfaceClass || abs(m.x - mask.x) > mask.x * 0.2 + 8.0)
+				continue;
+			float w = exp(-float(x * x + y * y) * falloff);
+			sum += texelFetch(u_TextureMap, p, 0) * w;
+			total += w;
+		}
+	}
+	out_Color = sum / max(total, 0.0001);
+}
+
+#else
+
+void main()
+{
+	out_Color = vec4(0.0);
+
+	vec4 mask = Mask(var_TexCoords);
+	if (mask.w <= 0.0)
+		return;
+
+	float surfaceClass = floor(mask.w);
+	vec2 size = vec2(textureSize(u_TextureMap, 0));
+	vec2 p = var_TexCoords * size - 0.5;
+	ivec2 base = ivec2(floor(p));
+	vec2 f = p - vec2(base);
+
+	// smooth, but never across the edge of the surface
+	vec4 sum = vec4(0.0);
+	float total = 0.0;
+	for (int i = 0; i < 4; i++)
+	{
+		ivec2 o = ivec2(i & 1, i >> 1);
+		ivec2 q = clamp(base + o, ivec2(0), ivec2(size) - 1);
+		vec2 m = texelFetch(u_ScreenDepthMap, q, 0).xy;
+		if (m.y <= 0.0 || floor(m.y) != surfaceClass)
+			continue;
+		vec2 bilinear = mix(1.0 - f, f, vec2(o));
+		float w = (bilinear.x * bilinear.y + 0.001) / (0.05 + abs(m.x - mask.z) / mask.z);
+		sum += texelFetch(u_TextureMap, q, 0) * w;
+		total += w;
+	}
+	if (total > 0.0)
+		out_Color = sum / total;
+
+	// Glitter where a wave tips towards the light above and ahead. Done here because it
+	// needs the full resolution. As bright as what the water mirrors, so none in the dark.
+	if (surfaceClass < 0.5 && out_Color.a > 0.001)
+	{
+		vec3 normal = DecodeNormal(mask.xy);
+		vec2 ndc = var_TexCoords * 2.0 - 1.0;
+		vec3 viewDir = normalize(u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y);
+		vec2 ahead = viewDir.xy / max(length(viewDir.xy), 0.001);
+		vec3 dir = reflect(viewDir, normal);
+		vec3 flatDir = reflect(viewDir, vec3(0.0, 0.0, 1.0));
+		// the light is always a bit higher than the mirrored view, or steep views would get none
+		vec3 light = normalize(vec3(ahead, 0.0) * length(flatDir.xy) + vec3(0.0, 0.0, flatDir.z + 0.17));
+		float glint = pow(max(dot(dir, light), 0.0), 500.0);
+		// looking down, every flat spot would light up: a grid of bright patches
+		glint *= 1.0 - smoothstep(0.25, 0.60, flatDir.z);
+		vec3 mirrored = out_Color.rgb / out_Color.a;
+		out_Color.rgb += (mirrored * 4.0 + vec3(0.10, 0.12, 0.13)) * glint * min(u_Color.x * 2.0, 1.0);
+	}
+
+	if (u_Color.z > 1.5)
+	{
+		out_Color = vec4(out_Color.rgb * 4.0, 1.0);
+	}
+	else if (u_Color.z > 0.5)
+	{
+		// water blue, polished white, metal purple, stone orange, ground green
+		vec3 c = surfaceClass < 0.5 ? vec3(0.0, 0.4, 1.0) : (surfaceClass < 1.5 ? vec3(1.0) :
+			(surfaceClass < 2.5 ? vec3(0.7, 0.0, 1.0) : (surfaceClass < 3.5 ? vec3(1.0, 0.5, 0.0) : vec3(0.0, 1.0, 0.0))));
+		out_Color = vec4(c * fract(mask.w) + out_Color.rgb, 1.0);
+	}
+}
+#endif

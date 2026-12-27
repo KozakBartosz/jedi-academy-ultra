@@ -289,6 +289,7 @@ void RE_AddDynamicLightToScene( const vec3_t org, float intensity, float r, floa
 	}
 
 	dl->additive = additive;
+	dl->castShadows = false;
 }
 
 /*
@@ -571,6 +572,7 @@ void RE_RenderScene( const refdef_t *fd )
 		parms.viewportY = glConfig.vidHeight - (fd->y + fd->height);
 		parms.viewportWidth = fd->width;
 		parms.viewportHeight = fd->height;
+		R_ScaleViewport(&parms);
 		parms.isPortal = qfalse;
 		parms.isSkyPortal = qfalse;
 		parms.zNear = r_znear->value;

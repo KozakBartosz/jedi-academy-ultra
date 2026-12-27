@@ -1952,6 +1952,10 @@ static void RawImage_UploadTexture( byte *data, int x, int y, int width, int hei
 		dataFormat = GL_RGBA;
 		dataType = GL_FLOAT;
 		break;
+	case GL_DEPTH24_STENCIL8:
+		dataFormat = GL_DEPTH_STENCIL;
+		dataType = GL_UNSIGNED_INT_24_8;
+		break;
 	default:
 		dataFormat = GL_RGBA;
 		dataType = GL_UNSIGNED_BYTE;
@@ -3390,10 +3394,10 @@ static void R_CreateSMAAImages(void) {
 
 	tr.smaaEdgeImage = R_CreateImage(
 		"smaaEdgeTex", NULL, width, height, IMGTYPE_COLORALPHA,
-		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RG8);
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RG8);
 	tr.smaaBlendImage = R_CreateImage(
 		"smaaBlendTex", NULL, width, height, IMGTYPE_COLORALPHA,
-		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA8);
 }
 
 /*
@@ -3463,6 +3467,8 @@ void R_CreateBuiltinImages( void ) {
 
 	int width = glConfig.vidWidth;
 	int height = glConfig.vidHeight;
+	tr.renderWidth = width;
+	tr.renderHeight = height;
 
 	int hdrFormat = GL_RGBA8;
 	if (r_hdr->integer)
@@ -3472,11 +3478,11 @@ void R_CreateBuiltinImages( void ) {
 
 	tr.renderImage = R_CreateImage(
 		"*render", NULL, width, height, IMGTYPE_COLORALPHA,
-		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 
 	tr.glowImage = R_CreateImage(
 		"*glow", NULL, width, height, IMGTYPE_COLORALPHA,
-		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 
 	int glowImageWidth = width;
 	int glowImageHeight = height;
@@ -3484,7 +3490,7 @@ void R_CreateBuiltinImages( void ) {
 	{
 		tr.glowImageScaled[i] = R_CreateImage(
 			va("*glowScaled%d", i), NULL, glowImageWidth, glowImageHeight,
-			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 			hdrFormat);
 
 		glowImageWidth = Q_max(1, glowImageWidth >> 1);
@@ -3494,14 +3500,14 @@ void R_CreateBuiltinImages( void ) {
 	if (r_drawSunRays->integer)
 		tr.sunRaysImage = R_CreateImage(
 			"*sunRays", NULL, width, height, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, rgbFormat);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, rgbFormat);
 
 	tr.renderDepthImage  = R_CreateImage(
 		"*renderdepth",  NULL, width, height, IMGTYPE_COLORALPHA,
-		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_DEPTH24_STENCIL8);
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_DEPTH24_STENCIL8);
 	tr.textureDepthImage = R_CreateImage(
 		"*texturedepth", NULL, PSHADOW_MAP_SIZE, PSHADOW_MAP_SIZE,
-		IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+		IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 		GL_DEPTH_COMPONENT24);
 
 	bool needVelocityBuffer = (
@@ -3515,22 +3521,22 @@ void R_CreateBuiltinImages( void ) {
 	{
 		tr.velocityImage = R_CreateImage(
 			"*velocity", NULL, width, height,
-			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 			GL_RG16F);
 	}
 	if (r_smaa->integer == 2)
 	{
 		tr.smaaResolveImage = R_CreateImage(
 			"*smaaResolve", NULL, width, height,
-			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 			hdrFormat);
 		tr.temporalResolveImage = R_CreateImage(
 			"*temporalResolve", NULL, width, height,
-			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 			hdrFormat);
 		tr.historyImage = R_CreateImage(
 			"*history", NULL, width, height,
-			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 			hdrFormat);
 	}
 
@@ -3557,41 +3563,61 @@ void R_CreateBuiltinImages( void ) {
 
 		tr.calcLevelsImage = R_CreateImage(
 			"*calcLevels", (byte *)p, 1, 1, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 		tr.targetLevelsImage = R_CreateImage(
 			"*targetLevels", (byte *)p, 1, 1, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 		tr.fixedLevelsImage = R_CreateImage(
 			"*fixedLevels", (byte *)p, 1, 1, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 	}
 
 	for (x = 0; x < 2; x++)
 	{
 		tr.textureScratchImage[x] = R_CreateImage(
 			va("*textureScratch%d", x), NULL, 256, 256, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA8);
 	}
 
 	for (x = 0; x < 2; x++)
 	{
 		tr.quarterImage[x] = R_CreateImage(
 			va("*quarter%d", x), NULL, width / 2, height / 2,
-			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+			IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 			GL_RGBA8);
+	}
+
+	// always there so r_ssr can be switched without vid_restart
+	tr.ssrMaskImage = R_CreateImage(
+		"*ssrMask", NULL, width, height, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
+	tr.ssrDepthImage = R_CreateImage(
+		"*ssrDepth", NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_R32F);
+	tr.ssrInfoImage = R_CreateImage(
+		"*ssrInfo", NULL, width / 4, height / 4, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RG16F);
+	for (int i = 0; i < 2; i++)
+	{
+		tr.ssrImage[i] = R_CreateImage(
+			va("*ssr%d", i), NULL, width / 4, height / 4, IMGTYPE_COLORALPHA,
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
+		tr.gtaoImage[i] = R_CreateImage(
+			va("*gtao%d", i), NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RG16F);
 	}
 
 	if (r_ssao->integer)
 	{
 		tr.screenSsaoImage = R_CreateImage(
 			"*screenSsao", NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_R8);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_R8);
 		tr.hdrDepthImage = R_CreateImage(
 			"*hdrDepth", NULL, width, height, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_R32F);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_R32F);
 	}
 
-	if (r_shadows->integer == 4)
+	// always there, so that cg_shadows 4 can be chosen in the menu during the game
 	{
 		tr.pshadowArrayImage = R_Create2DImageArray(
 			va("*pshadowmapArray"),
@@ -3617,7 +3643,7 @@ void R_CreateBuiltinImages( void ) {
 			GL_DEPTH_COMPONENT16);
 	}
 
-	if (r_cubeMapping->integer)
+	// also without r_cubeMapping, for the water
 	{
 		tr.renderCubeImage = R_CreateImage(
 			"*renderCube", NULL, CUBE_MAP_SIZE, CUBE_MAP_SIZE,
@@ -3642,7 +3668,7 @@ void R_CreateBuiltinImages( void ) {
 		1024,
 		1024,
 		IMGTYPE_COLORALPHA,
-		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE,
 		GL_DEPTH_COMPONENT16);
 }
 
@@ -3771,4 +3797,114 @@ void R_DeleteTextures( void ) {
 	qglBindTexture( GL_TEXTURE_2D, 0 );
 	GL_SelectTexture( 0 );
 	qglBindTexture( GL_TEXTURE_2D, 0 );
+}
+
+/*
+==================
+R_UpdateRenderSize
+
+Follows r_renderScale, r_aoScale and r_ssrScale. The buffers get new storage under the
+same texture names, so the framebuffers they are attached to stay valid.
+==================
+*/
+static int R_ScalePercent( const cvar_t *cvar, float min )
+{
+	return (int)(Com_Clamp(min, 1.0f, cvar->value) * 20.0f + 0.5f) * 5;
+}
+
+void R_UpdateRenderSize( void )
+{
+	int width = glConfig.vidWidth;
+	int height = glConfig.vidHeight;
+	int percent = R_ScalePercent(r_renderScale, 0.5f);
+	const int aoPercent = R_ScalePercent(r_aoScale, 0.25f);
+	const int ssrPercent = R_ScalePercent(r_ssrScale, 0.1f);
+
+	// both effects read this copy of the depth buffer
+	const int depthPercent = Q_max(
+		r_ao->integer ? aoPercent : 0, r_ssr->integer ? ssrPercent : 0) > 50 ? 100 : 50;
+
+	// multisampled buffers can't change size
+	if (!tr.renderFbo || tr.msaaResolveFbo)
+		percent = 100;
+
+	if (percent < 100)
+	{
+		// the half size buffers need whole pixels
+		width = Q_max(8, (width * percent / 100) & ~7);
+		height = Q_max(8, (height * percent / 100) & ~7);
+	}
+
+	if (width == tr.renderWidth && height == tr.renderHeight &&
+		aoPercent == tr.aoPercent && ssrPercent == tr.ssrPercent &&
+		depthPercent == tr.ssrDepthPercent)
+	{
+		return;
+	}
+
+	R_IssuePendingRenderCommands();
+	GL_SelectTexture(0);
+
+	auto resize = [&](image_t *image, int imagePercent, int shift = 0)
+	{
+		if (!image)
+			return;
+
+		const int w = Q_max(1, (width * imagePercent / 100) >> shift);
+		const int h = Q_max(1, (height * imagePercent / 100) >> shift);
+		if (image->width == w && image->height == h)
+			return;
+
+		image->width = w;
+		image->height = h;
+		GL_Bind(image);
+		EmptyTexture(w, h, image->type, image->flags, qfalse,
+			image->internalFormat, &image->uploadWidth, &image->uploadHeight);
+
+		for (int i = 0; i < tr.numFBOs; i++)
+		{
+			if (tr.fbos[i]->colorImage[0] == image)
+			{
+				tr.fbos[i]->width = w;
+				tr.fbos[i]->height = h;
+			}
+		}
+	};
+
+	resize(tr.renderImage, 100);
+	resize(tr.glowImage, 100);
+	for (size_t i = 0; i < ARRAY_LEN(tr.glowImageScaled); i++)
+		resize(tr.glowImageScaled[i], 100, i);
+	resize(tr.renderDepthImage, 100);
+	resize(tr.sunRaysImage, 100);
+	resize(tr.velocityImage, 100);
+	resize(tr.smaaEdgeImage, 100);
+	resize(tr.smaaBlendImage, 100);
+	resize(tr.smaaResolveImage, 100);
+	resize(tr.temporalResolveImage, 100);
+	resize(tr.historyImage, 100);
+	resize(tr.ssrMaskImage, 100);
+	resize(tr.ssrDepthImage, depthPercent);
+	resize(tr.ssrInfoImage, ssrPercent);
+	for (int i = 0; i < 2; i++)
+	{
+		resize(tr.quarterImage[i], 50);
+		resize(tr.ssrImage[i], ssrPercent);
+		resize(tr.gtaoImage[i], aoPercent);
+	}
+	resize(tr.screenSsaoImage, 50);
+	resize(tr.hdrDepthImage, 100);
+
+	tr.renderWidth = width;
+	tr.renderHeight = height;
+	tr.aoPercent = aoPercent;
+	tr.ssrPercent = ssrPercent;
+	tr.ssrDepthPercent = depthPercent;
+	backEnd.projection2D = qfalse;
+
+	ri.Cvar_Set("r_renderScaleInfo", va("%d%%", percent));
+	ri.Cvar_Set("r_aoScaleInfo", va("%d%%", aoPercent));
+	ri.Cvar_Set("r_ssrScaleInfo", va("%d%%", ssrPercent));
+	ri.Printf(PRINT_ALL, "3D view: %dx%d, AO %d%%, reflections %d%%\n",
+		width, height, aoPercent, ssrPercent);
 }

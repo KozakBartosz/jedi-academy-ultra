@@ -100,6 +100,21 @@ void RB_ToneMap(FBO_t *hdrFbo, vec4i_t hdrBox, FBO_t *ldrFbo, vec4i_t ldrBox, in
 	GLSL_SetUniformVec4(shader, UNIFORM_COLOR, color);
 	GLSL_SetUniformVec2(shader, UNIFORM_AUTOEXPOSUREMINMAX, tr.refdef.autoExposureMinMax);
 	GLSL_SetUniformVec3(shader, UNIFORM_TONEMINAVGMAXLINEAR, tr.refdef.toneMinAvgMaxLinear);
+	{
+		const vec4_t postfx = {
+			(float)r_postfx->integer,
+			Com_Clamp(0.0f, 2.0f, r_postfxStrength->value),
+			Com_Clamp(0.0f, 2.0f, r_postfxVignette->value),
+			Com_Clamp(0.0f, 2.0f, r_postfxSharpen->value)
+		};
+		GLSL_SetUniformVec4(shader, UNIFORM_POSTFX, postfx);
+
+		const vec4_t metrics = {
+			1.0f / hdrFbo->width, 1.0f / hdrFbo->height,
+			(float)hdrFbo->width, (float)hdrFbo->height
+		};
+		GLSL_SetUniformVec4(shader, UNIFORM_SMAAMETRICS, metrics);
+	}
 	RB_InstantTriangle();
 }
 

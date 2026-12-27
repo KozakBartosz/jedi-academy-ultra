@@ -3295,6 +3295,110 @@ static void R_AssignCubemapsToWorldSurfaces(world_t *worldData)
 }
 
 
+/*
+=================
+R_PlaceWaterCubemaps
+
+Screen space reflections can only show what is on the screen. For everything else the
+water gets a few cube maps of its own, rendered once at load just above the surface.
+=================
+*/
+static void R_PlaceWaterCubemaps( const world_t *world )
+{
+	struct candidate_t
+	{
+		vec3_t origin;
+		float area;
+	};
+	const int maxCandidates = 512;
+	const float minDistance = 350.0f;
+	static candidate_t candidates[maxCandidates];
+	int numCandidates = 0;
+
+	for (int i = 0; i < world->numsurfaces && numCandidates < maxCandidates; i++)
+	{
+		const msurface_t *surf = &world->surfaces[i];
+		if (!surf->shader || surf->shader->ssrClass != SSRCLASS_WATER ||
+			surf->shader->ssrReflectivity <= 0.0f)
+			continue;
+		if (*surf->data != SF_FACE && *surf->data != SF_GRID && *surf->data != SF_TRIANGLES)
+			continue;
+
+		// the biggest triangle: the middle of its surface could be on the shore
+		const srfBspSurface_t *bsp = (const srfBspSurface_t *)surf->data;
+		candidate_t best = {};
+		float area = 0.0f;
+		for (int j = 0; j + 2 < bsp->numIndexes; j += 3)
+		{
+			const float *a = bsp->verts[bsp->indexes[j]].xyz;
+			const float *b = bsp->verts[bsp->indexes[j + 1]].xyz;
+			const float *c = bsp->verts[bsp->indexes[j + 2]].xyz;
+			vec3_t ab, ac, normal;
+			VectorSubtract(b, a, ab);
+			VectorSubtract(c, a, ac);
+			CrossProduct(ab, ac, normal);
+			// only level water, no waterfalls
+			const float size = fabsf(normal[2]) * 0.5f;
+			if (size < VectorLength(normal) * 0.45f)
+				continue;
+			area += size;
+			if (size > best.area)
+			{
+				best.area = size;
+				for (int k = 0; k < 3; k++)
+					best.origin[k] = (a[k] + b[k] + c[k]) / 3.0f;
+			}
+		}
+		if (best.area < 256.0f)
+			continue;
+
+		best.area = area;
+		const float z = best.origin[2];
+		for (float height = 48.0f; height > 5.0f; height *= 0.5f)
+		{
+			best.origin[2] = z + height;
+			if (!R_PointInSolid(best.origin))
+			{
+				candidates[numCandidates++] = best;
+				break;
+			}
+		}
+	}
+
+	// the biggest first, then whatever is big and far from the ones already there
+	tr.numCubemaps = 0;
+	tr.cubemaps = tr.waterCubemaps;
+	while (tr.numCubemaps < MAX_WATER_CUBEMAPS)
+	{
+		int best = -1;
+		float bestScore = 0.0f;
+		for (int i = 0; i < numCandidates; i++)
+		{
+			float nearest = 2000.0f;
+			for (int j = 0; j < tr.numCubemaps; j++)
+				nearest = Q_min(nearest, Distance(candidates[i].origin, tr.cubemaps[j].origin));
+			if (nearest < minDistance)
+				continue;
+			const float score = nearest * sqrtf(candidates[i].area);
+			if (score > bestScore)
+			{
+				bestScore = score;
+				best = i;
+			}
+		}
+		if (best < 0)
+			break;
+
+		cubemap_t *cubemap = &tr.cubemaps[tr.numCubemaps++];
+		Com_Memset(cubemap, 0, sizeof(*cubemap));
+		Q_strncpyz(cubemap->name, "water", sizeof(cubemap->name));
+		VectorCopy(candidates[best].origin, cubemap->origin);
+		cubemap->parallaxRadius = 1000.0f;
+		ri.Printf(PRINT_DEVELOPER, "water cube map %d at %.0f %.0f %.0f\n", tr.numCubemaps,
+			cubemap->origin[0], cubemap->origin[1], cubemap->origin[2]);
+	}
+}
+
 static void R_RenderAllCubemaps()
 {
 	R_IssuePendingRenderCommands();
@@ -4528,8 +4632,14 @@ void RE_LoadWorldMap( const char *name ) {
 	R_InitWeatherForMap();
 
 	// Render all cubemaps
-	if (r_cubeMapping->integer && tr.numCubemaps)
+	if (!r_cubeMapping->integer)
 	{
+		R_PlaceWaterCubemaps(world);
+	}
+	if (tr.numCubemaps && tr.renderCubeImage)
+	{
+		const int startTime = ri.Milliseconds();
 		R_RenderAllCubemaps();
+		ri.Printf(PRINT_ALL, "%d cube maps in %d ms\n", tr.numCubemaps, ri.Milliseconds() - startTime);
 	}
 }

@@ -62,6 +62,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_LevelsMap",  GLSL_INT, 1 },
 	{ "u_CubeMap",    GLSL_INT, 1 },
 	{ "u_EnvBrdfMap", GLSL_INT, 1 },
+	{ "u_CubeMapOld", GLSL_INT, 1 },
 
 	{ "u_ScreenImageMap", GLSL_INT, 1 },
 	{ "u_ScreenDepthMap", GLSL_INT, 1 },
@@ -126,6 +127,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_ToneMinAvgMaxLinear", GLSL_VEC3, 1 },
 
 	{ "u_CubeMapInfo", GLSL_VEC4, 1 },
+	{ "u_CubeMapOldInfo", GLSL_VEC4, 1 },
 
 	{ "u_AlphaTestType",		GLSL_INT, 1 },
 
@@ -135,6 +137,8 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_RandomOffset",			GLSL_VEC4, 1 },
 	{ "u_ChunkParticles",		GLSL_INT, 1 },
 	{ "u_BloomStrength",		GLSL_FLOAT, 1 },
+	{ "u_PostFX",				GLSL_VEC4, 1 },
+	{ "u_SmaaMetrics",			GLSL_VEC4, 1 },
 };
 
 static void GLSL_PrintProgramInfoLog(GLuint object, qboolean developerOnly)
@@ -2192,11 +2196,8 @@ static int GLSL_LoadGPUProgramTonemap(
 	{
 		Q_strcat(extradefines, sizeof(extradefines),
 			va( "#define USE_SMAA\n"
-				"#define SMAA_RT_METRICS vec4(1.0 / %f, 1.0 / %f, %f, %f)\n",
-				(float)glConfig.vidWidth,
-				(float)glConfig.vidHeight,
-				(float)glConfig.vidWidth,
-				(float)glConfig.vidHeight));
+				"uniform vec4 u_SmaaMetrics;\n"
+				"#define SMAA_RT_METRICS u_SmaaMetrics\n"));
 
 	}
 
@@ -2308,6 +2309,70 @@ static int GLSL_LoadGPUProgramSSAO(
 	GLSL_FinishGPUShader(&tr.ssaoShader);
 
 	return 1;
+}
+
+static int GLSL_LoadGPUProgramSSR(
+	ShaderProgramBuilder& builder,
+	Allocator& scratchAlloc )
+{
+	// the alpha test on its own: a discard slows down everything drawn with the program
+	static const char *const maskDefines[] = { "", "#define USE_ALPHA_TEST\n" };
+	for (int i = 0; i < 2; i++)
+	{
+		GLSL_LoadGPUProgramBasicWithDefinitions(
+			builder, scratchAlloc, &tr.ssrMaskShader[i], "ssrmask",
+			fallback_ssrmaskProgram, maskDefines[i],
+			ATTR_POSITION | ATTR_NORMAL | (i ? ATTR_TEXCOORD0 : 0));
+		GLSL_InitUniforms(&tr.ssrMaskShader[i]);
+		if (i)
+		{
+			qglUseProgram(tr.ssrMaskShader[i].program);
+			GLSL_SetUniformInt(&tr.ssrMaskShader[i], UNIFORM_TEXTUREMAP, TB_COLORMAP);
+			qglUseProgram(0);
+		}
+		GLSL_FinishGPUShader(&tr.ssrMaskShader[i]);
+	}
+
+	static const char *const ssrDefines[] = {
+		"#define SSR_TRACE\n", "#define SSR_BLUR\n", "#define SSR_APPLY\n" };
+	for (int i = 0; i < 3; i++)
+	{
+		GLSL_LoadGPUProgramBasicWithDefinitions(
+			builder, scratchAlloc, &tr.ssrShader[i], "ssr",
+			fallback_ssrProgram, ssrDefines[i], 0);
+		GLSL_InitUniforms(&tr.ssrShader[i]);
+
+		qglUseProgram(tr.ssrShader[i].program);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_TEXTUREMAP, 0);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCREENIMAGEMAP, 1);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCREENDEPTHMAP, 2);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAP, 3);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAPOLD, 4);
+		qglUseProgram(0);
+
+		GLSL_FinishGPUShader(&tr.ssrShader[i]);
+	}
+
+	static const char *const gtaoDefines[] = {
+		"#define GTAO_TRACE\n", "#define GTAO_BLUR\n", "#define GTAO_APPLY\n",
+		"#define GTAO_HALVE_DEPTH\n" };
+	for (int i = 0; i < 4; i++)
+	{
+		GLSL_LoadGPUProgramBasicWithDefinitions(
+			builder, scratchAlloc, &tr.gtaoShader[i], "gtao",
+			fallback_gtaoProgram, gtaoDefines[i], 0);
+		GLSL_InitUniforms(&tr.gtaoShader[i]);
+
+		qglUseProgram(tr.gtaoShader[i].program);
+		GLSL_SetUniformInt(&tr.gtaoShader[i], UNIFORM_TEXTUREMAP, 0);
+		GLSL_SetUniformInt(&tr.gtaoShader[i], UNIFORM_SCREENIMAGEMAP, 1);
+		GLSL_SetUniformInt(&tr.gtaoShader[i], UNIFORM_SCREENDEPTHMAP, 2);
+		qglUseProgram(0);
+
+		GLSL_FinishGPUShader(&tr.gtaoShader[i]);
+	}
+
+	return 9;
 }
 
 static int GLSL_LoadGPUProgramPrefilterEnvMap(
@@ -2579,11 +2644,8 @@ static int GLSL_LoadGPUProgramSMAA(
 	Q_strcat(extradefines, sizeof(extradefines),
 		va(	"#define SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR 2.0\n"
 			"#define SMAA_REPROJECTION_WEIGHT_SCALE 30.0\n"
-			"#define SMAA_RT_METRICS vec4(1.0 / %f, 1.0 / %f, %f, %f)\n",
-			(float)glConfig.vidWidth,
-			(float)glConfig.vidHeight,
-			(float)glConfig.vidWidth,
-			(float)glConfig.vidHeight));
+			"uniform vec4 u_SmaaMetrics;\n"
+				"#define SMAA_RT_METRICS u_SmaaMetrics\n"));
 	if (r_smaa_quality->integer == 0)
 	{
 		Q_strcat(extradefines, sizeof(extradefines),
@@ -2793,6 +2855,7 @@ void GLSL_LoadGPUShaders()
 	numEtcShaders += GLSL_LoadGPUProgramCalcLuminanceLevel(builder, allocator);
 	numEtcShaders += GLSL_LoadGPUProgramHighPass(builder, allocator);
 	numEtcShaders += GLSL_LoadGPUProgramSSAO(builder, allocator);
+	numEtcShaders += GLSL_LoadGPUProgramSSR(builder, allocator);
 	if (r_cubeMapping->integer)
 		numEtcShaders += GLSL_LoadGPUProgramPrefilterEnvMap(builder, allocator);
 	numEtcShaders += GLSL_LoadGPUProgramDepthBlur(builder, allocator);
@@ -2853,6 +2916,12 @@ void GLSL_ShutdownGPUShaders(void)
 
 	GLSL_DeleteGPUShader(&tr.highpassShader);
 	GLSL_DeleteGPUShader(&tr.ssaoShader);
+	GLSL_DeleteGPUShader(&tr.ssrMaskShader[0]);
+	GLSL_DeleteGPUShader(&tr.ssrMaskShader[1]);
+	for ( i = 0; i < 3; i++)
+		GLSL_DeleteGPUShader(&tr.ssrShader[i]);
+	for (int i = 0; i < 4; i++)
+		GLSL_DeleteGPUShader(&tr.gtaoShader[i]);
 
 	for ( i = 0; i < 2; i++)
 		GLSL_DeleteGPUShader(&tr.depthBlurShader[i]);

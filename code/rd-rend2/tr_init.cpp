@@ -145,6 +145,17 @@ cvar_t  *r_forceAutoExposureMax;
 
 cvar_t  *r_depthPrepass;
 cvar_t  *r_ssao;
+cvar_t  *r_ssr;
+cvar_t  *r_ssrStrength;
+cvar_t  *r_ssrDebug;
+cvar_t  *r_ao;
+cvar_t  *r_aoStrength;
+cvar_t  *r_aoRadius;
+cvar_t  *r_ssrSurface[SSRCLASS_COUNT];
+cvar_t  *r_postfx;
+cvar_t  *r_postfxStrength;
+cvar_t  *r_postfxVignette;
+cvar_t  *r_postfxSharpen;
 
 cvar_t  *r_normalMapping;
 cvar_t  *r_specularMapping;
@@ -159,6 +170,13 @@ cvar_t  *r_baseNormalY;
 cvar_t  *r_baseParallax;
 cvar_t  *r_baseSpecular;
 cvar_t  *r_dlightMode;
+cvar_t  *r_dlightShadows;
+cvar_t  *r_renderScale;
+cvar_t  *r_renderScaleInfo;
+cvar_t  *r_aoScale;
+cvar_t  *r_aoScaleInfo;
+cvar_t  *r_ssrScale;
+cvar_t  *r_ssrScaleInfo;
 cvar_t  *r_pshadowDist;
 cvar_t  *r_imageUpsample;
 cvar_t  *r_imageUpsampleMaxSize;
@@ -1555,6 +1573,21 @@ void R_Register( void )
 
 	r_depthPrepass = ri.Cvar_Get( "r_depthPrepass", "1", CVAR_ARCHIVE, "" );
 	r_ssao = ri.Cvar_Get( "r_ssao", "0", CVAR_LATCH | CVAR_ARCHIVE, "" );
+	r_ssr = ri.Cvar_Get( "r_ssr", "1", CVAR_ARCHIVE, "Screen space reflections on water and smooth floors" );
+	r_ssrStrength = ri.Cvar_Get( "r_ssrStrength", "0.5", CVAR_ARCHIVE, "Strength of screen space reflections" );
+	r_ssrSurface[SSRCLASS_WATER] = ri.Cvar_Get( "r_ssrWater", "1", CVAR_ARCHIVE, "Reflection strength of water" );
+	r_ssrSurface[SSRCLASS_POLISHED] = ri.Cvar_Get( "r_ssrPolished", "1", CVAR_ARCHIVE, "Reflection strength of shiny floors, glass and ice" );
+	r_ssrSurface[SSRCLASS_METAL] = ri.Cvar_Get( "r_ssrMetal", "1", CVAR_ARCHIVE, "Reflection strength of metal" );
+	r_ssrSurface[SSRCLASS_STONE] = ri.Cvar_Get( "r_ssrStone", "1", CVAR_ARCHIVE, "Reflection strength of rock and concrete" );
+	r_ssrSurface[SSRCLASS_GROUND] = ri.Cvar_Get( "r_ssrGround", "1", CVAR_ARCHIVE, "Reflection strength of leaves, grass and dirt" );
+	r_ao = ri.Cvar_Get( "r_ao", "1", CVAR_ARCHIVE, "Ambient occlusion, 2 shows only the occlusion" );
+	r_aoStrength = ri.Cvar_Get( "r_aoStrength", "1", CVAR_ARCHIVE, "Ambient occlusion strength" );
+	r_aoRadius = ri.Cvar_Get( "r_aoRadius", "48", CVAR_ARCHIVE, "Ambient occlusion radius in world units" );
+	r_ssrDebug = ri.Cvar_Get( "r_ssrDebug", "0", CVAR_TEMP, "Show which surfaces reflect" );
+	r_postfx = ri.Cvar_Get( "r_postfx", "1", CVAR_ARCHIVE, "0: off | 1: cinematic | 2: dark | 3: natural" );
+	r_postfxStrength = ri.Cvar_Get( "r_postfxStrength", "1", CVAR_ARCHIVE, "Colour grading strength" );
+	r_postfxVignette = ri.Cvar_Get( "r_postfxVignette", "1", CVAR_ARCHIVE, "Vignette strength" );
+	r_postfxSharpen = ri.Cvar_Get( "r_postfxSharpen", "1", CVAR_ARCHIVE, "Sharpening strength" );
 
 	r_normalMapping = ri.Cvar_Get( "r_normalMapping", "1", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable normal mapping" );
 	r_specularMapping = ri.Cvar_Get( "r_specularMapping", "1", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable specular mapping" );
@@ -1567,6 +1600,13 @@ void R_Register( void )
 	r_baseNormalY = ri.Cvar_Get( "r_baseNormalY", "1.0", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_baseParallax = ri.Cvar_Get( "r_baseParallax", "0.05", CVAR_ARCHIVE | CVAR_LATCH, "" );
    	r_baseSpecular = ri.Cvar_Get( "r_baseSpecular", "0.04", CVAR_ARCHIVE | CVAR_LATCH, "" ); 
+	r_dlightShadows = ri.Cvar_Get( "r_dlightShadows", "1", CVAR_ARCHIVE, "How many dynamic lights can cast shadows at once (r_dlightMode 2)" );
+	r_renderScale = ri.Cvar_Get( "r_renderScale", "1", CVAR_ARCHIVE, "Resolution of the 3D view, 0.5 to 1. Menus and HUD stay sharp" );
+	r_renderScaleInfo = ri.Cvar_Get( "r_renderScaleInfo", "100%", CVAR_TEMP, "" );
+	r_aoScale = ri.Cvar_Get( "r_aoScale", "0.5", CVAR_ARCHIVE, "Resolution of ambient occlusion, 0.25 to 1 of the 3D view" );
+	r_aoScaleInfo = ri.Cvar_Get( "r_aoScaleInfo", "50%", CVAR_TEMP, "" );
+	r_ssrScale = ri.Cvar_Get( "r_ssrScale", "0.25", CVAR_ARCHIVE, "Resolution of reflections, 0.1 to 1 of the 3D view" );
+	r_ssrScaleInfo = ri.Cvar_Get( "r_ssrScaleInfo", "25%", CVAR_TEMP, "" );
 	r_dlightMode = ri.Cvar_Get( "r_dlightMode", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_pshadowDist = ri.Cvar_Get( "r_pshadowDist", "128", CVAR_ARCHIVE, "" );
 	r_imageUpsample = ri.Cvar_Get( "r_imageUpsample", "0", CVAR_ARCHIVE | CVAR_LATCH, "" );

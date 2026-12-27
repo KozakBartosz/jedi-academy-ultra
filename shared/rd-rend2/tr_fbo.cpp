@@ -688,6 +688,50 @@ void FBO_Init(void)
 		R_CheckFBO(tr.quarterFbo[i]);
 	}
 
+	{
+		tr.ssrMaskFbo = FBO_Create(
+			"_ssrMask", tr.ssrMaskImage->width, tr.ssrMaskImage->height);
+		FBO_Bind(tr.ssrMaskFbo);
+		FBO_AttachTextureImage(tr.ssrMaskImage, 0);
+		R_AttachFBOTexturePackedDepthStencil(tr.renderDepthImage->texnum);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.ssrMaskFbo);
+
+		// the scene without depth and glow
+		tr.sceneColorFbo = FBO_Create(
+			"_sceneColor", tr.renderImage->width, tr.renderImage->height);
+		FBO_Bind(tr.sceneColorFbo);
+		FBO_AttachTextureImage(tr.renderImage, 0);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.sceneColorFbo);
+
+		tr.ssrDepthFbo = FBO_Create(
+			"_ssrDepth", tr.ssrDepthImage->width, tr.ssrDepthImage->height);
+		FBO_Bind(tr.ssrDepthFbo);
+		FBO_AttachTextureImage(tr.ssrDepthImage, 0);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.ssrDepthFbo);
+
+		for (int i = 0; i < 2; i++)
+		{
+			tr.ssrFbo[i] = FBO_Create(
+				va("_ssr%d", i), tr.ssrImage[i]->width, tr.ssrImage[i]->height);
+			FBO_Bind(tr.ssrFbo[i]);
+			FBO_AttachTextureImage(tr.ssrImage[i], 0);
+			if (i == 0)
+				FBO_AttachTextureImage(tr.ssrInfoImage, 1);
+			FBO_SetupDrawBuffers();
+			R_CheckFBO(tr.ssrFbo[i]);
+
+			tr.gtaoFbo[i] = FBO_Create(
+				va("_gtao%d", i), tr.gtaoImage[i]->width, tr.gtaoImage[i]->height);
+			FBO_Bind(tr.gtaoFbo[i]);
+			FBO_AttachTextureImage(tr.gtaoImage[i], 0);
+			FBO_SetupDrawBuffers();
+			R_CheckFBO(tr.gtaoFbo[i]);
+		}
+	}
+
 	if (r_ssao->integer)
 	{
 		tr.hdrDepthFbo = FBO_Create(

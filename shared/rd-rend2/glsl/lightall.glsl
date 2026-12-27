@@ -960,18 +960,23 @@ vec3 CalcDynamicLightContribution(
 		float sqrLightDist = dot(L, L);
 
 		float attenuation = CalcLightAttenuation(light.radius * light.radius / sqrLightDist);
+		vec3  toLight = L;
+		L /= sqrt(sqrLightDist);
+		float NL = clamp(dot(N, L), 0.0, 1.0);
+		// out of reach or facing away
+		if (attenuation * NL <= 0.0)
+			continue;
 
 		#if defined(USE_DSHADOWS)
-			vec3 sampleVector = L;
-			L /= sqrt(sqrLightDist);
-			sampleVector += L * tan(acos(dot(vertexNormal, -L)));
+		// w: this light has a shadow map
+		if (light.origin.w > 0.5)
+		{
+			vec3 sampleVector = toLight + L * tan(acos(dot(vertexNormal, -L)));
 			float distance = getLightDepth(sampleVector, light.radius);
 			attenuation *= pcfShadow(u_ShadowMap2, L, distance, i);
-		#else
-			L /= sqrt(sqrLightDist);
+		}
 		#endif
 
-		float NL = clamp(dot(N, L), 0.0, 1.0);
 		#if defined(USE_SPECULARMAP)
 		vec3  H  = normalize(L + E);
 		float LH = clamp(dot(L, H), 0.0, 1.0);
@@ -1180,7 +1185,7 @@ void main()
 
 	float AO = 1.0;
 	#if defined (USE_SSAO)
-	vec2 windowTex = gl_FragCoord.xy / r_FBufScale;
+	vec2 windowTex = gl_FragCoord.xy / vec2(textureSize(u_SSAOMap, 0) * 2);
 	AO = texture(u_SSAOMap, windowTex).r;
 	#endif
 

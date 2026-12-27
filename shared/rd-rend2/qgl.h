@@ -34,6 +34,7 @@
 #define qglBindTexture glBindTexture
 #define qglBitmap glBitmap
 #define qglBlendFunc glBlendFunc
+#define qglBlendEquation glBlendEquation
 #define qglCallList glCallList
 #define qglCallLists glCallLists
 #define qglClear glClear
