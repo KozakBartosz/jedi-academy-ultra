@@ -588,6 +588,64 @@ static const size_t cvarTableSize = ARRAY_LEN( cvarTable );
 void Text_Paint(float x, float y, float scale, vec4_t color, const char *text, int iMaxPixelWidth, int style, int iFontIndex);
 int Key_GetCatcher( void );
 
+// The camera styles of the Gameplay tab. Picking one sets the sliders below it, moving a
+// slider turns the style into Custom.
+static void UI_UpdateCameraStyle( void )
+{
+	static const struct { float range, side, height; } styles[] = {
+		{  80.0f,  0.0f, 16.0f },	// classic
+		{  62.0f, 18.0f, 12.0f },	// shoulder
+		{  42.0f, 16.0f,  8.0f },	// close
+		{ 120.0f,  0.0f, 18.0f },	// far
+	};
+	const int custom = ARRAY_LEN( styles );
+
+	cvar_t *style = Cvar_Get( "cg_cameraStyle", "0", CVAR_ARCHIVE );
+	cvar_t *applied = Cvar_Get( "ui_cameraStyleApplied", "0", CVAR_ARCHIVE );
+	cvar_t *range = Cvar_Get( "cg_thirdPersonRange", "80", CVAR_ARCHIVE );
+	cvar_t *side = Cvar_Get( "cg_cameraSide", "0", CVAR_ARCHIVE );
+	cvar_t *height = Cvar_Get( "cg_thirdPersonVertOffset", "16", CVAR_ARCHIVE );
+	cvar_t *fov = Cvar_Get( "cg_fov", "80", CVAR_ARCHIVE );
+	cvar_t *fovInfo = Cvar_Get( "ui_fovInfo", "80", 0 );
+	Cvar_Get( "cg_thirdPersonCameraDamp", "0.3", CVAR_ARCHIVE );
+	Cvar_Get( "cg_truefov", "110", CVAR_ARCHIVE );
+
+	const int current = style->integer;
+	if ( current != applied->integer )
+	{
+		if ( current >= 0 && current < custom )
+		{
+			Cvar_SetValue( "cg_thirdPersonRange", styles[current].range );
+			Cvar_SetValue( "cg_cameraSide", side->value < 0.0f ? -styles[current].side : styles[current].side );
+			Cvar_SetValue( "cg_thirdPersonVertOffset", styles[current].height );
+			Cvar_Set( "cg_thirdPerson", "1" );
+		}
+		Cvar_Set( "ui_cameraStyleApplied", va( "%d", current ) );
+	}
+	else if ( current >= 0 && current < custom &&
+		( fabsf( range->value - styles[current].range ) > 0.1f
+		|| fabsf( fabsf( side->value ) - styles[current].side ) > 0.1f
+		|| fabsf( height->value - styles[current].height ) > 0.1f ) )
+	{
+		Cvar_Set( "cg_cameraStyle", va( "%d", custom ) );
+		Cvar_Set( "ui_cameraStyleApplied", va( "%d", custom ) );
+	}
+
+	// the first person lightsaber view has a cvar of its own
+	static float lastFov = 0.0f;
+	if ( lastFov != 0.0f && lastFov != fov->value )
+	{
+		Cvar_SetValue( "cg_truefov", fov->value );
+	}
+	lastFov = fov->value;
+
+	const int wholeFov = (int)(fov->value + 0.5f);
+	if ( wholeFov != fovInfo->integer )
+	{
+		Cvar_Set( "ui_fovInfo", va( "%d", wholeFov ) );
+	}
+}
+
 #define	UI_FPS_FRAMES	4
 void _UI_Refresh( int realtime )
 {
@@ -601,6 +659,7 @@ void _UI_Refresh( int realtime )
 
 	extern void SE_CheckForLanguageUpdates(void);
 	SE_CheckForLanguageUpdates();
+	UI_UpdateCameraStyle();
 
 	if ( Menus_AnyFullScreenVisible() )
 	{//if not in full screen, don't mess with ghoul2
@@ -3888,6 +3947,38 @@ void UI_Shutdown( void )
 UI_Init
 =================
 */
+// Gives the combat keys that got split off alt-attack a default, once and only if nothing uses that key
+static void UI_DefaultCombatBinds( void )
+{
+	static const struct { const char *key, *command; } binds[] = {
+		{ "g", "+kick" },
+		{ "r", "+saber_special" },
+		{ "t", "+saber_pistol" },
+	};
+
+	if ( Cvar_Get( "ui_combatBindsSet", "0", CVAR_ARCHIVE )->integer )
+	{
+		return;
+	}
+	for ( size_t i = 0; i < ARRAY_LEN( binds ); i++ )
+	{
+		char name[8], current[256];
+
+		Q_strncpyz( name, binds[i].key, sizeof( name ) );
+		const int key = Key_StringToKeynum( name );
+		if ( key < 0 || Key_GetKey( binds[i].command ) != -1 )
+		{
+			continue;
+		}
+		Key_GetBindingBuf( key, current, sizeof( current ) );
+		if ( !current[0] )
+		{
+			Key_SetBinding( key, binds[i].command );
+		}
+	}
+	Cvar_Set( "ui_combatBindsSet", "1" );
+}
+
 void _UI_Init( qboolean inGameLoad )
 {
 	// Get the list of possible languages
@@ -3911,6 +4002,7 @@ void _UI_Init( qboolean inGameLoad )
 	trap_GetGlconfig( &uiInfo.uiDC.glconfig );
 
 	UI_RegisterCvars();
+	UI_DefaultCombatBinds();
 
 	// for 640x480 virtualized screen
 	uiInfo.uiDC.yscale = uiInfo.uiDC.glconfig.vidHeight * (1.0/480.0);

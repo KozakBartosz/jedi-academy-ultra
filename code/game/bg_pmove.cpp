@@ -111,6 +111,7 @@ extern void JET_FlyStart( gentity_t *self );
 extern void JET_FlyStop( gentity_t *self );
 extern qboolean PM_LockedAnim( int anim );
 extern qboolean G_TryingKataAttack( gentity_t *self, usercmd_t *cmd );
+extern cvar_t	*g_saberBlockDebug;
 extern qboolean G_TryingCartwheel( gentity_t *self, usercmd_t *cmd );
 extern qboolean G_TryingSpecial( gentity_t *self, usercmd_t *cmd );
 extern qboolean G_TryingJumpAttack( gentity_t *self, usercmd_t *cmd );
@@ -9309,8 +9310,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 
 	if ( newMove == LS_READY )
 	{
-		if ( pm->ps->saberBlockingTime > cg.time )
+		if ( WP_SaberGuardPose( pm->gent ) )
 		{
+			const int guardSide = WP_ManualBlockSide( pm->gent );
+
 			manualBlocking = qtrue;
 			if ( !pm->ps->SaberActive() )
 			{//turn on all blades and sabers if none are currently on
@@ -9322,11 +9325,15 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			}
 			else if ( pm->ps->dualSabers && pm->ps->saber[1].Active() )
 			{
-				anim = BOTH_INAIR1;
+				anim = guardSide > 0 ? BOTH_P6_S6_TR : guardSide < 0 ? BOTH_P6_S6_TL : BOTH_INAIR1;
+			}
+			else if ( guardSide && pm->ps->SaberStaff() )
+			{
+				anim = guardSide > 0 ? BOTH_P7_S7_TR : BOTH_P7_S7_TL;
 			}
 			else
 			{
-				anim = BOTH_P1_S1_T_;
+				anim = guardSide > 0 ? BOTH_P1_S1_TR : guardSide < 0 ? BOTH_P1_S1_TL : BOTH_P1_S1_T_;
 			}
 		}
 		else if ( pm->ps->saber[0].readyAnim != -1 )
@@ -11281,8 +11288,16 @@ qboolean PM_SaberThrowable( void )
 
 qboolean PM_CheckAltKickAttack( void )
 {
+	if ( WP_PlayerKickWanted( pm->gent ) )
+	{//kick key, works with every saber
+		return (qboolean)( !PM_FlippingAnim(pm->ps->legsAnim) || pm->ps->legsAnimTimer <= 250 );
+	}
+	if ( WP_ManualBlockEnabled( pm->gent ) && !WP_PlayerSpecialWanted( pm->gent ) )
+	{//alt-attack is for blocking
+		return qfalse;
+	}
 	if ( (pm->cmd.buttons&BUTTON_ALT_ATTACK)
-		&& (!(pm->ps->pm_flags&PMF_ALT_ATTACK_HELD) ||PM_SaberInReturn(pm->ps->saberMove))
+		&& (!(pm->ps->pm_flags&PMF_ALT_ATTACK_HELD) ||PM_SaberInReturn(pm->ps->saberMove) || WP_PlayerSpecialWanted( pm->gent ))
 		&& (!PM_FlippingAnim(pm->ps->legsAnim)||pm->ps->legsAnimTimer<=250)
 		&& (!PM_SaberThrowable())
 		&& pm->ps->SaberActive()
@@ -11356,6 +11371,14 @@ qboolean PM_CheckUpsideDownAttack( void )
 
 qboolean PM_SaberMoveOkayForKata( void )
 {
+	if ( WP_ManualBlockEnabled( pm->gent )
+		&& WP_PlayerSpecialWanted( pm->gent )
+		&& pm->ps->weaponTime <= 0
+		&& ( pm->ps->saberMove == LS_DRAW || PM_KickMove( pm->ps->saberMove ) || PM_SaberInReturn( pm->ps->saberMove ) )
+		&& !( PM_KickingAnim( pm->ps->legsAnim ) && pm->ps->legsAnimTimer > 0 ) )
+	{//has its own key, so it's ready as soon as the last move is over
+		return qtrue;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{
 		if ( pm->ps->saberMove == LS_READY //not doing anything
@@ -11700,6 +11723,74 @@ void PM_CheckKick( void )
 			}
 		}
 	}
+}
+
+static void PM_DoKick( void )
+{
+	PM_CheckKick();
+	if ( WP_PlayerKickWanted( pm->gent ) )
+	{
+		if ( !PM_KickMove( pm->ps->saberMove )
+			&& !(pm->ps->pm_flags&PMF_DUCKED)
+			&& pm->cmd.upmove >= 0 )
+		{//no direction and nobody close, kick forward
+			if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )
+			{
+				PM_TryAirKick( LS_KICK_F_AIR );
+			}
+			else
+			{
+				PM_SetSaberMove( LS_KICK_F );
+			}
+		}
+		if ( PM_KickMove( pm->ps->saberMove ) )
+		{
+			WP_PlayerKickDone();
+		}
+	}
+}
+
+// Kick key with anything other than a saber in hand, returns qtrue while the kick lasts
+static qboolean PM_PlayerGunKick( void )
+{
+	if ( !pm->gent || pm->gent->s.number || !pm->gent->client )
+	{
+		return qfalse;
+	}
+	if ( PM_KickMove( pm->ps->saberMove ) )
+	{
+		if ( PM_KickingAnim( pm->ps->legsAnim ) && pm->ps->legsAnimTimer > 0 )
+		{//you're kicking, no interruptions
+			pm->ps->weaponTime = 0;
+			pm->ps->eFlags &= ~(EF_FIRING|EF_ALT_FIRING);
+			return qtrue;
+		}
+		pm->ps->saberMove = LS_NONE;
+	}
+	if ( !WP_PlayerKickWanted( pm->gent )
+		|| pm->gent->client->fireDelay > 0
+		|| pm->ps->weaponstate == WEAPON_RAISING
+		|| pm->ps->weaponstate == WEAPON_DROPPING
+		|| ( PM_FlippingAnim( pm->ps->legsAnim ) && pm->ps->legsAnimTimer > 250 ) )
+	{
+		return qfalse;
+	}
+	PM_DoKick();
+	if ( !PM_KickMove( pm->ps->saberMove ) )
+	{
+		return qfalse;
+	}
+	if ( pm->ps->weapon != WP_NONE )
+	{
+		pm->ps->weaponstate = WEAPON_READY;
+	}
+	pm->ps->weaponTime = 0;
+	pm->ps->eFlags &= ~(EF_FIRING|EF_ALT_FIRING);
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "kick %d: move %d, anim %d for %d ms\n", level.time, pm->ps->saberMove, pm->ps->legsAnim, pm->ps->legsAnimTimer );
+	}
+	return qtrue;
 }
 
 void PM_CheckClearSaberBlock( void )
@@ -12389,12 +12480,12 @@ void PM_WeaponLightsaber(void)
 			//&& pm->ps->torsoAnimTimer<=250//towards the end of a saber return anim
 			&& pm->ps->saberBlocked == BLOCKED_NONE//not interacting with any other saber
 			&& !(pm->cmd.buttons&BUTTON_ATTACK)//not trying to swing the saber
-			&& (pm->cmd.forwardmove||pm->cmd.rightmove) )//trying to kick in a specific direction
+			&& (pm->cmd.forwardmove||pm->cmd.rightmove||WP_PlayerKickWanted( pm->gent )) )//trying to kick in a specific direction
 		{
 			if ( PM_CheckAltKickAttack() )//trying to do a kick
 			{//allow them to do the kick now!
 				pm->ps->weaponTime = 0;
-				PM_CheckKick();
+				PM_DoKick();
 				return;
 			}
 		}
@@ -12613,7 +12704,8 @@ void PM_WeaponLightsaber(void)
 	{//trying to do a kick
 		//FIXME: in-air kicks?
 		if ( pm->ps->saberAnimLevel == SS_STAFF
-			&& (pm->ps->clientNum >= MAX_CLIENTS||PM_ControlledByPlayer()) )
+			&& !WP_PlayerKickWanted( pm->gent )
+			&& (pm->ps->clientNum >= MAX_CLIENTS||PM_ControlledByPlayer()||WP_ManualBlockEnabled( pm->gent )) )
 		{//NPCs spin the staff
 			//NOTE: only NPCs can do it the easy way... they kick directly, not through ucmds...
 			PM_SetSaberMove( LS_SPINATTACK );
@@ -12621,7 +12713,7 @@ void PM_WeaponLightsaber(void)
 		}
 		else
 		{
-			PM_CheckKick();
+			PM_DoKick();
 		}
 		return;
 	}
@@ -12698,7 +12790,7 @@ void PM_WeaponLightsaber(void)
 			else
 			{//FIXME: what about returning from a parry?
 				//PM_SetSaberMove( LS_READY );
-				if ( pm->ps->saberBlockingTime > cg.time )
+				if ( WP_SaberGuardPose( pm->gent ) )
 				{
 					PM_SetSaberMove( LS_READY );
 				}
@@ -13582,6 +13674,11 @@ static void PM_Weapon( void )
 		{
 			pm->gent->s.loopSound = 0;
 		}
+		return;
+	}
+
+	if ( PM_PlayerGunKick() )
+	{
 		return;
 	}
 
@@ -14673,6 +14770,15 @@ void PM_AdjustAttackStates( pmove_t *pm )
 			{//new control scheme - alt-attack doesn't have anything to do with katas, safe to clear it here
 				pm->cmd.buttons &= ~BUTTON_ALT_ATTACK;
 			}
+		}
+		if ( WP_PlayerSpecialWanted( pm->gent ) && !PM_CanDoKata() )
+		{//special attack key, but it can't be done now - don't swing instead
+			if ( g_saberBlockDebug->integer )
+			{
+				gi.Printf( "special %d: not now, move %d, style %d, force %d, ground %d, time %d\n", level.time, pm->ps->saberMove,
+					pm->ps->saberAnimLevel, pm->ps->forcePower, pm->ps->groundEntityNum, pm->ps->weaponTime );
+			}
+			pm->cmd.buttons &= ~BUTTON_ATTACK;
 		}
 	}
 

@@ -2880,6 +2880,544 @@ qboolean G_InCinematicSaberAnim( gentity_t *self )
 
 #define SABER_COLLISION_DIST 6//was 2//was 4//was 8//was 16
 extern qboolean InFront( vec3_t spot, vec3_t from, vec3_t fromAngles, float threshHold = 0.0f );
+
+//PLAYER'S MANUAL BLOCK AND ACTION KEYS======================================================
+extern cvar_t	*g_saberManualBlock;
+extern cvar_t	*g_saberBlockPerfect;
+extern cvar_t	*g_saberBlockTap;
+extern cvar_t	*g_saberBlockPose;
+extern cvar_t	*g_saberBlockFade;
+extern cvar_t	*g_saberBlockStart;
+extern cvar_t	*g_saberBlockEnd;
+extern cvar_t	*g_saberBlockHold;
+extern cvar_t	*g_saberBlockAuto;
+extern cvar_t	*g_saberBlockPause;
+extern cvar_t	*g_saberBlockDebug;
+extern qboolean PM_KickingAnim( int anim );
+
+#define MANUALBLOCK_CONE			0.2f	// same as SABER_REFLECT_MISSILE_CONE
+#define MANUALBLOCK_REMEMBER		400		// ms that one shot or one swing keeps its result
+#define MANUALBLOCK_SABER_DIST		10.0f	// blades this close count as touching
+#define MANUALBLOCK_MISSILE_DIST	5.0f	// shot this close to the blade touches it
+#define MANUALBLOCK_GUARD_DIST		10.0f	// the same while guarding
+#define MANUALBLOCK_SIDE_CONE		-0.5f	// how far behind the guarded side is still covered
+#define PLAYERKICK_BUFFER			400
+#define PLAYERSPECIAL_BUFFER		400
+
+// Not in playerState_t on purpose, that would break the saved games.
+static struct
+{
+	int			lastTime;
+	int			pressTime;
+	int			releaseTime;
+	int			tapUntil;		// a short click guards until then
+	int			side;			// -1 guards the left, 1 the right, 0 the front
+	int			perfectBlockTime;
+	qboolean	held;
+	qboolean	early;			// clicked too soon after a wasted click, no perfect block this time
+	qboolean	pressFrame;
+	int			kickUntil;
+	int			specialUntil;
+	qboolean	pistolHeld;
+} playerAction;
+
+typedef struct
+{
+	int				id;			// saber move or launch time, a new one gets a new roll
+	int				rollTime;
+	float			roll;
+	int				resultTime;
+	manualBlock_t	result;
+} manualBlockRoll_t;
+
+static manualBlockRoll_t	manualBlockRolls[MAX_GENTITIES];
+
+void WP_PlayerActionKey( playerAction_t action, qboolean down )
+{
+	switch ( action )
+	{
+	case PLAYERACTION_KICK:
+		if ( down )
+		{
+			playerAction.kickUntil = level.time + PLAYERKICK_BUFFER;
+		}
+		break;
+	case PLAYERACTION_SPECIAL:
+		if ( down )
+		{
+			playerAction.specialUntil = level.time + PLAYERSPECIAL_BUFFER;
+		}
+		break;
+	case PLAYERACTION_PISTOL:
+		playerAction.pistolHeld = down;
+		break;
+	}
+}
+
+qboolean WP_PlayerKickWanted( const gentity_t *self )
+{
+	return (qboolean)( self && !self->s.number && playerAction.kickUntil > level.time );
+}
+
+void WP_PlayerKickDone( void )
+{
+	playerAction.kickUntil = 0;
+}
+
+qboolean WP_PlayerSpecialWanted( const gentity_t *self )
+{
+	return (qboolean)( self && !self->s.number && playerAction.specialUntil > level.time );
+}
+
+qboolean WP_ManualBlockEnabled( gentity_t *self )
+{
+	return (qboolean)( self
+		&& !self->s.number
+		&& self->client
+		&& g_saberManualBlock->integer
+		&& self->client->ps.weapon == WP_SABER
+		&& !G_IsRidingVehicle( self ) );
+}
+
+static int WP_ManualBlockPerfectTime( gentity_t *self )
+{
+	int defense = self->client->ps.forcePowerLevel[FP_SABER_DEFENSE];
+
+	return g_saberBlockPerfect->integer + ( defense > FORCE_LEVEL_1 ? ( defense - FORCE_LEVEL_1 ) * 30 : 0 );
+}
+
+static qboolean WP_ManualBlockInPerfectTime( gentity_t *self )
+{
+	return (qboolean)( playerAction.pressTime
+		&& !playerAction.early
+		&& level.time - playerAction.pressTime <= WP_ManualBlockPerfectTime( self ) );
+}
+
+// The button is down or was clicked a moment ago
+static qboolean WP_ManualBlockActive( gentity_t *self )
+{
+	return (qboolean)( playerAction.held
+		|| playerAction.tapUntil > level.time
+		|| WP_ManualBlockInPerfectTime( self ) );
+}
+
+static qboolean WP_ManualBlockHolding( void )
+{
+	return (qboolean)( playerAction.held && level.time - playerAction.pressTime >= g_saberBlockPose->integer );
+}
+
+// saberBlockingTime makes the block work, the pose is only for holding the button
+qboolean WP_SaberGuardPose( gentity_t *self )
+{
+	return (qboolean)( self && self->client
+		&& self->client->ps.saberBlockingTime > level.time
+		&& ( !WP_ManualBlockEnabled( self ) || WP_ManualBlockHolding() ) );
+}
+
+// The guard goes to the side the player is strafing to
+int WP_ManualBlockSide( gentity_t *self )
+{
+	return ( WP_ManualBlockEnabled( self ) && WP_ManualBlockActive( self ) ) ? playerAction.side : 0;
+}
+
+// Is it coming from where the player is guarding?
+static qboolean WP_ManualBlockCovers( gentity_t *self, vec3_t from )
+{
+	const int side = WP_ManualBlockSide( self );
+
+	if ( InFront( from, self->currentOrigin, self->client->ps.viewangles, MANUALBLOCK_CONE ) )
+	{
+		return qtrue;
+	}
+	if ( side )
+	{
+		vec3_t angles = { 0, self->client->ps.viewangles[YAW], 0 };
+		vec3_t right, dir;
+
+		AngleVectors( angles, NULL, right, NULL );
+		VectorSubtract( from, self->currentOrigin, dir );
+		dir[2] = 0;
+		VectorNormalize( dir );
+		return (qboolean)( DotProduct( right, dir ) * side > 0.0f
+			&& InFront( from, self->currentOrigin, self->client->ps.viewangles, MANUALBLOCK_SIDE_CONE ) );
+	}
+	return qfalse;
+}
+
+// 0 to 1, says how likely it is that something not touching the blade gets blocked anyway
+static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect )
+{
+	playerState_t *ps = &self->client->ps;
+
+	*perfect = qfalse;
+	if ( self->health <= 0
+		|| !ps->SaberActive()
+		|| ps->saberInFlight
+		|| ps->forcePowerLevel[FP_SABER_DEFENSE] < FORCE_LEVEL_1
+		|| (ps->saber[0].saberFlags&SFL_NOT_ACTIVE_BLOCKING)
+		|| (ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN)))
+		|| ps->saberBlocked == BLOCKED_PARRY_BROKEN
+		|| PM_SaberInBrokenParry( ps->saberMove )
+		|| PM_SaberInAttack( ps->saberMove )
+		|| PM_SaberInSpecialAttack( ps->torsoAnim )
+		|| PM_KickingAnim( ps->legsAnim )
+		|| PM_InKnockDown( ps )
+		|| PM_SuperBreakLoseAnim( ps->torsoAnim )
+		|| PM_SuperBreakWinAnim( ps->torsoAnim ) )
+	{
+		return 0.0f;
+	}
+
+	if ( WP_ManualBlockInPerfectTime( self ) )
+	{
+		*perfect = qtrue;
+		return 1.0f;
+	}
+	if ( !WP_ManualBlockActive( self ) )
+	{
+		return g_saberBlockAuto->value * 0.01f;
+	}
+
+	const int perfectTime = WP_ManualBlockPerfectTime( self );
+	const int time = level.time - playerAction.pressTime;
+	if ( time >= g_saberBlockFade->integer || g_saberBlockFade->integer <= perfectTime )
+	{
+		return g_saberBlockHold->value * 0.01f;
+	}
+	if ( playerAction.early )
+	{//still some block, just not a good one
+		return g_saberBlockEnd->value * 0.01f;
+	}
+	const float fade = (float)( time - perfectTime ) / ( g_saberBlockFade->integer - perfectTime );
+	return ( g_saberBlockStart->value + ( g_saberBlockEnd->value - g_saberBlockStart->value ) * fade ) * 0.01f;
+}
+
+// Guarding with the button right now, whatever the chance is
+static qboolean WP_ManualBlockGuarding( gentity_t *self )
+{
+	qboolean perfect;
+
+	return (qboolean)( WP_ManualBlockEnabled( self )
+		&& WP_ManualBlockActive( self )
+		&& WP_ManualBlockChance( self, &perfect ) > 0.0f );
+}
+
+static void WP_ManualBlockDebug( gentity_t *self, const char *what, int entityNum, manualBlock_t result, qboolean touched )
+{
+	if ( g_saberBlockDebug->integer )
+	{
+		qboolean perfect;
+		const float chance = WP_ManualBlockChance( self, &perfect );
+		vec3_t from, angles;
+		VectorScale( g_entities[entityNum].s.pos.trDelta, -1.0f, from );
+		vectoangles( from, angles );
+		gi.Printf( "block %d: %s %d %s%s, chance %d%%, %d ms, health %d, from %d\n", level.time, what, entityNum,
+			result == MANUALBLOCK_PERFECT ? "PERFECT" : result == MANUALBLOCK_NORMAL ? "stopped" : "missed",
+			touched ? " by the blade" : "", (int)( chance * 100.0f + 0.5f ),
+			WP_ManualBlockActive( self ) ? level.time - playerAction.pressTime : -1, self->health,
+			(int)AngleNormalize180( angles[YAW] - self->client->ps.viewangles[YAW] ) );
+	}
+}
+
+static void WP_ManualBlockDone( manualBlock_t result )
+{//only a perfect block lets you go straight for the next one, a lucky one does not
+	if ( result == MANUALBLOCK_PERFECT )
+	{
+		playerAction.perfectBlockTime = level.time;
+	}
+}
+
+// One roll for one shot or swing, otherwise every frame would be another chance
+static manualBlock_t WP_ManualBlockRoll( gentity_t *self, int entityNum, int id )
+{
+	manualBlockRoll_t *entry = &manualBlockRolls[entityNum];
+	qboolean perfect;
+	const float chance = WP_ManualBlockChance( self, &perfect );
+
+	if ( chance <= 0.0f )
+	{
+		return MANUALBLOCK_NONE;
+	}
+	if ( perfect )
+	{
+		return MANUALBLOCK_PERFECT;
+	}
+	if ( entry->id != id || entry->rollTime > level.time || level.time - entry->rollTime > MANUALBLOCK_REMEMBER )
+	{
+		entry->id = id;
+		entry->rollTime = level.time;
+		entry->roll = Q_flrand( 0.0f, 1.0f );
+	}
+	return ( entry->roll < chance ) ? MANUALBLOCK_NORMAL : MANUALBLOCK_NONE;
+}
+
+// start to end is the way the shot goes this frame if the saber does not stop it
+manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact )
+{
+	manualBlock_t result = MANUALBLOCK_NONE;
+	qboolean touched = qfalse;
+
+	if ( !WP_ManualBlockEnabled( self )
+		|| self->client->ps.saberInFlight
+		|| ( missile->splashDamage && missile->splashRadius )
+		|| missile->s.weapon == WP_NOGHRI_STICK
+		|| missile->s.weapon == WP_THERMAL
+		|| ( missile->s.weapon == WP_DEMP2 && missile->alt_fire ) )
+	{//explosives and gas can't be batted away
+		return MANUALBLOCK_NOT_USED;
+	}
+
+	VectorCopy( start, contact );
+	// The shot is already next to the body here, so its place says nothing about where it came from
+	vec3_t cameFrom, shotDir;
+	VectorCopy( missile->s.pos.trDelta, shotDir );
+	if ( VectorNormalize( shotDir ) > 0.0f )
+	{
+		VectorMA( self->currentOrigin, -100.0f, shotDir, cameFrom );
+	}
+	else
+	{
+		VectorCopy( missile->currentOrigin, cameFrom );
+	}
+	if ( WP_ManualBlockCovers( self, cameFrom ) )
+	{
+		result = WP_ManualBlockRoll( self, missile->s.number, missile->s.pos.trTime );
+	}
+	if ( result != MANUALBLOCK_NONE )
+	{
+		if ( !PM_SaberInTransitionAny( self->client->ps.saberMove )
+			&& !( self->client->usercmd.buttons&BUTTON_ATTACK ) )
+		{//put the blade where the shot is
+			WP_SaberBlockNonRandom( self, contact, qtrue );
+		}
+	}
+	else
+	{//did it fly into the blade by itself?
+		const float touchDist = WP_ManualBlockGuarding( self ) ? MANUALBLOCK_GUARD_DIST : MANUALBLOCK_MISSILE_DIST;
+		for ( int saberNum = 0; saberNum < ( self->client->ps.dualSabers ? 2 : 1 ) && result == MANUALBLOCK_NONE; saberNum++ )
+		{
+			for ( int bladeNum = 0; bladeNum < self->client->ps.saber[saberNum].numBlades; bladeNum++ )
+			{
+				bladeInfo_t *blade = &self->client->ps.saber[saberNum].blade[bladeNum];
+				vec3_t from, to, tip, onShot, onBlade;
+
+				if ( !blade->active || blade->length <= 0.0f )
+				{
+					continue;
+				}
+				VectorCopy( start, from );
+				VectorCopy( end, to );
+				VectorMA( blade->muzzlePoint, blade->length, blade->muzzleDir, tip );
+				if ( ShortestLineSegBewteen2LineSegs( from, to, blade->muzzlePoint, tip, onShot, onBlade ) <= touchDist + blade->radius )
+				{
+					VectorCopy( onShot, contact );
+					result = MANUALBLOCK_NORMAL;
+					touched = qtrue;
+					break;
+				}
+			}
+		}
+	}
+
+	WP_ManualBlockDebug( self, "shot", missile->s.number, result, touched );
+	manualBlockRolls[missile->s.number].result = result;
+	manualBlockRolls[missile->s.number].resultTime = level.time;
+	WP_ManualBlockDone( result );
+	return result;
+}
+
+manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile )
+{
+	const manualBlockRoll_t *entry = &manualBlockRolls[missile->s.number];
+
+	return ( entry->resultTime == level.time ) ? entry->result : MANUALBLOCK_NOT_USED;
+}
+
+static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
+{
+	manualBlockRoll_t *entry = &manualBlockRolls[attacker->s.number];
+	gentity_t *from = attacker;
+	qboolean perfect;
+
+	if ( WP_ManualBlockChance( self, &perfect ) <= 0.0f )
+	{
+		return MANUALBLOCK_NONE;
+	}
+	if ( entry->result != MANUALBLOCK_NONE
+		&& entry->resultTime <= level.time
+		&& level.time - entry->resultTime <= MANUALBLOCK_REMEMBER
+		&& ( entry->id == attacker->client->ps.saberMove || !PM_SaberInAttack( attacker->client->ps.saberMove ) ) )
+	{//already stopped this swing
+		return entry->result;
+	}
+	if ( attacker->client->ps.saberInFlight
+		&& attacker->client->ps.saberEntityNum > 0
+		&& attacker->client->ps.saberEntityNum < ENTITYNUM_WORLD )
+	{
+		from = &g_entities[attacker->client->ps.saberEntityNum];
+	}
+	if ( !WP_ManualBlockCovers( self, from->currentOrigin ) )
+	{
+		return MANUALBLOCK_NONE;
+	}
+
+	entry->result = WP_ManualBlockRoll( self, attacker->s.number, attacker->client->ps.saberMove );
+	WP_ManualBlockDebug( self, "saber", attacker->s.number, entry->result, qfalse );
+	entry->resultTime = level.time;
+	if ( entry->result != MANUALBLOCK_NONE )
+	{
+		entry->id = attacker->client->ps.saberMove;
+		WP_ManualBlockDone( entry->result );
+	}
+	return entry->result;
+}
+
+static qboolean WP_ManualBlockPerfectSaber( gentity_t *self, gentity_t *attacker )
+{
+	const manualBlockRoll_t *entry = &manualBlockRolls[attacker->s.number];
+
+	return (qboolean)( WP_ManualBlockEnabled( self )
+		&& entry->result == MANUALBLOCK_PERFECT
+		&& entry->resultTime <= level.time
+		&& level.time - entry->resultTime <= MANUALBLOCK_REMEMBER );
+}
+
+// Runs before anything else looks at the player's buttons
+void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
+{
+	if ( !self || self->s.number || !self->client )
+	{
+		return;
+	}
+
+	playerState_t *ps = &self->client->ps;
+
+	if ( level.time < playerAction.lastTime )
+	{//another map or a loaded game
+		const qboolean pistolHeld = playerAction.pistolHeld;
+		memset( &playerAction, 0, sizeof( playerAction ) );
+		memset( manualBlockRolls, 0, sizeof( manualBlockRolls ) );
+		playerAction.pistolHeld = pistolHeld;
+	}
+	playerAction.lastTime = level.time;
+	playerAction.pressFrame = qfalse;
+
+	if ( self->health <= 0
+		|| in_camera
+		|| ( ps->viewEntity > 0 && ps->viewEntity < ENTITYNUM_WORLD )
+		|| ( ps->eFlags&(EF_LOCKED_TO_WEAPON|EF_IN_ATST|EF_HELD_BY_RANCOR|EF_HELD_BY_WAMPA|EF_HELD_BY_SAND_CREATURE) )
+		|| self->client->NPC_class == CLASS_ATST
+		|| G_IsRidingVehicle( self ) )
+	{
+		playerAction.held = qfalse;
+		playerAction.pressTime = playerAction.tapUntil = 0;
+		playerAction.kickUntil = 0;
+		playerAction.specialUntil = 0;
+		return;
+	}
+
+	const qboolean zoomed = (qboolean)( cg.zoomMode == 1 || cg.zoomMode == 2 );
+	const qboolean saberLocked = (qboolean)( ps->saberLockTime > level.time );
+
+	if ( playerAction.kickUntil > level.time )
+	{
+		if ( zoomed
+			|| saberLocked
+			|| PM_InKnockDown( ps )
+			|| ps->weaponstate == WEAPON_CHARGING
+			|| ps->weaponstate == WEAPON_CHARGING_ALT )
+		{
+			playerAction.kickUntil = 0;
+		}
+		else
+		{//the kick goes first
+			ucmd->buttons &= ~BUTTON_ATTACK;
+		}
+	}
+
+	if ( ps->weapon != WP_SABER || zoomed )
+	{
+		playerAction.held = qfalse;
+		playerAction.pressTime = playerAction.tapUntil = 0;
+		playerAction.specialUntil = 0;
+		return;
+	}
+
+	if ( g_saberManualBlock->integer )
+	{
+		const qboolean pressed = (qboolean)( ( ucmd->buttons&BUTTON_ALT_ATTACK ) != 0 );
+
+		ucmd->buttons &= ~BUTTON_ALT_ATTACK;
+		if ( pressed && !playerAction.held )
+		{
+			// Every click in the pause starts the pause again, so mashing the button never pays off
+			playerAction.early = (qboolean)( playerAction.releaseTime
+				&& level.time - playerAction.releaseTime < g_saberBlockPause->integer
+				&& ( !playerAction.perfectBlockTime || playerAction.perfectBlockTime < playerAction.pressTime ) );
+			if ( g_saberBlockDebug->integer )
+			{
+				gi.Printf( "click %d: %s\n", level.time, playerAction.early ? "too soon" : "ok" );
+			}
+			playerAction.pressTime = level.time;
+			playerAction.tapUntil = level.time + g_saberBlockTap->integer;
+			playerAction.pressFrame = qtrue;
+		}
+		else if ( !pressed && playerAction.held )
+		{
+			playerAction.releaseTime = level.time;
+		}
+		playerAction.held = pressed;
+		playerAction.side = ( ucmd->rightmove > 0 ) - ( ucmd->rightmove < 0 );
+		if ( !pressed && ( ucmd->buttons&BUTTON_ATTACK ) )
+		{//attacking ends a clicked guard
+			playerAction.tapUntil = 0;
+		}
+
+		if ( !saberLocked && !ps->saberInFlight )
+		{
+			if ( pressed )
+			{
+				ucmd->buttons &= ~BUTTON_ATTACK;
+			}
+			if ( pressed || ( WP_ManualBlockActive( self ) && !( ucmd->buttons&BUTTON_ATTACK ) ) )
+			{//keeps the block going
+				ps->saberBlockingTime = level.time + 100;
+			}
+			if ( WP_ManualBlockHolding() )
+			{//only walking while guarding
+				ucmd->buttons |= BUTTON_WALKING;
+				ucmd->forwardmove = Com_Clampi( -64, 64, ucmd->forwardmove );
+				ucmd->rightmove = Com_Clampi( -64, 64, ucmd->rightmove );
+				if ( ucmd->upmove > 0 && ps->groundEntityNum != ENTITYNUM_NONE )
+				{
+					ucmd->upmove = 0;
+				}
+			}
+		}
+	}
+
+	if ( playerAction.specialUntil > level.time )
+	{
+		if ( saberLocked || PM_SaberInKata( (saberMoveName_t)ps->saberMove ) || PM_SaberInSpecialAttack( ps->torsoAnim ) )
+		{
+			playerAction.specialUntil = 0;
+		}
+		else if ( playerAction.kickUntil <= level.time )
+		{
+			ucmd->buttons |= ( BUTTON_ATTACK|BUTTON_ALT_ATTACK );
+			ucmd->forwardmove = ucmd->rightmove = ucmd->upmove = 0;
+			return;
+		}
+	}
+
+	if ( playerAction.pistolHeld && ps->saberAnimLevel == SS_KATARN && !playerAction.held )
+	{
+		ucmd->buttons |= BUTTON_ALT_ATTACK;
+		ucmd->buttons &= ~BUTTON_ATTACK;
+	}
+}
+//============================================================================================
+
 qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg,
 								vec3_t bladeDir, qboolean noGhoul, int attackStrength,
 								saberType_t saberType, qboolean extrapolate,
@@ -3015,8 +3553,29 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 			//FIXME: take target FP_SABER_DEFENSE and attacker FP_SABER_OFFENSE into account here somehow?
 			qboolean sabersIntersect = WP_SabersIntersect( attacker, saberNum, bladeNum, owner, qfalse );//qtrue );
 			float sabersDist;
-			if ( attacker && attacker->client && attacker->client->ps.saberInFlight
-				&& owner && owner->s.number == 0 && (g_saberAutoBlocking->integer||attacker->client->ps.saberBlockingTime>level.time) )//NPC flying saber hit player's saber bounding box
+			const qboolean manualBlock = (qboolean)( attacker && attacker->client && attacker != owner
+				&& WP_ManualBlockEnabled( owner ) && !owner->client->ps.saberInFlight );
+			if ( manualBlock )
+			{//only the blade itself or the player's block stops it
+				const manualBlock_t blocked = WP_ManualBlockSaber( owner, attacker );
+				if ( blocked == MANUALBLOCK_PERFECT && attacker->client->ps.saberInFlight )
+				{//knock the thrown saber down
+					WP_SaberKnockaway( attacker, &tr );
+					WP_SaberBlockNonRandom( owner, tr.endpos, qtrue );
+					return qfalse;
+				}
+				if ( blocked != MANUALBLOCK_NONE )
+				{
+					sabersIntersect = qtrue;
+					sabersDist = 0;
+				}
+				else
+				{
+					sabersDist = WP_SabersDistance( attacker, owner );
+				}
+			}
+			else if ( attacker && attacker->client && attacker->client->ps.saberInFlight
+				&& owner && owner->s.number == 0 && (g_saberAutoBlocking->integer||(owner->client&&owner->client->ps.saberBlockingTime>level.time)) )//NPC flying saber hit player's saber bounding box
 			{//players have g_saberAutoBlocking, do the more generous check against flying sabers
 				//FIXME: instead of hitting the player's saber bounding box
 				//and picking an anim afterwards, have him use AI similar
@@ -3053,6 +3612,10 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 			else
 			{
 				collisionDist = SABER_COLLISION_DIST+6+g_spskill->integer*4;
+			}
+			if ( manualBlock && collisionDist > MANUALBLOCK_SABER_DIST )
+			{
+				collisionDist = MANUALBLOCK_SABER_DIST;
 			}
 			{
 			if ( G_InCinematicSaberAnim( owner )
@@ -3166,6 +3729,14 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 						gi.Printf( S_COLOR_MAGENTA"hit saber: saberHitFraction %4.2f, allsolid %d, startsolid %d\n", saberHitFraction, tr.allsolid, tr.startsolid );
 					}
 #endif//FINAL_BUILD
+					if ( manualBlock )
+					{//stopped right here, nothing gets through
+						const float stopFraction = (tr.allsolid || tr.startsolid) ? 0.0f : tr.fraction;
+						if ( stopFraction < saberHitFraction )
+						{
+							saberHitFraction = stopFraction;
+						}
+					}
 					VectorCopy(tr.endpos, saberHitLocation);
 					saberHitEntity = tr.entityNum;
 				}
@@ -4549,6 +5120,10 @@ qboolean G_TryingKataAttack( gentity_t *self, usercmd_t *cmd )
 			return qfalse;
 		}
 	}
+	else if ( WP_ManualBlockEnabled( self ) )
+	{//has its own key
+		return (qboolean)( WP_PlayerSpecialWanted( self ) && (cmd->buttons&BUTTON_ATTACK) );
+	}
 	else //if ( self && self->client )
 	{//use the old control scheme
 		if ( (cmd->buttons&BUTTON_ALT_ATTACK) )
@@ -5686,6 +6261,40 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 					|| PM_SuperBreakLoseAnim( hitOwner->client->ps.torsoAnim )
 					|| PM_SuperBreakWinAnim( hitOwner->client->ps.torsoAnim ) )
 				{//don't mess with this
+					collisionResolved = qtrue;
+				}
+				else if ( entAttacking
+					&& saberHitFraction < 1.0f
+					&& WP_ManualBlockPerfectSaber( hitOwner, ent ) )
+				{//player blocked right on time, knock the attacker's saber away
+					if ( g_saberBlockDebug->integer )
+					{
+						gi.Printf( "block %d: counter on %d\n", level.time, ent->s.number );
+					}
+					WP_SaberParry( hitOwner, ent, saberNum, bladeNum );
+					hitOwner->client->ps.saberBounceMove = PM_KnockawayForParry( hitOwner->client->ps.saberBlocked );
+					ent->client->ps.saberBounceMove = PM_BrokenParryForAttack( ent->client->ps.saberMove );
+					if ( ent->client->ps.saberBounceMove == LS_NONE )
+					{
+						ent->client->ps.saberBounceMove = LS_V1_T_;
+					}
+					ent->client->ps.saberBlocked = BLOCKED_PARRY_BROKEN;
+					ent->client->ps.saberEventFlags |= SEF_BLOCKED;
+					WP_SaberClearDamageForEntNum( ent, hitOwner->s.number, saberNum, bladeNum );
+					if ( saberNum == 0
+						&& ent->s.number
+						&& !(ent->client->ps.saber[saberNum].saberFlags&SFL_NOT_DISARMABLE)
+						&& !(ent->NPC && (ent->NPC->aiFlags&NPCAI_BOSS_CHARACTER))
+						&& ent->client->ps.forcePowerLevel[FP_SABER_DEFENSE] < FORCE_LEVEL_3
+						&& !Q_irand( 0, 3 ) )
+					{//sometimes it flies right out of their hand
+						vec3_t	throwDir;
+						if ( !PM_VelocityForBlockedMove( &hitOwner->client->ps, throwDir ) )
+						{
+							PM_VelocityForSaberMove( &ent->client->ps, throwDir );
+						}
+						WP_SaberLose( ent, throwDir );
+					}
 					collisionResolved = qtrue;
 				}
 				else if ( entAttacking
@@ -7728,7 +8337,7 @@ void WP_SaberFireGun( gentity_t *self, usercmd_t *ucmd, int whichGun )
 	self->client->ps.lastShotTime = level.time;
 //TODO:proper addTime scaling
 	
-	if ( whichGun == WP_BRYAR_PISTOL && self->client->ps.saberLockTime > level.time )
+	if ( ( whichGun == WP_BRYAR_PISTOL || whichGun == WP_BLASTER_PISTOL ) && self->client->ps.saberLockTime > level.time )
 	{
 		//shoot your way out of saberlocks!
 		G_StartMatrixEffect( self );
@@ -8009,6 +8618,11 @@ void WP_SaberStartMissileBlockCheck( gentity_t *self, usercmd_t *ucmd  )
 
 				if ( !g_saberAutoBlocking->integer && self->client->ps.saberBlockingTime<level.time )
 				{
+					return;
+				}
+
+				if ( WP_ManualBlockEnabled( self ) && !playerAction.pressFrame )
+				{//the saber only goes for it when the player asks
 					return;
 				}
 			}
@@ -8392,7 +9006,14 @@ void WP_SaberUpdate( gentity_t *self, usercmd_t *ucmd )
 	}
 
 	// Check if we want to fire the pistol
-	WP_SaberFireGun(self, ucmd, WP_BRYAR_PISTOL);
+	if ( !self->s.number && !self->client->ps.weapons[WP_BRYAR_PISTOL] )
+	{//the player starts with the other pistol
+		WP_SaberFireGun(self, ucmd, WP_BLASTER_PISTOL);
+	}
+	else
+	{
+		WP_SaberFireGun(self, ucmd, WP_BRYAR_PISTOL);
+	}
 	
 	// Check if we are throwing it, launch it if needed, update position if needed.
 	WP_SaberThrow(self, ucmd);
@@ -8505,8 +9126,8 @@ void WP_SaberUpdate( gentity_t *self, usercmd_t *ucmd )
 		{//FIXME: keep bbox in front of player, even when wide?
 			vec3_t	saberOrg;
 			if ( !forceBlock
-				&& ( (self->s.number&&!Jedi_SaberBusy(self)&&!g_saberRealisticCombat->integer) || (self->s.number == 0 && self->client->ps.saberBlocking == BLK_WIDE && (g_saberAutoBlocking->integer||self->client->ps.saberBlockingTime>level.time)) )
-				&& self->client->ps.weaponTime <= 0
+				&& ( (self->s.number&&!Jedi_SaberBusy(self)&&!g_saberRealisticCombat->integer) || (self->s.number == 0 && self->client->ps.saberBlocking == BLK_WIDE && (g_saberAutoBlocking->integer||self->client->ps.saberBlockingTime>level.time)) || WP_ManualBlockGuarding( self ) )
+				&& (self->client->ps.weaponTime <= 0 || WP_ManualBlockGuarding( self ))
 				&& !G_InCinematicSaberAnim( self ) )
 			{//full-size blocking for non-attacking player with g_saberAutoBlocking on
 				vec3_t saberang={0,0,0}, fwd, sabermins={-8,-8,-8}, sabermaxs={8,8,8};

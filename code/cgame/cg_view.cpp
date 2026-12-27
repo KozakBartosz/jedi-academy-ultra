@@ -732,6 +732,57 @@ CG_OffsetThirdPersonView
 ===============
 */
 extern qboolean	MatrixMode;
+
+// Looks over a shoulder: moves the finished view to the side. cameraCurLoc stays in the
+// middle, the damping starts from it in the next frame.
+static void CG_ShoulderCamera( void )
+{
+	extern vmCvar_t cg_thirdPersonHorzOffset;
+	static float	side = 0.0f;
+	static int		lastTime = 0;
+
+	float wanted = cg_cameraSide.value - cg_thirdPersonHorzOffset.value;
+	if ( MatrixMode
+		|| cg.predicted_player_state.stats[STAT_HEALTH] <= 0
+		|| (cg.snap->ps.eFlags & (EF_HELD_BY_RANCOR|EF_HELD_BY_WAMPA|EF_HELD_BY_SAND_CREATURE))
+		|| G_IsRidingVehicle( &g_entities[0] ) )
+	{
+		wanted = 0.0f;
+	}
+
+	const int msec = cg.time - lastTime;
+	lastTime = cg.time;
+	if ( msec < 0 || msec > 500 )
+	{
+		side = wanted;
+	}
+	else
+	{
+		side += (wanted - side) * (1.0f - expf( msec * -0.01f ));
+	}
+	if ( fabsf( side ) < 0.05f )
+	{
+		return;
+	}
+
+	// out from the player to the side and then back, so no wall gets in between
+	trace_t	trace;
+	vec3_t	right, start, end, back;
+	AngleVectors( cg.refdefViewAngles, NULL, right, NULL );
+	VectorSubtract( cameraCurLoc, cameraCurTarget, back );
+
+	VectorMA( cameraCurTarget, side, right, end );
+	CG_Trace( &trace, cameraCurTarget, cameramins, cameramaxs, end, cg.predicted_player_state.clientNum, MASK_CAMERACLIP );
+	if ( trace.startsolid || trace.allsolid )
+	{
+		return;
+	}
+	VectorCopy( trace.endpos, start );
+	VectorAdd( start, back, end );
+	CG_Trace( &trace, start, cameramins, cameramaxs, end, cg.predicted_player_state.clientNum, MASK_CAMERACLIP );
+	VectorCopy( trace.endpos, cg.refdef.vieworg );
+}
+
 static void CG_OffsetThirdPersonView( void )
 {
 	vec3_t diff;
@@ -878,16 +929,9 @@ static void CG_OffsetThirdPersonView( void )
 	}
 	vectoangles(diff, cg.refdefViewAngles);
 
-	// Temp: just move the camera to the side a bit
-	extern vmCvar_t cg_thirdPersonHorzOffset;
-	if ( cg_thirdPersonHorzOffset.value != 0.0f )
-	{
-		AnglesToAxis( cg.refdefViewAngles, cg.refdef.viewaxis );
-		VectorMA( cameraCurLoc, cg_thirdPersonHorzOffset.value, cg.refdef.viewaxis[1], cameraCurLoc );
-	}
-
 	// ...and of course we should copy the new view location to the proper spot too.
 	VectorCopy(cameraCurLoc, cg.refdef.vieworg);
+	CG_ShoulderCamera();
 
 	//if we hit the water, do a last-minute adjustment
 	if ( camWaterAdjust )

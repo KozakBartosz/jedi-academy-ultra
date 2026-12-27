@@ -470,4 +470,31 @@ typedef struct
 
 extern saberMoveData_t	saberMoveData[LS_MOVE_MAX];
 
+// Player's manual saber block (g_saberManualBlock) and extra action keys, see wp_saber.cpp
+typedef enum
+{
+	MANUALBLOCK_NOT_USED = -1,	// not our business, use the original rules
+	MANUALBLOCK_NONE,			// nothing stopped it
+	MANUALBLOCK_NORMAL,			// touched the blade or a lucky/late block
+	MANUALBLOCK_PERFECT			// button pressed right on time
+} manualBlock_t;
+
+typedef enum
+{
+	PLAYERACTION_KICK,
+	PLAYERACTION_SPECIAL,
+	PLAYERACTION_PISTOL
+} playerAction_t;
+
+void WP_PlayerActionKey( playerAction_t action, qboolean down );
+void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd );
+qboolean WP_PlayerKickWanted( const gentity_t *self );
+void WP_PlayerKickDone( void );
+qboolean WP_PlayerSpecialWanted( const gentity_t *self );
+qboolean WP_ManualBlockEnabled( gentity_t *self );
+int WP_ManualBlockSide( gentity_t *self );
+qboolean WP_SaberGuardPose( gentity_t *self );
+manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
+manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile );
+
 #endif	// __WP_SABER_H

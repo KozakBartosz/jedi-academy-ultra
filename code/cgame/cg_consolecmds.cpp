@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "cg_headers.h"
 
+#include "../game/wp_saber.h"
 #include "cg_media.h"	//just for cgs....
 
 void CG_TargetCommand_f( void );
@@ -215,7 +216,28 @@ int cmdcmp( const void *a, const void *b ) {
 }
 
 /* This array MUST be sorted correctly by alphabetical name field */
+static void CG_SwapShoulder_f( void )
+{
+	const float side = cg_cameraSide.value;
+	// nothing to swap with the camera in the middle, so go to the shoulder
+	cgi_Cvar_Set( "cg_cameraSide", va( "%g", side != 0.0f ? -side : 18.0f ) );
+}
+
+//keys for things that used to share alt-attack, see WP_PlayerActionInput
+static void CG_KickDown_f( void ) { WP_PlayerActionKey( PLAYERACTION_KICK, qtrue ); }
+static void CG_KickUp_f( void ) { WP_PlayerActionKey( PLAYERACTION_KICK, qfalse ); }
+static void CG_SaberSpecialDown_f( void ) { WP_PlayerActionKey( PLAYERACTION_SPECIAL, qtrue ); }
+static void CG_SaberSpecialUp_f( void ) { WP_PlayerActionKey( PLAYERACTION_SPECIAL, qfalse ); }
+static void CG_SaberPistolDown_f( void ) { WP_PlayerActionKey( PLAYERACTION_PISTOL, qtrue ); }
+static void CG_SaberPistolUp_f( void ) { WP_PlayerActionKey( PLAYERACTION_PISTOL, qfalse ); }
+
 static consoleCommand_t	commands[] = {
+	{ "+kick",				CG_KickDown_f },
+	{ "-kick",				CG_KickUp_f },
+	{ "+saber_pistol",		CG_SaberPistolDown_f },
+	{ "-saber_pistol",		CG_SaberPistolUp_f },
+	{ "+saber_special",		CG_SaberSpecialDown_f },
+	{ "-saber_special",		CG_SaberSpecialUp_f },
 	{ "cam_disable",		CMD_CGCam_Disable },	//gets out of camera mode for debuggin
 	{ "cam_enable",			CGCam_Enable },	//gets into camera mode for precise camera placement
 	{ "dpforcenext",		CG_DPNextForcePower_f },
@@ -235,6 +257,7 @@ static consoleCommand_t	commands[] = {
 	{ "nextskin",			CG_TestModelNextSkin_f },
 	{ "prevframe",			CG_TestModelPrevFrame_f },
 	{ "prevskin",			CG_TestModelPrevSkin_f },
+	{ "swapshoulder",		CG_SwapShoulder_f },
 	{ "tcmd",				CG_TargetCommand_f },
 	{ "testG2Model",		CG_TestG2Model_f},
 	{ "testanglespost",		CG_TestModelSetAnglespost_f},

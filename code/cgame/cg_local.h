@@ -621,6 +621,7 @@ extern	vmCvar_t		cg_roffval4;
 #endif
 extern	vmCvar_t		cg_thirdPerson;
 extern	vmCvar_t		cg_thirdPersonRange;
+extern	vmCvar_t		cg_cameraSide;
 extern	vmCvar_t		cg_thirdPersonMaxRange;
 extern	vmCvar_t		cg_thirdPersonAngle;
 extern	vmCvar_t		cg_thirdPersonPitchOffset;

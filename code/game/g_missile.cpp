@@ -40,6 +40,9 @@ extern qboolean PM_SaberInIdle( int move );
 extern qboolean PM_SaberInAttack( int move );
 extern qboolean PM_SaberInTransitionAny( int move );
 extern qboolean PM_SaberInSpecialAttack( int anim );
+extern qboolean	g_noClashFlare;
+extern int		g_saberFlashTime;
+extern vec3_t	g_saberFlashPos;
 
 //-------------------------------------------------------------------------
 void G_MissileBounceEffect( gentity_t *ent, vec3_t org, vec3_t dir, qboolean hitWorld )
@@ -498,6 +501,12 @@ void G_SpawnNoghriGasCloud( gentity_t *ent )
 
 extern void laserTrapStick( gentity_t *ent, vec3_t endpos, vec3_t normal );
 extern qboolean W_AccuracyLoggableWeapon( int weapon, qboolean alt_fire, int mod );
+extern cvar_t	*g_saberBlockDamage;
+extern cvar_t	*g_saberBlockDebug;
+// Launch time of the shot the player returned with a perfect block. It changes when somebody
+// else reflects the shot, so the bonus never comes back at the player.
+static int perfectShotTime[MAX_GENTITIES];
+
 void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3_t normal, int hitLoc=HL_NONE )
 {
 	// impact damage
@@ -515,6 +524,15 @@ void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3
 			}
 
 			int damage = ent->damage;
+			const qboolean perfectShot = (qboolean)( ent->owner && !ent->owner->s.number && other != ent->owner
+				&& perfectShotTime[ent->s.number] && perfectShotTime[ent->s.number] == ent->s.pos.trTime );
+			const int healthBefore = other->health;
+
+			if ( perfectShot )
+			{
+				perfectShotTime[ent->s.number] = 0;
+				damage = (int)( damage * g_saberBlockDamage->value );
+			}
 
 			if( other->client )
 			{
@@ -540,6 +558,10 @@ void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3
 			G_Damage( other, ent, ent->owner, velocity,
 					impactPos, damage,
 					ent->dflags, ent->methodOfDeath, hitLoc);
+			if ( perfectShot && g_saberBlockDebug->integer )
+			{
+				gi.Printf( "perfect shot hit %d: damage %d instead of %d, health %d to %d\n", other->s.number, damage, ent->damage, healthBefore, other->health );
+			}
 
 			if ( ent->s.weapon == WP_DEMP2 )
 			{//a hit with demp2 decloaks saboteurs
@@ -631,6 +653,61 @@ static void G_MissileAddAlerts( gentity_t *ent )
 	}
 }
 
+// Player's manual block: a perfect one goes straight back at the shooter, others fly off roughly that way
+static void G_ManualBlockReflect( gentity_t *player, gentity_t *missile, qboolean perfect )
+{
+	const float speed = VectorNormalize( missile->s.pos.trDelta );
+	gentity_t *target = missile->owner;
+	vec3_t dir;
+
+	if ( !target || !target->inuse || target == player || target->health <= 0 )
+	{
+		target = player->enemy;
+	}
+	if ( target && target->inuse && target->health > 0 )
+	{
+		vec3_t spot;
+
+		if ( target->client )
+		{
+			CalcEntitySpot( target, SPOT_CHEST, spot );
+		}
+		else
+		{
+			VectorAdd( target->absmin, target->absmax, spot );
+			VectorScale( spot, 0.5f, spot );
+		}
+		VectorSubtract( spot, missile->currentOrigin, dir );
+		VectorNormalize( dir );
+	}
+	else if ( perfect )
+	{
+		AngleVectors( player->client->ps.viewangles, dir, NULL, NULL );
+	}
+	else
+	{
+		VectorScale( missile->s.pos.trDelta, -1.0f, dir );
+	}
+	if ( !perfect )
+	{
+		for ( int i = 0; i < 3; i++ )
+		{
+			dir[i] += Q_flrand( -0.4f, 0.4f );
+		}
+		VectorNormalize( dir );
+	}
+
+	VectorScale( dir, speed, missile->s.pos.trDelta );
+	missile->s.pos.trTime = level.time - 10;		// move a bit on the very first frame
+	VectorCopy( missile->currentOrigin, missile->s.pos.trBase );
+	if ( !missile->lastEnemy )
+	{//remember who originally shot this missile
+		missile->lastEnemy = missile->owner;
+	}
+	missile->owner = player;
+	perfectShotTime[missile->s.number] = perfect ? missile->s.pos.trTime : 0;
+}
+
 //------------------------------------------------------
 void G_MissileImpact( gentity_t *ent, trace_t *trace, int hitLoc=HL_NONE )
 {
@@ -669,6 +746,36 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, int hitLoc=HL_NONE )
 					ent->owner->client->sess.missionStats.hits++;
 				}
 			}
+		}
+	}
+	// player's manual saber block
+	if ( (other->contents&CONTENTS_LIGHTSABER) && other->owner && WP_ManualBlockEnabled( other->owner ) )
+	{
+		const manualBlock_t blocked = WP_ManualBlockMissileResult( ent );
+		if ( blocked > MANUALBLOCK_NONE )
+		{
+			const qboolean perfect = (qboolean)( blocked == MANUALBLOCK_PERFECT );
+
+			other->owner->client->sess.missionStats.saberBlocksCnt++;
+			G_MissileReflectEffect( ent, trace->endpos, trace->plane.normal );
+			if ( perfect && !g_noClashFlare )
+			{
+				g_saberFlashTime = level.time-50;
+				VectorCopy( trace->endpos, g_saberFlashPos );
+			}
+			if ( perfect
+				|| g_spskill->integer <= 0
+				|| (ent->s.weapon != WP_FLECHETTE && ent->s.weapon != WP_DEMP2
+					&& (g_spskill->integer == 1 || (ent->s.weapon != WP_BOWCASTER && ent->s.weapon != WP_REPEATER))) )
+			{
+				G_ManualBlockReflect( other->owner, ent, perfect );
+				other->owner->client->ps.saberEventFlags |= SEF_DEFLECTED;
+			}
+			else
+			{//too strong to send back, but it is stopped
+				G_MissileImpacted( ent, other, trace->endpos, trace->plane.normal, hitLoc );
+			}
+			return;
 		}
 	}
 	// check for bounce
@@ -1365,7 +1472,26 @@ void G_RunMissile( gentity_t *ent )
 			// check for hitting a lightsaber
 			if ( other->contents & CONTENTS_LIGHTSABER )
 			{//hit a lightsaber bbox
-				if ( other->owner
+				manualBlock_t blocked = MANUALBLOCK_NOT_USED;
+				if ( other->owner && WP_ManualBlockEnabled( other->owner ) )
+				{//see where it would go without the saber
+					trace_t through;
+					vec3_t	contact;
+					gi.trace( &through, tr.endpos, ent->mins, ent->maxs, origin, tr.entityNum, ent->clipmask, G2_RETURNONHIT, 10 );
+					blocked = WP_ManualBlockMissile( other->owner, ent, tr.endpos, through.endpos, contact );
+					if ( blocked == MANUALBLOCK_NONE )
+					{
+						tr = through;
+					}
+					else if ( blocked != MANUALBLOCK_NOT_USED )
+					{
+						VectorCopy( contact, tr.endpos );
+					}
+				}
+				if ( blocked != MANUALBLOCK_NOT_USED )
+				{//already decided
+				}
+				else if ( other->owner
 					&& other->owner->client
 					&& !other->owner->client->ps.saberInFlight
 					&& ( Q_irand( 0, (other->owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE]*other->owner->client->ps.forcePowerLevel[FP_SABER_DEFENSE]) ) == 0

@@ -1956,6 +1956,7 @@ void G_ThrownDeathAnimForDeathAnim( gentity_t *hitEnt, vec3_t impactPoint )
 	}
 }
 
+extern cvar_t	*g_saberBlockDebug;
 gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t kickEnd, int kickDamage, float kickPush, qboolean doSoundOnWalls )
 {
 	vec3_t	traceOrg, traceEnd, kickMins={-2,-2,-2}, kickMaxs={2,2,2};
@@ -1998,6 +1999,10 @@ gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t k
 					if ( PM_InRoll( &hitEnt->client->ps ) )
 					{//can't hit people who are rolling
 						return NULL;
+					}
+					if ( g_saberBlockDebug->integer && !ent->s.number )
+					{
+						gi.Printf( "kick %d: hit %d\n", level.time, hitEnt->s.number );
 					}
 					//don't hit same ent more than once per kick
 					if ( hitEnt->takedamage )
@@ -5740,6 +5745,8 @@ void ClientThink( int clientNum, usercmd_t *ucmd ) {
 			}
 		}
 	}
+
+	WP_PlayerActionInput( ent, ucmd );
 
 	ent->client->usercmd = *ucmd;
 

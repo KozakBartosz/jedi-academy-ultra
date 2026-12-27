@@ -197,6 +197,18 @@ cvar_t	*g_saberAutoAim;
 cvar_t	*g_saberNewControlScheme;
 cvar_t	*g_debugSaberLock;
 cvar_t	*g_saberLockRandomNess;
+cvar_t	*g_saberManualBlock;
+cvar_t	*g_saberBlockPerfect;
+cvar_t	*g_saberBlockDamage;
+cvar_t	*g_saberBlockTap;
+cvar_t	*g_saberBlockPose;
+cvar_t	*g_saberBlockFade;
+cvar_t	*g_saberBlockStart;
+cvar_t	*g_saberBlockEnd;
+cvar_t	*g_saberBlockHold;
+cvar_t	*g_saberBlockAuto;
+cvar_t	*g_saberBlockPause;
+cvar_t	*g_saberBlockDebug;
 cvar_t	*g_debugMelee;
 cvar_t	*g_saberRestrictForce;
 cvar_t	*g_saberPickuppableDroppedSabers;
@@ -723,6 +735,18 @@ void G_InitCvars( void ) {
 	g_saberNewControlScheme = gi.cvar( "g_saberNewControlScheme", "0", CVAR_ARCHIVE, "" );//use +forcefocus to pull off all the special moves
 	g_debugSaberLock = gi.cvar( "g_debugSaberLock", "0", CVAR_CHEAT, "" );//just for debugging/development, makes saberlocks happen all the time
 	g_saberLockRandomNess = gi.cvar( "g_saberLockRandomNess", "2", CVAR_ARCHIVE, "" );//just for debugging/development, controls frequency of saberlocks
+	g_saberManualBlock = gi.cvar( "g_saberManualBlock", "1", CVAR_ARCHIVE, "" );//1 = alt-attack blocks with the saber, 0 = original automatic blocking
+	g_saberBlockPerfect = gi.cvar( "g_saberBlockPerfect", "250", 0, "" );//ms after the press that a block is perfect (+30 for every Saber Defense level above 1)
+	g_saberBlockDamage = gi.cvar( "g_saberBlockDamage", "2", 0, "" );//how many times stronger a shot returned by a perfect block is
+	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
+	g_saberBlockPose = gi.cvar( "g_saberBlockPose", "100", 0, "" );//ms of holding before the guard pose and the walking start, so a click does not slow the player down
+	g_saberBlockFade = gi.cvar( "g_saberBlockFade", "1000", 0, "" );//ms after the press when the block is at its weakest
+	g_saberBlockStart = gi.cvar( "g_saberBlockStart", "80", 0, "" );//% chance right after the perfect time
+	g_saberBlockEnd = gi.cvar( "g_saberBlockEnd", "30", 0, "" );//% chance at the end of the fade
+	g_saberBlockHold = gi.cvar( "g_saberBlockHold", "15", 0, "" );//% chance when just holding the button
+	g_saberBlockAuto = gi.cvar( "g_saberBlockAuto", "10", 0, "" );//% chance without the button
+	g_saberBlockPause = gi.cvar( "g_saberBlockPause", "500", 0, "" );//ms without clicking after a wasted click before a perfect block is possible again
+	g_saberBlockDebug = gi.cvar( "g_saberBlockDebug", "0", 0, "" );//prints what the block did
 	g_debugMelee = gi.cvar( "g_debugMelee", "0", CVAR_CHEAT, "" );//just for debugging/development, test kicks and grabs
 	g_saberRestrictForce = gi.cvar( "g_saberRestrictForce", "0", CVAR_ARCHIVE, "" );//restricts certain force powers when using a 2-handed saber or 2 sabers
 	g_saberPickuppableDroppedSabers = gi.cvar( "g_saberPickuppableDroppedSabers", "0", CVAR_CHEAT, "" );//lets you pick up sabers that are dropped

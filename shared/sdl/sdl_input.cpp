@@ -332,6 +332,11 @@ static fakeAscii_t IN_TranslateSDLToJKKey( SDL_Keysym *keysym, qboolean down ) {
 			case SDLK_LSHIFT:
 			case SDLK_RSHIFT:       key = A_SHIFT;         break;
 
+#ifdef __APPLE__
+			// Command works as Ctrl, otherwise it can't be bound at all
+			case SDLK_LGUI:
+			case SDLK_RGUI:
+#endif
 			case SDLK_LCTRL:
 			case SDLK_RCTRL:        key = A_CTRL;          break;
 
@@ -917,6 +922,12 @@ static void IN_ProcessEvents( void )
 				break;
 
 			case SDL_QUIT:
+#ifdef __APPLE__
+				// Command is a game key, so Cmd+W and Cmd+Q must not close the game while playing.
+				// They still work in the menus.
+				if ( ( SDL_GetModState() & KMOD_GUI ) && cls.state == CA_ACTIVE && !Key_GetCatcher() )
+					break;
+#endif
 				Cbuf_ExecuteText(EXEC_NOW, "quit Closed window\n");
 				break;
 
