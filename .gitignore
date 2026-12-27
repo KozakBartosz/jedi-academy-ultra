@@ -196,3 +196,13 @@ compile_commands.json
 cmake-build-*
 
 xcode
+
+#############
+## Jedi Academy Ultra: pliki gry i wyniki pracy nie trafiaja do repo
+#############
+*.app/
+*.pk3
+*.sav
+*.dylib.new
+screenshots/
+.DS_Store

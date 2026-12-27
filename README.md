@@ -1,5 +1,7 @@
 # JAEnhanced
 
+> To jest **Jedi Academy Ultra**, zmieniona wersja na Maca. Opis po polsku: [ULTRA.md](ULTRA.md).
+
 ### [Visit the JKHub Page to download](https://jkhub.org/files/file/2550-jedi-academy-enhanced)
 
 NOTE: If you don't already have it and you're on Windows, you'll need the [Visual C++ 2015 redistributable](https://www.microsoft.com/en-gb/download/details.aspx?id=48145).
