@@ -8,6 +8,7 @@ ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"..
 GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 ORIG=zipfile.ZipFile(GAME_DIR+"/jaenhanced/zZz_ja_enhanced.pk3")
 B=ROOT+"/build/ultra"; os.makedirs(B,exist_ok=True); TEST=len(sys.argv)>1
+LIMIT=int(re.search(r"#define\s+MAX_MENUITEMS\s+(\d+)",open(ROOT+"/code/ui/ui_shared.h").read())[1])
 def orig(n): return ORIG.read("ui/"+n).decode("latin1").replace("\r\n","\n")
 OFF="{ @MENUS_OFF 0 @MENUS_ON 1 }"
 ROWS=[ # label, description, kind, cvar, values
@@ -163,7 +164,8 @@ for f,last,y,warn in (("ingamesetup","cheatsmenubutton",374,1),("setup","jkenhan
     if TEST: # opens straight on our tab
         act=btn[btn.index("setup_background"):]; act="show setup_background"+act[len("setup_background"):act.index("}")]
         i=s.index("{",s.index("onOpen")); j=s.index("}",i); s=s[:j]+act+s[j:]
-    print(f,len(re.findall(r"^\s*itemDef",s,re.M|re.I)),"items", s.count("{")-s.count("}"),"brace diff"); out[f]=s
+    n=len(re.findall(r"^\s*itemDef",s,re.M|re.I)); print(f,n,"items", s.count("{")-s.count("}"),"brace diff"); out[f]=s
+    if n>LIMIT: sys.exit(f"{f}: {n} elementow, a gra przyjmuje {LIMIT} (MAX_MENUITEMS w code/ui/ui_shared.h) i nie otworzy tego menu")
 p=B+("/test.pk3" if TEST else "/zZz_ultra_menu.pk3")
 with zipfile.ZipFile(p,"w",zipfile.ZIP_DEFLATED) as z:
     if TEST: z.writestr('ui/menus.txt',orig('menus.txt').replace('loadMenu { "ui/main.menu"','loadMenu { "ui/setup.menu"',1))

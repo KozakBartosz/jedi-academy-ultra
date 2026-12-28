@@ -261,7 +261,7 @@ void UI_InitMemory( void );
 
 
 #define MAX_COLOR_RANGES	10
-#define MAX_MENUITEMS		200
+#define MAX_MENUITEMS		512	// was 200, the in-game settings menu has more
 #define MAX_MENUS			64
 
 
