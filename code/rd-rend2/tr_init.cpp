@@ -149,6 +149,10 @@ cvar_t  *r_ssr;
 cvar_t  *r_ssrStrength;
 cvar_t  *r_ssrDebug;
 cvar_t  *r_ao;
+cvar_t  *r_taa;
+cvar_t  *r_gi;
+cvar_t  *r_airLight;
+cvar_t  *r_bloom;
 cvar_t  *r_aoStrength;
 cvar_t  *r_aoRadius;
 cvar_t  *r_ssrSurface[SSRCLASS_COUNT];
@@ -308,7 +312,6 @@ cvar_t	*r_dynamicGlowIntensity;
 cvar_t	*r_dynamicGlowSoft;
 cvar_t	*r_dynamicGlowWidth;
 cvar_t	*r_dynamicGlowHeight;
-cvar_t	*r_dynamicGlowBloom;
 
 cvar_t *r_debugContext;
 cvar_t *r_debugWeather;
@@ -1535,8 +1538,6 @@ void R_Register( void )
 	r_dynamicGlowSoft					= ri.Cvar_Get( "r_dynamicGlowSoft",		"1",		CVAR_ARCHIVE, "" );
 	r_dynamicGlowWidth					= ri.Cvar_Get( "r_dynamicGlowWidth",		"320",		CVAR_ARCHIVE|CVAR_LATCH, "" );
 	r_dynamicGlowHeight					= ri.Cvar_Get( "r_dynamicGlowHeight",	"240",		CVAR_ARCHIVE|CVAR_LATCH, "" );
-	r_dynamicGlowBloom					= ri.Cvar_Get( "r_dynamicGlowBloom",		"0.0",		CVAR_ARCHIVE, "" );
-	ri.Cvar_CheckRange(r_dynamicGlowBloom, 0.f, 2.f, qfalse);
 
 	r_debugContext						= ri.Cvar_Get( "r_debugContext",			"0",		CVAR_LATCH, "" );
 	r_debugWeather						= ri.Cvar_Get( "r_debugWeather",			"0",		CVAR_ARCHIVE, "" );
@@ -1590,6 +1591,10 @@ void R_Register( void )
 	r_ao = ri.Cvar_Get( "r_ao", "1", CVAR_ARCHIVE, "Ambient occlusion, 2 shows only the occlusion" );
 	r_aoStrength = ri.Cvar_Get( "r_aoStrength", "1", CVAR_ARCHIVE, "Ambient occlusion strength" );
 	r_aoRadius = ri.Cvar_Get( "r_aoRadius", "48", CVAR_ARCHIVE, "Ambient occlusion radius in world units" );
+	r_taa = ri.Cvar_Get( "r_taa", "1", CVAR_ARCHIVE, "Temporal anti aliasing: smooth edges that do not flicker" );
+	r_gi = ri.Cvar_Get( "r_gi", "1", CVAR_ARCHIVE, "Strength of the light bounced off walls and floors, 0: off" );
+	r_airLight = ri.Cvar_Get( "r_airLight", "1", CVAR_ARCHIVE, "Strength of the light in the air around lamps, windows and sabers, 0: off" );
+	r_bloom = ri.Cvar_Get( "r_bloom", "1", CVAR_ARCHIVE, "Strength of the glow around bright places, 0: off" );
 	r_ssrDebug = ri.Cvar_Get( "r_ssrDebug", "0", CVAR_TEMP, "Show which surfaces reflect" );
 	r_postfx = ri.Cvar_Get( "r_postfx", "1", CVAR_ARCHIVE, "0: off | 1: cinematic | 2: dark | 3: natural" );
 	r_postfxStrength = ri.Cvar_Get( "r_postfxStrength", "1", CVAR_ARCHIVE, "Colour grading strength" );

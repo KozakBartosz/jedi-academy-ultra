@@ -26,6 +26,10 @@ ROWS=[ # label, description, kind, cvar, values
 ("Sharpness:","How sharp the picture is.","s","r_postfxSharpen","1 0 2"),
 ("Show FPS:","Shows the frame counter during the game.","m","cg_drawFPS",OFF)]
 MATERIAL=[
+("Light in the Air:","Lamps, windows, the sun and lightsabers light up the air. Zero turns it off.","s","r_airLight","1 0 2"),
+("Bounced Light:","Walls and floors throw their colour on what is next to them. Zero turns it off.","s","r_gi","1 0 2"),
+("Glow:","Soft glow around lamps, lightsabers and lasers. Zero turns it off.","s","r_bloom","1 0 2"),
+("Smooth Picture:","Smooth edges and less flicker, made from several frames (TAA).","m","r_taa",OFF),
 ("Parallax Mapping:","Gives stone, bricks and panels real depth.","m","r_parallaxMapping",OFF),
 ("Parallax Depth:","How deep the gaps between stones look. The middle is the original.","s","r_parallaxDepth","1 0 2"),
 ("Surface Relief:","How strong bumps and scratches catch the light. The middle is the original.","s","r_normalStrength","1 0 2"),
@@ -63,7 +67,7 @@ COMBAT=[
 ("Saber Locks:","How often lightsabers lock in a duel.","m","g_saberLockRandomNess",'{ "Often" 0 "Normal" 2 "Rare" 8 }'),
 ("Force Recharge:","How fast the Force comes back.","m","g_forceRegenTime",'{ "Slow" 200 "Normal" 100 "Fast" 50 "Very Fast" 20 }'),
 ("Dark Side Saber:","Your lightsaber turns red when you join the dark side.","m","g_saberDarkSideSaberColor",OFF)]
-TABS=[("ultra","Ultra","Configure reflections, shadows and picture effects.",ROWS),("materials","Materials","Configure depth, relief and shine of walls, floors and objects.",MATERIAL),("gameplay","Gameplay","Configure the camera and the way the game plays.",GAME),("combat","Combat","Configure blocking, combat keys and lightsabers.",COMBAT)]
+TABS=[("ultra","Ultra","Configure reflections, shadows and picture effects.",ROWS),("materials","Light & Materials","Configure light, glow and the depth and shine of walls and objects.",MATERIAL),("gameplay","Gameplay","Configure the camera and the way the game plays.",GAME),("combat","Combat","Configure blocking, combat keys and lightsabers.",COMBAT)]
 def items(GLOW,tab,ROWS):
     STEP=min(16,222//len(ROWS))  # the panel is 225 high
     o="//----------------------------------------------------------------------------------------------\n//\t"+tab.upper()+"\n//----------------------------------------------------------------------------------------------\n"

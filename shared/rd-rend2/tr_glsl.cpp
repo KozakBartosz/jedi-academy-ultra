@@ -2380,7 +2380,38 @@ static int GLSL_LoadGPUProgramSSR(
 		GLSL_FinishGPUShader(&tr.gtaoShader[i]);
 	}
 
-	return 9;
+	static const char *const lightDefines[LIGHT_PROGRAM_COUNT] = {
+		"#define GI_TRACE\n", "#define AIR_TRACE\n", "#define LIGHT_BLUR\n",
+		"#define LIGHT_SPREAD\n", "#define GI_APPLY\n", "#define AIR_APPLY\n" };
+	for (int i = 0; i < LIGHT_PROGRAM_COUNT; i++)
+	{
+		GLSL_LoadGPUProgramBasicWithDefinitions(
+			builder, scratchAlloc, &tr.lightShader[i], "light",
+			fallback_lightProgram, lightDefines[i], 0);
+		GLSL_InitUniforms(&tr.lightShader[i]);
+
+		qglUseProgram(tr.lightShader[i].program);
+		GLSL_SetUniformInt(&tr.lightShader[i], UNIFORM_TEXTUREMAP, 0);
+		GLSL_SetUniformInt(&tr.lightShader[i], UNIFORM_SCREENIMAGEMAP, 1);
+		GLSL_SetUniformInt(&tr.lightShader[i], UNIFORM_SCREENDEPTHMAP, 2);
+		GLSL_SetUniformInt(&tr.lightShader[i], UNIFORM_VOLUMETRICLIGHTMAP, 3);
+		GLSL_SetUniformInt(&tr.lightShader[i], UNIFORM_SHADOWMAP, 4);
+		qglUseProgram(0);
+
+		GLSL_FinishGPUShader(&tr.lightShader[i]);
+	}
+
+	GLSL_LoadGPUProgramBasic(
+		builder, scratchAlloc, &tr.taaShader, "taa", fallback_taaProgram);
+	GLSL_InitUniforms(&tr.taaShader);
+	qglUseProgram(tr.taaShader.program);
+	GLSL_SetUniformInt(&tr.taaShader, UNIFORM_TEXTUREMAP, 0);
+	GLSL_SetUniformInt(&tr.taaShader, UNIFORM_SCREENIMAGEMAP, 1);
+	GLSL_SetUniformInt(&tr.taaShader, UNIFORM_SCREENDEPTHMAP, 2);
+	qglUseProgram(0);
+	GLSL_FinishGPUShader(&tr.taaShader);
+
+	return 10 + LIGHT_PROGRAM_COUNT;
 }
 
 static int GLSL_LoadGPUProgramPrefilterEnvMap(
@@ -2931,6 +2962,9 @@ void GLSL_ShutdownGPUShaders(void)
 		GLSL_DeleteGPUShader(&tr.ssrShader[i]);
 	for (int i = 0; i < 4; i++)
 		GLSL_DeleteGPUShader(&tr.gtaoShader[i]);
+	for (int i = 0; i < LIGHT_PROGRAM_COUNT; i++)
+		GLSL_DeleteGPUShader(&tr.lightShader[i]);
+	GLSL_DeleteGPUShader(&tr.taaShader);
 
 	for ( i = 0; i < 2; i++)
 		GLSL_DeleteGPUShader(&tr.depthBlurShader[i]);

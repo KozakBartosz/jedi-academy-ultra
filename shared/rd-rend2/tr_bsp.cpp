@@ -4308,14 +4308,59 @@ static void R_GenerateSurfaceSprites( const world_t *world, int worldIndex )
 	}
 }
 
-static void R_BuildLightGridTexture(world_t *world)
+// Turns the brightness of each cell into how much brighter than its surroundings it is, 0 to 1
+static void R_FindGridLamps(float *cells, const int *bounds)
 {
-	if (!r_volumetricFog->integer)
+	const int numCells = bounds[0] * bounds[1] * bounds[2];
+	const int steps[3] = { 1, bounds[0], bounds[0] * bounds[1] };
+	const int radius[3] = { 4, 4, 2 };	// 256 units, cells are 64 x 64 x 128
+	std::vector<float> sums(cells, cells + numCells), weights(numCells), line, lineWeights;
+
+	// the inside of walls is black and does not count
+	for (int i = 0; i < numCells; i++)
 	{
-		return;
+		weights[i] = cells[i] > 0.02f ? 1.0f : 0.0f;
+		sums[i] *= weights[i];
 	}
 
-	// Upload light grid as a 3D texture
+	for (int axis = 0; axis < 3; axis++)
+	{
+		const int count = bounds[axis], step = steps[axis];
+		line.resize(count);
+		lineWeights.resize(count);
+		for (int start = 0; start < numCells; start++)
+		{
+			if ((start / step) % count != 0)
+				continue;
+			for (int i = 0; i < count; i++)
+			{
+				line[i] = sums[start + i * step];
+				lineWeights[i] = weights[start + i * step];
+			}
+			for (int i = 0; i < count; i++)
+			{
+				float sum = 0.0f, weight = 0.0f;
+				for (int j = Q_max(0, i - radius[axis]); j <= Q_min(count - 1, i + radius[axis]); j++)
+				{
+					sum += line[j];
+					weight += lineWeights[j];
+				}
+				sums[start + i * step] = sum;
+				weights[start + i * step] = weight;
+			}
+		}
+	}
+
+	for (int i = 0; i < numCells; i++)
+	{
+		const float around = weights[i] > 0.0f ? sums[i] / weights[i] : 1.0f;
+		cells[i] = Com_Clamp(0.0f, 1.0f, (cells[i] / Q_max(around, 0.01f) - 1.0f) / 0.7f);
+	}
+}
+
+static void R_BuildLightGridTexture(world_t *world)
+{
+	// Upload light grid as a 3D texture, for volumetric fog and r_airLight
 	// For volumetric fog, we don't need directionality, so just merge ambient and direct contributions
 	// I tried using the directionality with phase function and it looked bad. Created like visable noodles in the air.
 	// Potentiall add the seperated 3d images for other things, but currently there's no need.
@@ -4332,6 +4377,7 @@ static void R_BuildLightGridTexture(world_t *world)
 
 	if (world->lightGridData)
 	{
+		std::vector<float> brightnesses(world->numGridArrayElements);
 		uint16_t *lightHDR = NULL;
 		byte *light = NULL;
 		if (world->hdrLightGrid)
@@ -4345,6 +4391,7 @@ static void R_BuildLightGridTexture(world_t *world)
 
 		for (int i = 0; i < world->numGridArrayElements; i++)
 		{
+			float brightness;
 			if (world->hdrLightGrid)
 			{
 				float *hdrData = world->hdrLightGrid + (i * 6);
@@ -4353,6 +4400,7 @@ static void R_BuildLightGridTexture(world_t *world)
 				lightHDR[1] = FloatToHalf(hdrData[1] + hdrData[4]);
 				lightHDR[2] = FloatToHalf(hdrData[2] + hdrData[5]);
 				lightHDR[3] = FloatToHalf(1.0f);
+				brightness = Q_max(hdrData[0] + hdrData[3], Q_max(hdrData[1] + hdrData[4], hdrData[2] + hdrData[5]));
 
 				lightHDR += 4;
 			}
@@ -4364,9 +4412,20 @@ static void R_BuildLightGridTexture(world_t *world)
 				light[1] = MAX(data->ambientLight[0][1], data->directLight[0][1]);
 				light[2] = MAX(data->ambientLight[0][2], data->directLight[0][2]);
 				light[3] = 255;
+				brightness = Q_max(light[0], Q_max(light[1], light[2])) / 255.0f;
 
 				light += 4;
 			}
+			brightnesses[i] = brightness;
+		}
+
+		R_FindGridLamps(brightnesses.data(), world->lightGridBounds);
+		for (int i = 0; i < world->numGridArrayElements; i++)
+		{
+			if (world->hdrLightGrid)
+				lightHDRBase[i * 4 + 3] = FloatToHalf(brightnesses[i]);
+			else
+				lightBase[i * 4 + 3] = (byte)(brightnesses[i] * 255.0f);
 		}
 
 		if (world->hdrLightGrid)
@@ -4376,7 +4435,7 @@ static void R_BuildLightGridTexture(world_t *world)
 				world->lightGridBounds[0],
 				world->lightGridBounds[1],
 				world->lightGridBounds[2],
-				GL_RGB16F);
+				GL_RGBA16F);
 		}
 		else
 		{
@@ -4385,7 +4444,7 @@ static void R_BuildLightGridTexture(world_t *world)
 				world->lightGridBounds[0],
 				world->lightGridBounds[1],
 				world->lightGridBounds[2],
-				GL_RGB8);
+				GL_RGBA8);
 		}
 	}
 	else
@@ -4402,7 +4461,6 @@ static void R_BuildLightGridTexture(world_t *world)
 		Z_Free(lightBase);
 	}
 
-	return;
 }
 
 world_t *R_LoadBSP(const char *name, int *bspIndex)

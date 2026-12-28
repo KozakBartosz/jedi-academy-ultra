@@ -9,29 +9,28 @@ void main()
 }
 
 /*[Fragment]*/
+// What is bright enough to glow: lamps, windows, sabers and shots
 uniform sampler2D u_ScreenImageMap;
-uniform vec3 u_ToneMinAvgMaxLinear;
 uniform float u_BloomStrength;
 
 in vec2 var_ScreenTex;
 
 out vec4 out_Color;
 
-const vec3 LUMINANCE_VECTOR = vec3(0.2126, 0.7152, 0.0722);
-
 void main()
 {
-	vec3 screenImage = textureLod(u_ScreenImageMap, var_ScreenTex, 0).rgb / u_ToneMinAvgMaxLinear.z;
-	float luminance = dot(screenImage, LUMINANCE_VECTOR);
-	float cutValue = 1.0 - u_BloomStrength;
-	float weight = clamp(luminance - cutValue, 0.0, 1.0);
+	vec3 color = max(textureLod(u_ScreenImageMap, var_ScreenTex, 0.0).rgb, vec3(0.0));
+	float brightness = max(color.r, max(color.g, color.b));
 
-	float maxLum = mix(u_ToneMinAvgMaxLinear.z, u_ToneMinAvgMaxLinear.y, sqrt(cutValue));
+	// starts softly, so nothing pops in and out
+	const float threshold = 0.7;
+	const float knee = 0.25;
+	float soft = clamp(brightness - threshold + knee, 0.0, 2.0 * knee);
+	float over = max(soft * soft / (4.0 * knee), brightness - threshold);
 
-	if (luminance > maxLum)
-	{
-		weight *= maxLum / luminance;
-	}
+	// a tiny very bright spot would flicker
+	color *= over / max(brightness, 0.0001);
+	color /= max(1.0, max(color.r, max(color.g, color.b)) * 0.5);
 
-	out_Color = max(vec4(weight * screenImage, 1.0), vec4(0.0));
+	out_Color = vec4(color * u_BloomStrength, 1.0);
 }

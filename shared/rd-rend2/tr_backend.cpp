@@ -2280,6 +2280,39 @@ static void RB_HalveDepth()
 	RB_InstantTriangle();
 }
 
+// The effects that read the finished picture need all of it, and only make sense there
+static bool RB_CanUseScene()
+{
+	return tr.renderFbo && !tr.msaaResolveFbo &&
+		!backEnd.framePostProcessed &&
+		glState.currentFBO == tr.renderFbo &&
+		backEnd.viewParms.viewParmType == VPT_MAIN &&
+		!backEnd.viewParms.isSkyPortal &&
+		!(backEnd.viewParms.flags & VPF_DEPTHSHADOW) &&
+		!(backEnd.refdef.rdflags & RDF_NOWORLDMODEL);
+}
+
+// Where the view is in the frame buffer, it can be smaller (odd window sizes, cg_viewsize)
+static void RB_GetViewToTexture(vec4_t viewToTexture)
+{
+	const float width = tr.renderFbo->width;
+	const float height = tr.renderFbo->height;
+	VectorSet4(viewToTexture,
+		backEnd.viewParms.viewportWidth / width,
+		backEnd.viewParms.viewportHeight / height,
+		backEnd.viewParms.viewportX / width,
+		backEnd.viewParms.viewportY / height);
+}
+
+static void RB_BindCameraBlock()
+{
+	const gpuFrame_t *frame = backEndData->currentFrame;
+	RB_BindUniformBlock(
+		frame->ubo[frame->currentScene],
+		UNIFORM_BLOCK_CAMERA,
+		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
+}
+
 // Fog all over the map: colour and density, as fogpass.glsl uses them. The effects are
 // drawn over the finished scene and have to get weaker with it. Zero without such fog.
 static void RB_GetGlobalFog(vec4_t fogInfo)
@@ -2303,16 +2336,8 @@ it now runs only for its debug view (r_ssao 2).
 */
 static bool RB_RenderGTAO()
 {
-	if (!r_ao->integer || !tr.renderFbo || tr.msaaResolveFbo ||
-		backEnd.framePostProcessed ||
-		glState.currentFBO != tr.renderFbo ||
-		backEnd.viewParms.viewParmType != VPT_MAIN ||
-		backEnd.viewParms.isSkyPortal ||
-		(backEnd.viewParms.flags & VPF_DEPTHSHADOW) ||
-		(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
-	{
+	if (!r_ao->integer || !RB_CanUseScene())
 		return false;
-	}
 
 	const vec4_t parms = {
 		Q_max(r_aoStrength->value, 0.0f), Q_max(r_aoRadius->value, 1.0f), 0.0f, 0.0f };
@@ -2412,16 +2437,8 @@ static float RB_UpdateWaterCubemap()
 
 static bool RB_SSRWanted( drawSurf_t *drawSurfs, int numDrawSurfs )
 {
-	if (!r_ssr->integer || !tr.renderFbo || tr.msaaResolveFbo ||
-		backEnd.framePostProcessed ||
-		glState.currentFBO != tr.renderFbo ||
-		backEnd.viewParms.viewParmType != VPT_MAIN ||
-		backEnd.viewParms.isSkyPortal ||
-		(backEnd.viewParms.flags & VPF_DEPTHSHADOW) ||
-		(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
-	{
+	if (!r_ssr->integer || !RB_CanUseScene())
 		return false;
-	}
 
 	for (int i = 0; i < numDrawSurfs; i++)
 	{
@@ -2594,6 +2611,221 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
 	SetViewportAndScissor();
 }
 
+static void RB_LightPass( FBO_t *fbo, lightProgram_t program, image_t *image, const vec4_t parms )
+{
+	vec4_t viewToTexture;
+	RB_GetViewToTexture(viewToTexture);
+
+	FBO_Bind(fbo);
+	GL_SetViewportAndScissor(0, 0, fbo->width, fbo->height);
+	GL_DepthRange(0.0f, 1.0f);
+	GL_State(GLS_DEPTHTEST_DISABLE);
+	GL_Cull(CT_TWO_SIDED);
+	GLSL_BindProgram(&tr.lightShader[program]);
+	GL_BindToTMU(image, 0);
+	GLSL_SetUniformVec4(&tr.lightShader[program], UNIFORM_COLOR, parms);
+	GLSL_SetUniformVec4(&tr.lightShader[program], UNIFORM_NORMALSCALE, viewToTexture);
+	RB_InstantTriangle();
+}
+
+// Evens out the noise of what is in lightFbo[0] and adds it to the scene
+static void RB_ApplyLight( lightProgram_t program, int spread, float strength )
+{
+	const vec4_t none = { 0.0f, 0.0f, 0.0f, 0.0f };
+	RB_LightPass(tr.lightFbo[1], LIGHT_BLUR, tr.lightImage[0], none);
+	int source = 1;
+	for (int i = 0; i < spread; i++)
+	{
+		const vec4_t parms = { 0.0f, (float)(2 << i), 0.0f, 0.0f };
+		RB_LightPass(tr.lightFbo[source ^ 1], LIGHT_SPREAD, tr.lightImage[source], parms);
+		source ^= 1;
+	}
+
+	vec4_t viewToTexture, fogInfo;
+	RB_GetViewToTexture(viewToTexture);
+	RB_GetGlobalFog(fogInfo);
+	const vec4_t parms = { strength, 0.0f, 0.0f, 0.0f };
+
+	FBO_Bind(tr.sceneColorFbo);
+	SetViewportAndScissor();
+	GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE);
+	GLSL_BindProgram(&tr.lightShader[program]);
+	GL_BindToTMU(tr.lightImage[source], 0);
+	GL_BindToTMU(tr.ssrSceneImage, 1);
+	GL_BindToTMU(tr.renderDepthImage, 2);
+	GLSL_SetUniformVec4(&tr.lightShader[program], UNIFORM_COLOR, parms);
+	GLSL_SetUniformVec4(&tr.lightShader[program], UNIFORM_NORMALSCALE, viewToTexture);
+	GLSL_SetUniformVec4(&tr.lightShader[program], UNIFORM_FOGCOLORMASK, fogInfo);
+	RB_InstantTriangle();
+
+	FBO_Bind(tr.renderFbo);
+	SetViewportAndScissor();
+}
+
+// With temporal anti aliasing the noise changes, so the frames together have less of it
+static float RB_LightNoise()
+{
+	return r_taa->integer ? (backEndData->realFrameNumber & 7) * 0.618034f : 0.0f;
+}
+
+/*
+=================
+RB_RenderBouncedLight
+
+What light the surfaces on the screen throw on each other. Belongs to the solid world,
+before smoke and flashes. Returns false if there is none.
+=================
+*/
+static bool RB_RenderBouncedLight( bool depthCopied )
+{
+	if (r_gi->value <= 0.0f || !RB_CanUseScene())
+		return false;
+
+	if (!depthCopied)
+		RB_HalveDepth();
+	RB_BindCameraBlock();
+	GL_Cull(CT_TWO_SIDED);
+	RB_BloomDownscale(tr.renderImage, tr.lightSourceFbo);
+
+	const vec4_t parms = { 1.0f, 320.0f, RB_LightNoise(), 0.0f };
+	GL_BindToTMU(tr.ssrDepthImage, 2);
+	RB_LightPass(tr.lightFbo[0], LIGHT_GI_TRACE, tr.lightSourceImage, parms);
+
+	FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrSceneFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	RB_ApplyLight(LIGHT_GI_APPLY, 2, Com_Clamp(0.0f, 2.0f, r_gi->value));
+	return true;
+}
+
+/*
+=================
+RB_RenderAirLight
+
+Lamps, windows, the sun and sabers light up the dust in the air.
+=================
+*/
+static void RB_RenderAirLight()
+{
+	if (r_airLight->value <= 0.0f || !tr.world || !RB_CanUseScene())
+		return;
+
+	const world_t *world = tr.world;
+	image_t *grid = world->lightGridData ? world->volumetricLightMaps[0] : NULL;
+	// no light grid: a box nothing is in
+	vec3_t gridOrigin = { 1e6f, 1e6f, 1e6f };
+	vec3_t gridInverseSize = { 1.0f, 1.0f, 1.0f };
+	if (grid)
+	{
+		VectorMA(world->lightGridOrigin, -0.5f, world->lightGridSize, gridOrigin);
+		for (int i = 0; i < 3; i++)
+			gridInverseSize[i] = world->lightGridInverseSize[i] / world->lightGridBounds[i];
+	}
+
+	vec4_t sun = { 0.0f, 0.0f, 0.0f, 0.0f };
+	if ((backEnd.viewParms.flags & VPF_USESUNLIGHT) && tr.sunShadowArrayImage)
+	{
+		const float brightest = Q_max(tr.sunLight[0], Q_max(tr.sunLight[1], tr.sunLight[2]));
+		if (brightest > 0.0f)
+		{
+			VectorScale(tr.sunLight, 1.0f / brightest, sun);
+			sun[3] = 1.0f;
+		}
+	}
+
+	const gpuFrame_t *frame = backEndData->currentFrame;
+	RB_BindCameraBlock();
+	if (tr.lightsUboOffset == -1)
+		RB_BindUniformBlock(tr.staticUbo, UNIFORM_BLOCK_LIGHTS, tr.defaultLightsUboOffset);
+	else
+		RB_BindUniformBlock(frame->ubo[frame->currentScene], UNIFORM_BLOCK_LIGHTS, tr.lightsUboOffset);
+
+	shaderProgram_t *program = &tr.lightShader[LIGHT_AIR_TRACE];
+	GL_BindToTMU(tr.renderDepthImage, 2);
+	GL_BindToTMU(grid ? grid : tr.whiteImage3D, 3);
+	GL_BindToTMU(tr.sunShadowArrayImage, 4);
+	GLSL_BindProgram(program);
+	GLSL_SetUniformVec4(program, UNIFORM_BASECOLOR, sun);
+	GLSL_SetUniformVec3(program, UNIFORM_LIGHTFORWARD, backEnd.refdef.sunDir);
+	GLSL_SetUniformVec3(program, UNIFORM_LIGHTGRIDORIGIN, gridOrigin);
+	GLSL_SetUniformVec3(program, UNIFORM_LIGHTGRIDCELLINVERSESIZE, gridInverseSize);
+
+	const vec4_t parms = {
+		Com_Clamp(0.0f, 2.0f, r_airLight->value) / 1500.0f, 0.0f, RB_LightNoise(),
+		world->hdrLightGrid ? 1.0f : 0.0f };
+	RB_LightPass(tr.lightFbo[0], LIGHT_AIR_TRACE, tr.whiteImage, parms);
+	RB_ApplyLight(LIGHT_AIR_APPLY, 1, 1.0f);
+}
+
+/*
+=================
+RB_RenderTAA
+
+Joins the new frame with the ones before, which were each drawn shifted by a different
+part of a pixel (R_GatherFrameViews).
+=================
+*/
+static void RB_RenderTAA()
+{
+	const viewParms_t *view = &backEnd.viewParms;
+	if (!r_taa->integer || r_smaa->integer == 2 || !tr.renderFbo || tr.msaaResolveFbo ||
+		view->viewParmType != VPT_MAIN || view->isSkyPortal ||
+		(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
+	{
+		if (!r_taa->integer)
+			tr.taa.world = NULL;
+		return;
+	}
+
+	const int frame = backEndData->realFrameNumber;
+	const vec4_t parms = {
+		view->projectionMatrix[8] * -0.5f * tr.renderFbo->width,
+		view->projectionMatrix[9] * -0.5f * tr.renderFbo->height,
+		tr.world && tr.taa.world == tr.world && frame - tr.taa.frame <= 2 &&
+			Distance(tr.taa.eye, view->ori.origin) < 256.0f ? 1.0f : 0.0f,
+		0.0f };
+
+	// positions are relative to the eye, so far from the middle of the map nothing shakes
+	matrix_t reproject;
+	Com_Memcpy(reproject, tr.taa.viewProjection, sizeof(reproject));
+	vec3_t moved;
+	VectorSubtract(view->ori.origin, tr.taa.eye, moved);
+	for (int i = 0; i < 4; i++)
+		reproject[12 + i] += reproject[i] * moved[0] + reproject[4 + i] * moved[1] + reproject[8 + i] * moved[2];
+
+	vec4_t viewToTexture;
+	RB_GetViewToTexture(viewToTexture);
+
+	const int target = tr.taa.current ^ 1;
+	RB_BindCameraBlock();
+	FBO_Bind(tr.taaFbo[target]);
+	GL_SetViewportAndScissor(view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight);
+	GL_DepthRange(0.0f, 1.0f);
+	GL_State(GLS_DEPTHTEST_DISABLE);
+	GL_Cull(CT_TWO_SIDED);
+	GLSL_BindProgram(&tr.taaShader);
+	GL_BindToTMU(tr.renderImage, 0);
+	GL_BindToTMU(tr.taaImage[tr.taa.current], 1);
+	GL_BindToTMU(tr.renderDepthImage, 2);
+	GLSL_SetUniformVec4(&tr.taaShader, UNIFORM_COLOR, parms);
+	GLSL_SetUniformVec4(&tr.taaShader, UNIFORM_NORMALSCALE, viewToTexture);
+	GLSL_SetUniformMatrix4x4(&tr.taaShader, UNIFORM_MODELVIEWPROJECTIONMATRIX, reproject);
+	RB_InstantTriangle();
+
+	vec4i_t box = { view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight };
+	FBO_FastBlit(tr.taaFbo[target], box, tr.sceneColorFbo, box, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+	// for the next frame: the turned but not moved view, without the shift
+	matrix_t projection, turned;
+	Com_Memcpy(projection, view->projectionMatrix, sizeof(projection));
+	projection[8] = projection[9] = 0.0f;
+	Com_Memcpy(turned, view->world.modelViewMatrix, sizeof(turned));
+	turned[12] = turned[13] = turned[14] = 0.0f;
+	Matrix16Multiply(projection, turned, tr.taa.viewProjection);
+	VectorCopy(view->ori.origin, tr.taa.eye);
+	tr.taa.world = tr.world;
+	tr.taa.frame = frame;
+	tr.taa.current = target;
+}
+
 static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
 {
 	backEnd.depthFill = qtrue;
@@ -2662,6 +2894,7 @@ static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
 	}
 }
 
+// Returns true if tr.ssrDepthFbo has the depth of the scene
 static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 {
 	if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
@@ -2682,8 +2915,10 @@ static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 
 	RB_RenderDrawSurfList(drawSurfs, numSolid);
 
-	const bool ao = RB_RenderGTAO();
-	RB_ApplyScreenSpaceEffects(ao, false);
+	bool depthCopied = RB_RenderGTAO();
+	RB_ApplyScreenSpaceEffects(depthCopied, false);
+	if (RB_RenderBouncedLight(depthCopied))
+		depthCopied = true;
 
 	// reflections belong to the solid world too, but should show the flashes and sabers.
 	// So they are done last and need to know what the surfaces look like without them.
@@ -2725,7 +2960,7 @@ static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 
 	RB_RenderFlares();
 
-	return ao;
+	return depthCopied;
 }
 
 static void RB_RenderAllDepthRelatedPasses( drawSurf_t *drawSurfs, int numDrawSurfs )
@@ -3592,21 +3827,24 @@ const void *RB_PostProcess(const void *data)
 	}
 #endif
 
-	if (r_dynamicGlow->integer)
+	RB_RenderTAA();
+
+	if (r_dynamicGlow->integer || r_bloom->value > 0.0f)
 	{
 		GL_Cull(CT_TWO_SIDED);
-		RB_BloomDownscale(tr.glowImage, tr.glowFboScaled[0]);
+		if (r_dynamicGlow->integer)
+			RB_BloomDownscale(tr.glowImage, tr.glowFboScaled[0]);
 
-		if (r_dynamicGlowBloom->value > 0.0f)
+		if (r_bloom->value > 0.0f)
 		{
 			FBO_Bind(tr.glowFboScaled[0]);
-			GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE);
+			GL_State(GLS_DEPTHTEST_DISABLE | (r_dynamicGlow->integer ?
+				(GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE) : 0));
 			GL_SetViewportAndScissor(0, 0, tr.renderFbo->width, tr.renderFbo->height);
 
 			GLSL_BindProgram(&tr.highpassShader);
 			GL_BindToTMU(tr.renderImage, 0);
-			GLSL_SetUniformVec3(&tr.highpassShader, UNIFORM_TONEMINAVGMAXLINEAR, tr.refdef.toneMinAvgMaxLinear);
-			GLSL_SetUniformFloat(&tr.highpassShader, UNIFORM_BLOOMSTRENGTH, r_dynamicGlowBloom->value);
+			GLSL_SetUniformFloat(&tr.highpassShader, UNIFORM_BLOOMSTRENGTH, Com_Clamp(0.0f, 2.0f, r_bloom->value) * 0.4f);
 
 			// Draw fullscreen triangle
 			qglDrawArrays(GL_TRIANGLES, 0, 3);
@@ -3782,7 +4020,7 @@ const void *RB_PostProcess(const void *data)
 	}
 #endif
 
-	if (r_dynamicGlow->integer != 0)
+	if (r_dynamicGlow->integer || r_bloom->value > 0.0f)
 	{
 		// Composite the glow/bloom texture
 		int blendFunc = 0;
@@ -3895,9 +4133,10 @@ static const void *RB_DrawSurfs(const void *data) {
 	{
 		RB_RenderAllDepthRelatedPasses(cmd->drawSurfs, cmd->numDrawSurfs);
 
-		const bool ao = RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs);
-		const bool ssr = RB_RenderSSR(cmd->drawSurfs, cmd->numDrawSurfs, ao);
+		const bool depthCopied = RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs);
+		const bool ssr = RB_RenderSSR(cmd->drawSurfs, cmd->numDrawSurfs, depthCopied);
 		RB_ApplyScreenSpaceEffects(false, ssr);
+		RB_RenderAirLight();
 	}
 
 	return (const void *)(cmd + 1);

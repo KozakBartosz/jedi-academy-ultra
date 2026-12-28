@@ -2599,7 +2599,7 @@ image_t *R_CreateImage3D(const char *name, byte *data, int width, int height, in
 
 	int dataFormat = GL_RGBA;
 	int dataType = GL_UNSIGNED_BYTE;
-	if (internalFormat == GL_RGB16F)
+	if (internalFormat == GL_RGB16F || internalFormat == GL_RGBA16F)
 	{
 		dataFormat = GL_RGBA;
 		dataType = GL_HALF_FLOAT;
@@ -3417,12 +3417,7 @@ void R_CreateBuiltinImages( void ) {
 		"*white", (byte *)data, 8, 8, IMGTYPE_COLORALPHA, IMGFLAG_NONE,
 		GL_RGBA8);
 
-	if (r_volumetricFog->integer)
-	{
-		tr.whiteImage3D = R_CreateImage3D(
-			"*white3D", (byte *)data, 8, 8, 1, GL_RGBA8
-		);
-	}
+	tr.whiteImage3D = R_CreateImage3D("*white3D", (byte *)data, 8, 8, 1, GL_RGBA8);
 
 	if (r_dlightMode->integer >= 2)
 	{
@@ -3611,7 +3606,16 @@ void R_CreateBuiltinImages( void ) {
 		tr.gtaoImage[i] = R_CreateImage(
 			va("*gtao%d", i), NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
 			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RG16F);
+		tr.lightImage[i] = R_CreateImage(
+			va("*light%d", i), NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
+		tr.taaImage[i] = R_CreateImage(
+			va("*taa%d", i), NULL, width, height, IMGTYPE_COLORALPHA,
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
 	}
+	tr.lightSourceImage = R_CreateImage(
+		"*lightSource", NULL, width / 4, height / 4, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
 
 	if (r_ssao->integer)
 	{
@@ -3899,7 +3903,11 @@ void R_UpdateRenderSize( void )
 		resize(tr.quarterImage[i], 50);
 		resize(tr.ssrImage[i], ssrPercent);
 		resize(tr.gtaoImage[i], aoPercent);
+		resize(tr.lightImage[i], width > 1920 ? 35 : 50);
+		resize(tr.taaImage[i], 100);
 	}
+	resize(tr.lightSourceImage, 25);
+	tr.taa.world = NULL;
 	resize(tr.screenSsaoImage, 50);
 	resize(tr.hdrDepthImage, 100);
 

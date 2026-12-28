@@ -2537,6 +2537,17 @@ typedef struct {
 	int         ssrFill;		// see ssrFill_t
 } backEndState_t;
 
+typedef enum
+{
+	LIGHT_GI_TRACE,
+	LIGHT_AIR_TRACE,
+	LIGHT_BLUR,
+	LIGHT_SPREAD,
+	LIGHT_GI_APPLY,
+	LIGHT_AIR_APPLY,
+	LIGHT_PROGRAM_COUNT
+} lightProgram_t;
+
 /*
 ** trGlobals_t
 **
@@ -2611,6 +2622,9 @@ typedef struct trGlobals_s {
 	image_t                 *ssrImage[2];
 	image_t                 *ssrInfoImage;
 	image_t                 *gtaoImage[2];
+	image_t                 *lightSourceImage;	// small copy of the scene for bounced light
+	image_t                 *lightImage[2];	// bounced light, then light in the air
+	image_t                 *taaImage[2];
 	image_t					*hdrDepthImage;
 	image_t                 *renderCubeImage;
 	image_t                 *renderCubeDepthImage;
@@ -2644,6 +2658,9 @@ typedef struct trGlobals_s {
 	FBO_t					*ssrFbo[2];
 	FBO_t					*sceneColorFbo;
 	FBO_t					*gtaoFbo[2];
+	FBO_t					*lightSourceFbo;
+	FBO_t					*lightFbo[2];
+	FBO_t					*taaFbo[2];
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo[6];
 	FBO_t                   *filterCubeFbo;
@@ -2712,6 +2729,8 @@ typedef struct trGlobals_s {
 	shaderProgram_t ssrMaskShader[3];	// [1]: with alpha test, [2]: with normal and roughness maps
 	shaderProgram_t ssrShader[3];
 	shaderProgram_t gtaoShader[4];
+	shaderProgram_t lightShader[LIGHT_PROGRAM_COUNT];
+	shaderProgram_t taaShader;
 	shaderProgram_t highpassShader;
 	shaderProgram_t depthBlurShader[2];
 	shaderProgram_t prefilterEnvMapShader;
@@ -2805,6 +2824,16 @@ typedef struct trGlobals_s {
 	int						aoPercent;		// of the 3D view, 0: not set up yet
 	int						ssrPercent;
 	int						ssrDepthPercent;
+
+	// what temporal anti aliasing knows about the last frame
+	struct
+	{
+		const world_t		*world;		// NULL: nothing
+		int					frame;
+		int					current;	// index of the newest in taaImage
+		vec3_t				eye;
+		matrix_t			viewProjection;	// without the shift
+	} taa;
 	bool					noViewScale;	// drawing into a cubemap
 
 	int						numFBOs;
@@ -2974,6 +3003,10 @@ extern  cvar_t  *r_ssr;
 extern  cvar_t  *r_ssrStrength;
 extern  cvar_t  *r_ssrDebug;
 extern  cvar_t  *r_ao;
+extern  cvar_t  *r_taa;
+extern  cvar_t  *r_gi;
+extern  cvar_t  *r_airLight;
+extern  cvar_t  *r_bloom;
 extern  cvar_t  *r_aoStrength;
 extern  cvar_t  *r_aoRadius;
 extern  cvar_t  *r_ssrSurface[SSRCLASS_COUNT];
@@ -3051,7 +3084,6 @@ extern cvar_t	*r_dynamicGlowIntensity;
 extern cvar_t	*r_dynamicGlowSoft;
 extern cvar_t	*r_dynamicGlowWidth;
 extern cvar_t	*r_dynamicGlowHeight;
-extern cvar_t	*r_dynamicGlowBloom;
 
 extern cvar_t	*r_debugContext;
 extern cvar_t	*r_debugWeather;

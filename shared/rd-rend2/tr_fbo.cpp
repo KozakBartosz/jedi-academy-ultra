@@ -737,7 +737,28 @@ void FBO_Init(void)
 			FBO_AttachTextureImage(tr.gtaoImage[i], 0);
 			FBO_SetupDrawBuffers();
 			R_CheckFBO(tr.gtaoFbo[i]);
+
+			tr.lightFbo[i] = FBO_Create(
+				va("_light%d", i), tr.lightImage[i]->width, tr.lightImage[i]->height);
+			FBO_Bind(tr.lightFbo[i]);
+			FBO_AttachTextureImage(tr.lightImage[i], 0);
+			FBO_SetupDrawBuffers();
+			R_CheckFBO(tr.lightFbo[i]);
+
+			tr.taaFbo[i] = FBO_Create(
+				va("_taa%d", i), tr.taaImage[i]->width, tr.taaImage[i]->height);
+			FBO_Bind(tr.taaFbo[i]);
+			FBO_AttachTextureImage(tr.taaImage[i], 0);
+			FBO_SetupDrawBuffers();
+			R_CheckFBO(tr.taaFbo[i]);
 		}
+
+		tr.lightSourceFbo = FBO_Create(
+			"_lightSource", tr.lightSourceImage->width, tr.lightSourceImage->height);
+		FBO_Bind(tr.lightSourceFbo);
+		FBO_AttachTextureImage(tr.lightSourceImage, 0);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.lightSourceFbo);
 	}
 
 	if (r_ssao->integer)
