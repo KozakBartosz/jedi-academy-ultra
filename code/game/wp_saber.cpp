@@ -3750,18 +3750,29 @@ static qboolean WP_ManualBlockLightning( gentity_t *self, gentity_t *attacker, i
 static void WP_ManualBlockUpdateSide( const usercmd_t *ucmd )
 {
 	const int side = ( ucmd->rightmove > 0 ) - ( ucmd->rightmove < 0 );
+	int poseSide = side;
+
+	if ( player && player->client && PM_WallRunning( &player->client->ps ) )
+	{//the hilt next to the wall, the blade points away from it
+		const vec3_t angles = { 0, player->client->ps.viewangles[YAW], 0 };
+		vec3_t right;
+
+		AngleVectors( angles, NULL, right, NULL );
+		const float wall = PM_WallMoveSide( player, right );
+		poseSide = ( wall > 0.3f ) - ( wall < -0.3f );
+	}
 
 	if ( side != playerAction.side )
 	{
 		playerAction.side = side;
 		playerAction.sideTime = level.time;
 	}
-	if ( playerAction.poseSide != side
+	if ( playerAction.poseSide != poseSide
 		&& ( !WP_ManualBlockHolding()
 			|| ( level.time - playerAction.sideTime >= MANUALBLOCK_SIDE_WAIT
 				&& level.time - playerAction.poseSideTime >= MANUALBLOCK_SIDE_TIME ) ) )
 	{
-		playerAction.poseSide = side;
+		playerAction.poseSide = poseSide;
 		playerAction.poseSideTime = level.time;
 	}
 }
@@ -3841,7 +3852,7 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
 			&& !PM_SuperBreakWinAnim( ps->torsoAnim ) )
 		{
 			const qboolean strong = (qboolean)( ps->forcePower >= g_dashForce->integer );
-			static const float levelScale[NUM_FORCE_POWER_LEVELS] = { 0.85f, 1.0f, 1.2f, 1.4f };
+			static const float levelScale[NUM_FORCE_POWER_LEVELS] = { 1.0f, 1.2f, 1.45f, 1.7f };
 			const int jumpLevel = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, ps->forcePowerLevel[FP_LEVITATION] );
 			const float speed = g_dashSpeed->value * levelScale[jumpLevel] * ( strong ? 1.0f : 0.5f );
 			const int time = !strong ? DASH_WEAK_TIME : ( onGround ? DASH_TIME : DASH_AIR_TIME );

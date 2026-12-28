@@ -5318,7 +5318,11 @@ void PM_TorsoAnimLightsaber()
 			}
 			else
 			{
-				if ( PM_JumpingAnim( pm->ps->legsAnim )
+				if ( PM_WallMoveActive( pm->ps ) && WP_SaberGuardPose( pm->gent ) )
+				{//blocking on a wall, only the legs run
+					PM_SetSaberMove( LS_READY );
+				}
+				else if ( PM_JumpingAnim( pm->ps->legsAnim )
 					|| PM_LandingAnim( pm->ps->legsAnim )
 					|| PM_InCartwheel( pm->ps->legsAnim )
 					|| PM_FlippingAnim( pm->ps->legsAnim ))
@@ -5430,7 +5434,11 @@ void PM_TorsoAnimLightsaber()
 			}
 			else
 			{
-				if ( PM_JumpingAnim( pm->ps->legsAnim )
+				if ( PM_WallMoveActive( pm->ps ) && WP_SaberGuardPose( pm->gent ) )
+				{//blocking on a wall, only the legs run
+					PM_SetSaberMove( LS_READY );
+				}
+				else if ( PM_JumpingAnim( pm->ps->legsAnim )
 					|| PM_LandingAnim( pm->ps->legsAnim )
 					|| PM_InCartwheel( pm->ps->legsAnim )
 					|| PM_FlippingAnim( pm->ps->legsAnim ))
@@ -5555,7 +5563,11 @@ void PM_TorsoAnimLightsaber()
 				}
 				else
 				{
-					if ( PM_JumpingAnim( pm->ps->legsAnim )
+					if ( PM_WallMoveActive( pm->ps ) && WP_SaberGuardPose( pm->gent ) )
+					{//blocking on a wall, only the legs run
+						PM_SetSaberMove( LS_READY );
+					}
+					else if ( PM_JumpingAnim( pm->ps->legsAnim )
 						|| PM_LandingAnim( pm->ps->legsAnim )
 						|| PM_InCartwheel( pm->ps->legsAnim )
 						|| PM_FlippingAnim( pm->ps->legsAnim ))

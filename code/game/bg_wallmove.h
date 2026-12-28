@@ -39,5 +39,7 @@ float		PM_WallAnimSpeed( const gentity_t *ent, int anim );
 // for drawing
 qboolean	PM_WallMoveBody( const gentity_t *ent, vec3_t forward, vec3_t up, vec3_t shift );
 float		PM_WallMoveTilt( const gentity_t *ent );		// -1 leans the view left, 1 right
+float		PM_WallMoveTorso( const gentity_t *ent, vec3_t normal, vec3_t dir, float *wall, int *side );	// wall = where it is along the normal
+float		PM_WallMoveSide( const gentity_t *ent, const vec3_t right );	// 1 = on a wall to the right of the view, -1 left
 
 #endif

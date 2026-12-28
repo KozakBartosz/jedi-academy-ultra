@@ -1497,3 +1497,33 @@ float PM_WallMoveTilt( const gentity_t *ent )
 	}
 	return ( ent->client->ps.groundEntityNum == ENTITYNUM_NONE && level.time - wallMove.lastTime < 300 ) ? -wallMove.tilt * 0.5f : 0;
 }
+
+// for the camera, which has to know it a moment before the feet touch the wall
+float PM_WallMoveSide( const gentity_t *ent, const vec3_t right )
+{
+	if ( ent != player || !ent || !ent->client || !PM_WallMoveEnabled( &ent->client->ps )
+		|| level.time < wallMove.lastTime || level.time - wallMove.lastTime > 300 )
+	{
+		return 0;
+	}
+	if ( wallMove.type == WALL_RUN || wallMove.type == WALL_HOLD )
+	{
+		return -DotProduct( wallMove.normal, right );
+	}
+	return ( wallMove.type == WALL_NONE && ent->client->ps.groundEntityNum == ENTITYNUM_NONE ) ? wallMove.tilt : 0;
+}
+
+// The upper body and a hand get what they need to follow the wall. Returns 0 when there is nothing to do,
+// 1 on a level run, less the steeper it is.
+float PM_WallMoveTorso( const gentity_t *ent, vec3_t normal, vec3_t dir, float *wall, int *side )
+{
+	if ( ent != player || !ent || !ent->client || !PM_WallRunning( &ent->client->ps ) || !wallMove.side )
+	{
+		return 0;
+	}
+	VectorCopy( wallMove.normal, normal );
+	VectorCopy( wallMove.dir, dir );
+	*wall = DotProduct( ent->client->ps.origin, normal ) - wallMove.distance;
+	*side = wallMove.side;
+	return Com_Clamp( 0.0f, 1.0f, ( 55.0f - wallMove.angle ) / 30.0f );
+}

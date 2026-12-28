@@ -2074,6 +2074,8 @@ static int				dummyRootBone;
 static int				dummyHipsBolt;
 static float			throwLegsYaw;	// the player stands sideways to throw the saber
 
+extern cvar_t	*g_wallRunDebug;
+
 // On a wall the body turns with the run and stays close to the wall, wherever the player looks. A slide on
 // the ground turns it the same way.
 static struct
@@ -2084,6 +2086,14 @@ static struct
 	vec3_t	up;
 	float	twist;		// 0 = only the body, 1 = the arms aim where the player looks
 	vec3_t	shift;
+	float	upright;	// 1 = the upper body stands up straight although the legs lean out of the wall
+	float	reach;		// 1 = a hand slides along the wall
+	int		side;		// which hand, 1 = right
+	vec3_t	normal;
+	vec3_t	dir;
+	float	wall;
+	float	blade;		// 1 = a lit blade keeps out of the wall
+	const char	*armBones[4];	// turned right now, two for each arm
 } wallBody;
 
 // Turns the usual angles of the legs, returns how much the yaw changed
@@ -2118,6 +2128,243 @@ static float CG_WallBodyAngles( vec3_t angles )
 	return change;
 }
 
+#define WALLTORSO_FORWARD	0.18f
+#define WALLTORSO_OUT		-0.22f	// towards the wall, against the lean of the legs
+#define WALLTORSO_PART		0.4f	// how far the body goes from the lean of the legs to there
+#define WALLBLADE_ROOM		7.0f
+#define WALLHAND_WRIST		5.0f	// from the wall
+#define WALLHAND_FORWARD	7.0f	// from the shoulder
+#define WALLHAND_UP			1.0f
+
+static void CG_WallArmStop( gentity_t *gent )
+{
+	for ( int i = 0; i < 4; i++ )
+	{
+		if ( wallBody.armBones[i] )
+		{
+			gi.G2API_StopBoneAngles( &gent->ghoul2[gent->playerModel], wallBody.armBones[i] );
+			wallBody.armBones[i] = NULL;
+		}
+	}
+}
+
+// a hand is free when the arms do nothing but run and it holds nothing that is in the way
+static qboolean CG_WallHandFree( playerState_t *ps, int side )
+{
+	if ( ps->legsAnim != ps->torsoAnim )
+	{
+		return qfalse;
+	}
+	if ( ps->weapon == WP_SABER )
+	{
+		return (qboolean)( !ps->SaberActive() || ( side < 0 && !ps->dualSabers && ps->saber[0].type != SABER_STAFF ) );
+	}
+	return (qboolean)( ps->weapon == WP_NONE || ps->weapon == WP_MELEE );
+}
+
+static void CG_WallTurn( vec3_t v, const vec3_t axis, float angle )
+{
+	const float	c = cos( angle ), s = sin( angle ), d = DotProduct( axis, v ) * ( 1.0f - c );
+	vec3_t		cross;
+
+	CrossProduct( axis, v, cross );
+	for ( int i = 0; i < 3; i++ )
+	{
+		v[i] = v[i] * c + cross[i] * s + axis[i] * d;
+	}
+}
+
+// the shortest way from one direction to the other
+static float CG_WallTurnBetween( const vec3_t from, const vec3_t to, vec3_t axis )
+{
+	CrossProduct( from, to, axis );
+	const float s = VectorNormalize( axis );
+	return atan2( s, DotProduct( from, to ) );
+}
+
+// Turns a bone in the world. The columns are its axes, before and after.
+static void CG_WallTurnBone( gentity_t *gent, int num, const char *bone, vec3_t before[3], vec3_t after[3] )
+{
+	const vec3_t	turn = {
+		(float)RAD2DEG( -asin( Com_Clamp( -1.0f, 1.0f, DotProduct( before[2], after[0] ) ) ) ),
+		(float)RAD2DEG( atan2( DotProduct( before[1], after[0] ), DotProduct( before[0], after[0] ) ) ),
+		(float)RAD2DEG( atan2( DotProduct( before[2], after[1] ), DotProduct( before[2], after[2] ) ) )
+	};
+	const vec3_t	angles = { turn[PITCH], turn[ROLL], turn[YAW] };//the order that goes with these axes
+
+	gi.G2API_SetBoneAngles( &gent->ghoul2[gent->playerModel], bone, angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, cgs.model_draw, 0, 0 );
+	wallBody.armBones[num] = bone;
+}
+
+static const char *wallArmBones[2][3] = { { "lhumerus", "lradius", "lhand" }, { "rhumerus", "rradius", "rhand" } };
+
+// Where the animation puts an arm. The columns of the bones are their axes.
+static qboolean CG_WallArmPose( centity_t *cent, const vec3_t angles, int arm, vec3_t pos[3], vec3_t bones[2][3] )
+{
+	gentity_t	*gent = cent->gent;
+	CGhoul2Info	*model = &gent->ghoul2[gent->playerModel];
+
+	for ( int i = 0; i < 3; i++ )
+	{
+		mdxaBone_t	matrix;
+		const int	bolt = gi.G2API_AddBolt( model, wallArmBones[arm][i], qfalse );
+
+		if ( bolt < 0 )
+		{
+			return qfalse;
+		}
+		gi.G2API_GetBoltMatrix( gent->ghoul2, gent->playerModel, bolt, &matrix, angles, cent->lerpOrigin, cg.time, cgs.model_draw, cent->currentState.modelScale );
+		gi.G2API_RemoveBolt( model, bolt );
+		for ( int j = 0; j < 3; j++ )
+		{
+			pos[i][j] = matrix.matrix[j][3];
+			for ( int k = 0; k < 3 && i < 2; k++ )
+			{
+				bones[i][k][j] = matrix.matrix[j][k];
+			}
+		}
+	}
+	return qtrue;
+}
+
+// A lit blade in this hand runs along the wall, not through it
+static void CG_WallBlade( centity_t *cent, const vec3_t angles, int saberNum )
+{
+	gentity_t		*gent = cent->gent;
+	playerState_t	*ps = &gent->client->ps;
+	const int		arm = saberNum ? 0 : 1;
+	const int		weapon = gent->weaponModel[saberNum];
+	const float		length = ps->saber[saberNum].blade[0].length;
+	vec3_t			pos[3], bones[2][3], turned[3], hilt, dir, wanted, axis;
+	mdxaBone_t		matrix;
+
+	if ( weapon <= 0 || weapon >= gent->ghoul2.size() || length < 4.0f || !CG_WallArmPose( cent, angles, arm, pos, bones ) )
+	{
+		return;
+	}
+	const int bolt = gi.G2API_AddBolt( &gent->ghoul2[weapon], "*blade1", qfalse );
+	if ( bolt < 0 )
+	{
+		return;
+	}
+	gi.G2API_GetBoltMatrix( gent->ghoul2, weapon, bolt, &matrix, angles, cent->lerpOrigin, cg.time, cgs.model_draw, cent->currentState.modelScale );
+	gi.G2API_RemoveBolt( &gent->ghoul2[weapon], bolt );
+	gi.G2API_GiveMeVectorFromMatrix( matrix, ORIGIN, hilt );
+	gi.G2API_GiveMeVectorFromMatrix( matrix, NEGATIVE_X, dir );
+	VectorNormalize( dir );
+
+	const float	out = DotProduct( dir, wallBody.normal );
+	const float	needed = Com_Clamp( -0.9f, 0.9f, ( WALLBLADE_ROOM - DotProduct( hilt, wallBody.normal ) + wallBody.wall ) / length );
+	if ( out >= needed )
+	{
+		return;
+	}
+	VectorMA( dir, -out, wallBody.normal, wanted );
+	VectorMA( wanted, 0.2f, wallBody.dir, wanted );//straight at the wall it goes forward
+	VectorNormalize( wanted );
+	VectorScale( wanted, sqrt( 1.0f - needed * needed ), wanted );
+	VectorMA( wanted, needed, wallBody.normal, wanted );
+
+	//one half in the shoulder, one in the elbow
+	const float	turn = CG_WallTurnBetween( dir, wanted, axis ) * wallBody.blade * 0.5f;
+	memcpy( turned, bones[0], sizeof( turned ) );
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_WallTurn( turned[i], axis, turn );
+		CG_WallTurn( bones[1][i], axis, turn );
+	}
+	CG_WallTurnBone( gent, arm * 2, wallArmBones[arm][0], bones[0], turned );
+	memcpy( turned, bones[1], sizeof( turned ) );
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_WallTurn( turned[i], axis, turn );
+	}
+	CG_WallTurnBone( gent, arm * 2 + 1, wallArmBones[arm][1], bones[1], turned );
+}
+
+// The arm next to the wall stretches out to it and the hand slides along
+static void CG_WallArm( centity_t *cent, const vec3_t angles )
+{
+	gentity_t	*gent = cent->gent;
+	const int	arm = wallBody.side > 0 ? 1 : 0;
+	vec3_t		pos[3], bones[2][3], turned[2][3];
+
+	CG_WallArmStop( gent );
+	if ( gent->playerModel < 0 )
+	{
+		return;
+	}
+	if ( wallBody.blade > 0.01f )
+	{
+		CG_WallBlade( cent, angles, 0 );
+		if ( gent->client->ps.dualSabers )
+		{
+			CG_WallBlade( cent, angles, 1 );
+		}
+	}
+	if ( wallBody.reach < 0.01f || wallBody.armBones[arm * 2] || !CG_WallArmPose( cent, angles, arm, pos, bones ) )
+	{
+		return;
+	}
+
+	vec3_t		upper, lower, target, elbow, axis;
+	const float	weight = wallBody.reach * wallBody.reach * ( 3.0f - 2.0f * wallBody.reach );
+
+	VectorSubtract( pos[1], pos[0], upper );
+	VectorSubtract( pos[2], pos[1], lower );
+	const float	upperLength = VectorNormalize( upper );
+	const float	lowerLength = VectorNormalize( lower );
+	const float	away = DotProduct( pos[0], wallBody.normal ) - wallBody.wall;
+	if ( upperLength < 1.0f || lowerLength < 1.0f )
+	{
+		return;
+	}
+
+	//where the wrist goes, from the shoulder
+	VectorScale( wallBody.normal, WALLHAND_WRIST - away, target );
+	VectorMA( target, WALLHAND_FORWARD, wallBody.dir, target );
+	target[2] += WALLHAND_UP;
+	float distance = VectorNormalize( target );
+	if ( g_wallRunDebug->integer > 1 )
+	{
+		gi.Printf( "hand %d: shoulder %.1f from the wall, needs %.1f, arm %.1f + %.1f, weight %.2f\n", cg.time, away, distance, upperLength, lowerLength, weight );
+	}
+	distance = Com_Clamp( fabs( upperLength - lowerLength ) + 1.0f, ( upperLength + lowerLength ) * 0.98f, distance );
+
+	//the elbow hangs down and back
+	vec3_t		pole = { 0, 0, -1 };
+	VectorMA( pole, -0.5f, wallBody.dir, pole );
+	VectorMA( pole, -DotProduct( pole, target ), target, pole );
+	VectorNormalize( pole );
+	const float	along = ( upperLength * upperLength - lowerLength * lowerLength + distance * distance ) / ( 2.0f * distance );
+	VectorScale( target, along, elbow );
+	VectorMA( elbow, sqrt( Q_max( 0.0f, upperLength * upperLength - along * along ) ), pole, elbow );
+
+	memcpy( turned, bones, sizeof( turned ) );
+	vec3_t		wanted;
+	VectorCopy( elbow, wanted );
+	VectorNormalize( wanted );
+	float turn = CG_WallTurnBetween( upper, wanted, axis ) * weight;
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_WallTurn( turned[0][i], axis, turn );
+		CG_WallTurn( bones[1][i], axis, turn );//the forearm goes with it
+	}
+	CG_WallTurn( lower, axis, turn );
+	memcpy( turned[1], bones[1], sizeof( turned[1] ) );
+
+	VectorScale( target, distance, wanted );
+	VectorSubtract( wanted, elbow, wanted );
+	VectorNormalize( wanted );
+	turn = CG_WallTurnBetween( lower, wanted, axis ) * weight;
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_WallTurn( turned[1][i], axis, turn );
+	}
+	CG_WallTurnBone( gent, arm * 2, wallArmBones[arm][0], bones[0], turned[0] );
+	CG_WallTurnBone( gent, arm * 2 + 1, wallArmBones[arm][1], bones[1], turned[1] );
+}
+
 static void CG_WallBodyUpdate( centity_t *cent )
 {
 	vec3_t		forward, up, shift;
@@ -2125,6 +2372,7 @@ static void CG_WallBodyUpdate( centity_t *cent )
 
 	if ( passed < 0 || passed > 500 )
 	{
+		CG_WallArmStop( cent->gent );
 		memset( &wallBody, 0, sizeof( wallBody ) );
 		wallBody.twist = 1.0f;
 		wallBody.time = cg.time;
@@ -2172,6 +2420,53 @@ static void CG_WallBodyUpdate( centity_t *cent )
 	{
 		wallBody.shift[i] += ( shift[i] - wallBody.shift[i] ) * part;
 	}
+
+	vec3_t		normal, dir;
+	float		wall;
+	int			side;
+	const float	level = PM_WallMoveTorso( cent->gent, normal, dir, &wall, &side );
+	const float	slow = 1.0f - exp( -passed / 110.0f );
+	qboolean	reach = qfalse;
+
+	if ( level > 0 )
+	{
+		if ( wallBody.reach < 0.05f )
+		{
+			wallBody.side = side;
+			wallBody.wall = wall;
+			VectorCopy( normal, wallBody.normal );
+			VectorCopy( dir, wallBody.dir );
+		}
+		if ( side == wallBody.side )
+		{
+			reach = CG_WallHandFree( &cent->gent->client->ps, side );
+			wallBody.wall = wall;
+			VectorCopy( normal, wallBody.normal );
+			VectorCopy( dir, wallBody.dir );
+		}
+	}
+	wallBody.upright += ( level - wallBody.upright ) * slow;
+	wallBody.reach += ( ( reach ? level : 0 ) - wallBody.reach ) * slow;
+
+	playerState_t	*ps = &cent->gent->client->ps;
+	const qboolean	lit = (qboolean)( !busy && ps->weapon == WP_SABER && !ps->saberInFlight && ps->SaberActive() && ps->saber[0].type != SABER_STAFF );
+	wallBody.blade += ( ( lit ? level : 0 ) - wallBody.blade ) * ( 1.0f - exp( -passed / ( busy ? 30.0f : 80.0f ) ) );
+}
+
+// The legs lean out of the wall, the upper body bends back the other way
+static void CG_WallUpright( const vec3_t legsAngles, vec3_t viewAngles )
+{
+	if ( wallBody.upright < 0.01f )
+	{
+		return;
+	}
+	vec3_t	forward, right, up, wanted;
+	AngleVectors( legsAngles, forward, right, up );
+	VectorScale( wallBody.dir, WALLTORSO_FORWARD, wanted );
+	VectorMA( wanted, WALLTORSO_OUT, wallBody.normal, wanted );
+	wanted[2] += 1.0f;
+	viewAngles[PITCH] += WALLTORSO_PART * wallBody.upright * RAD2DEG( atan2( DotProduct( wanted, forward ), DotProduct( wanted, up ) ) );
+	viewAngles[ROLL] -= WALLTORSO_PART * wallBody.upright * RAD2DEG( atan2( DotProduct( wanted, right ), DotProduct( wanted, up ) ) );
 }
 
 static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const vec3_t angles, vec3_t thoracicAngles, vec3_t ulAngles, vec3_t llAngles )
@@ -2192,6 +2487,7 @@ static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const ve
 		{
 			cent->pe.torso.pitchAngle = viewAngles[PITCH] *= 1.0f - 0.7f * wallBody.weight;
 			viewAngles[YAW] = Com_Clamp( -limit, limit, AngleNormalize180( viewAngles[YAW] - offset ) * wallBody.twist );
+			CG_WallUpright( turned, viewAngles );
 		}
 	}
 	cent->pe.torso.yawAngle = viewAngles[YAW];
@@ -2217,7 +2513,7 @@ static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const ve
 	}
 
 	if ( cg_motionBoneComp.integer
-		&& !PM_FlippingAnim( cent->currentState.legsAnim )
+		&& ( !PM_FlippingAnim( cent->currentState.legsAnim ) || ( !cent->currentState.number && wallBody.weight > 0 ) )
 		&& !PM_SpinningSaberAnim( cent->currentState.legsAnim )
 		&& !PM_SpinningSaberAnim( cent->currentState.torsoAnim )
 		&& cent->currentState.legsAnim != cent->currentState.torsoAnim //NOTE: presumes your legs & torso are on the same frame, though they *should* be because PM_SetAnimFinal tries to keep them in synch
@@ -3167,6 +3463,10 @@ static void CG_G2PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t angles )
 		{
 			vec3_t headClampMinAngles = {-25,-55,-10}, headClampMaxAngles = {50,50,10};
 			CG_G2ClientNeckAngles( cent, lookAngles, headAngles, neckAngles, thoracicAngles, headClampMinAngles, headClampMaxAngles );
+			if ( !cent->currentState.number )
+			{
+				CG_WallArm( cent, angles );
+			}
 		}
 		return;
 	}
