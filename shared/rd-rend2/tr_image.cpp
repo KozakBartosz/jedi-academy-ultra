@@ -3855,12 +3855,14 @@ void R_UpdateRenderSize( void )
 	R_IssuePendingRenderCommands();
 	GL_SelectTexture(0);
 
-	auto resize = [&](image_t *image, int imagePercent, int shift = 0)
+	auto resize = [&](image_t *image, int imagePercent, int shift = 0, bool even = false)
 	{
 		if (!image)
 			return;
 
-		const int w = Q_max(1, (width * imagePercent / 100) >> shift);
+		int w = Q_max(1, (width * imagePercent / 100) >> shift);
+		if (even)
+			w = Q_max(2, w & ~1);
 		const int h = Q_max(1, (height * imagePercent / 100) >> shift);
 		if (image->width == w && image->height == h)
 			return;
@@ -3897,12 +3899,13 @@ void R_UpdateRenderSize( void )
 	resize(tr.ssrMaterialImage, 100);
 	resize(tr.ssrSceneImage, 100);
 	resize(tr.ssrDepthImage, depthPercent);
-	resize(tr.ssrInfoImage, ssrPercent);
+	// RB_GetSSRHalf splits these in the middle
+	resize(tr.ssrInfoImage, ssrPercent, 0, true);
 	for (int i = 0; i < 2; i++)
 	{
 		resize(tr.quarterImage[i], 50);
-		resize(tr.ssrImage[i], ssrPercent);
-		resize(tr.gtaoImage[i], aoPercent);
+		resize(tr.ssrImage[i], ssrPercent, 0, true);
+		resize(tr.gtaoImage[i], aoPercent, 0, true);
 		resize(tr.lightImage[i], width > 1920 ? 35 : 50);
 		resize(tr.taaImage[i], 100);
 	}

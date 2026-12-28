@@ -2354,6 +2354,11 @@ static bool RB_RenderGTAO()
 	vec4_t fogInfo;
 	RB_GetGlobalFog(fogInfo);
 
+	// See PixelToSlot in ssr.glsl, here there are no mirrors. The half width needs whole pixels
+	const int width = tr.gtaoFbo[0]->width;
+	const bool half = r_taa->integer && r_smaa->integer != 2 && tr.aoPercent >= 50 && !(width & 1);
+	const vec4_t halfInfo = { half ? 1.0f : 0.0f, (float)(backEndData->realFrameNumber & 1), (float)width, 0.0f };
+
 	RB_HalveDepth();
 	GL_DepthRange(0.0f, 1.0f);
 	RB_BindUniformBlock(
@@ -2364,7 +2369,7 @@ static bool RB_RenderGTAO()
 	for (int i = 0; i < 2; i++)
 	{
 		FBO_Bind(tr.gtaoFbo[i]);
-		GL_SetViewportAndScissor(0, 0, tr.gtaoFbo[i]->width, tr.gtaoFbo[i]->height);
+		GL_SetViewportAndScissor(0, 0, half && i == 0 ? width / 2 : width, tr.gtaoFbo[i]->height);
 		GL_State(GLS_DEPTHTEST_DISABLE);
 		GL_Cull(CT_TWO_SIDED);
 		GLSL_BindProgram(&tr.gtaoShader[i]);
@@ -2373,6 +2378,7 @@ static bool RB_RenderGTAO()
 		GL_BindToTMU(tr.ssrDepthImage, 2);
 		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_COLOR, parms);
 		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_NORMALSCALE, viewToTexture);
+		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_SPECULARSCALE, halfInfo);
 		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_FOGCOLORMASK, fogInfo);
 		RB_InstantTriangle();
 	}
@@ -2451,6 +2457,15 @@ static bool RB_SSRWanted( drawSurf_t *drawSurfs, int numDrawSurfs )
 	return false;
 }
 
+// With temporal anti aliasing matte surfaces trace every other pixel in turn, see PixelToSlot
+// in ssr.glsl. At a low resolution that would show.
+static void RB_GetSSRHalf( vec4_t half )
+{
+	const int width = tr.ssrImage[0]->width;
+	const bool on = r_taa->integer && r_smaa->integer != 2 && tr.ssrPercent >= 50 && !(width & 1);
+	VectorSet4(half, on ? 1.0f : 0.0f, (float)(backEndData->realFrameNumber & 1), (float)(width / 2), 0.0f);
+}
+
 // depthCopied: RB_RenderGTAO has already filled tr.ssrDepthFbo
 static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCopied )
 {
@@ -2502,6 +2517,7 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 		UNIFORM_BLOCK_CAMERA,
 		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
 
+	vec4_t half;
 	const float cubemapFade = RB_UpdateWaterCubemap();
 	const cubemap_t *cubemaps[2] = {
 		tr.waterCubemap ? &tr.cubemaps[tr.waterCubemap - 1] : nullptr,
@@ -2523,6 +2539,7 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPINFO, cubemapInfo[0]);
 	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPOLDINFO, cubemapInfo[1]);
 
+	RB_GetSSRHalf(half);
 	for (int i = 0; i < 2; i++)
 	{
 		FBO_Bind(tr.ssrFbo[i]);
@@ -2536,6 +2553,7 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 		GL_BindToTMU(i == 0 ? tr.ssrDepthImage : tr.ssrInfoImage, 2);
 		GLSL_SetUniformVec4(&tr.ssrShader[i], UNIFORM_COLOR, parms);
 		GLSL_SetUniformVec4(&tr.ssrShader[i], UNIFORM_NORMALSCALE, viewToTexture);
+		GLSL_SetUniformVec4(&tr.ssrShader[i], UNIFORM_SPECULARSCALE, half);
 		RB_InstantTriangle();
 	}
 	FBO_Bind(tr.renderFbo);
@@ -2601,6 +2619,9 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
 		GL_BindToTMU(tr.ssrInfoImage, 2);
 		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_COLOR, parms);
 		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_NORMALSCALE, viewToTexture);
+		vec4_t half;
+		RB_GetSSRHalf(half);
+		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_SPECULARSCALE, half);
 		vec4_t fogInfo;
 		RB_GetGlobalFog(fogInfo);
 		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_FOGCOLORMASK, fogInfo);
@@ -2687,7 +2708,8 @@ static bool RB_RenderBouncedLight( bool depthCopied )
 	GL_Cull(CT_TWO_SIDED);
 	RB_BloomDownscale(tr.renderImage, tr.lightSourceFbo);
 
-	const vec4_t parms = { 1.0f, 320.0f, RB_LightNoise(), 0.0f };
+	// anti aliasing joins several frames, each with other directions
+	const vec4_t parms = { 1.0f, 320.0f, RB_LightNoise(), r_taa->integer ? 1.0f : 2.0f };
 	GL_BindToTMU(tr.ssrDepthImage, 2);
 	RB_LightPass(tr.lightFbo[0], LIGHT_GI_TRACE, tr.lightSourceImage, parms);
 
@@ -3760,6 +3782,41 @@ static const void	*RB_SwapBuffers( const void *data ) {
 	return (const void *)(cmd + 1);
 }
 
+// Is there anything that bends the picture behind it, like the wave of a force push?
+static bool RB_HasRefraction( const drawSurf_t *drawSurfs, int numDrawSurfs )
+{
+	for (int i = 0; i < numDrawSurfs; i++)
+	{
+		shader_t *shader;
+		int entityNum, cubemapIndex, postRender;
+		R_DecomposeSort(drawSurfs[i].sort, &entityNum, &shader, &cubemapIndex, &postRender);
+		if (shader->useDistortion || (entityNum < backEnd.refdef.num_entities &&
+				(backEnd.refdef.entities[entityNum].e.renderfx & RF_DISTORTION)))
+			return true;
+	}
+	return false;
+}
+
+// The depth of the scene for what is drawn over the finished picture. glBlitFramebuffer
+// took 3 to 4 ms for it on a Mac
+static void RB_CopyDepthToScreen( const vec4i_t box )
+{
+	vec4_t viewToTexture;
+	RB_GetViewToTexture(viewToTexture);
+
+	FBO_Bind(NULL);
+	GL_SetViewportAndScissor(box[0], box[1], box[2], box[3]);
+	GL_DepthRange(0.0f, 1.0f);
+	GL_State(GLS_DEFAULT | GLS_COLORMASK_BITS);
+	GL_Cull(CT_TWO_SIDED);
+	qglDepthFunc(GL_ALWAYS);
+	GLSL_BindProgram(&tr.gtaoShader[4]);
+	GL_BindToTMU(tr.renderDepthImage, 2);
+	GLSL_SetUniformVec4(&tr.gtaoShader[4], UNIFORM_NORMALSCALE, viewToTexture);
+	RB_InstantTriangle();
+	qglDepthFunc(GL_LEQUAL);
+}
+
 /*
 =============
 RB_PostProcess
@@ -3782,6 +3839,10 @@ const void *RB_PostProcess(const void *data)
 		backEnd.refdef = cmd->refdef;
 		backEnd.viewParms = cmd->viewParms;
 	}
+
+	const bool refraction = RB_HasRefraction(
+		backEnd.refdef.drawSurfs + backEnd.refdef.fistDrawSurf,
+		backEnd.refdef.numDrawSurfs - tr.refdef.fistDrawSurf);
 
 	srcFbo = tr.renderFbo;
 	if (tr.msaaResolveFbo)
@@ -3971,7 +4032,13 @@ const void *RB_PostProcess(const void *data)
 		}
 
 		// Copy depth buffer to the backbuffer for depth culling refractive surfaces
-		FBO_FastBlit(srcFbo, srcBox, NULL, dstBox, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+		if (refraction)
+		{
+			if (tr.msaaResolveFbo)
+				FBO_FastBlit(srcFbo, srcBox, NULL, dstBox, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+			else
+				RB_CopyDepthToScreen(dstBox);
+		}
 	}
 
 	if (r_drawSunRays->integer)
@@ -4052,11 +4119,14 @@ const void *RB_PostProcess(const void *data)
 	backEnd.framePostProcessed = qtrue;
 	FBO_Bind(NULL);
 	GL_SetViewportAndScissor(dstBox[0], dstBox[1], dstBox[2], dstBox[3]);
-	backEnd.refractionFill = qtrue;
-	RB_RenderDrawSurfList(
-		backEnd.refdef.drawSurfs + backEnd.refdef.fistDrawSurf,
-		backEnd.refdef.numDrawSurfs - tr.refdef.fistDrawSurf);
-	backEnd.refractionFill = qfalse;
+	if (refraction)
+	{
+		backEnd.refractionFill = qtrue;
+		RB_RenderDrawSurfList(
+			backEnd.refdef.drawSurfs + backEnd.refdef.fistDrawSurf,
+			backEnd.refdef.numDrawSurfs - tr.refdef.fistDrawSurf);
+		backEnd.refractionFill = qfalse;
+	}
 
 	return (const void *)(cmd + 1);
 }

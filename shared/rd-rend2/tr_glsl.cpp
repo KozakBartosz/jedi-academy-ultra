@@ -2363,8 +2363,8 @@ static int GLSL_LoadGPUProgramSSR(
 
 	static const char *const gtaoDefines[] = {
 		"#define GTAO_TRACE\n", "#define GTAO_BLUR\n", "#define GTAO_APPLY\n",
-		"#define GTAO_HALVE_DEPTH\n" };
-	for (int i = 0; i < 4; i++)
+		"#define GTAO_HALVE_DEPTH\n", "#define GTAO_COPY_DEPTH\n" };
+	for (int i = 0; i < 5; i++)
 	{
 		GLSL_LoadGPUProgramBasicWithDefinitions(
 			builder, scratchAlloc, &tr.gtaoShader[i], "gtao",
@@ -2960,7 +2960,7 @@ void GLSL_ShutdownGPUShaders(void)
 	GLSL_DeleteGPUShader(&tr.ssrMaskShader[2]);
 	for ( i = 0; i < 3; i++)
 		GLSL_DeleteGPUShader(&tr.ssrShader[i]);
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < 5; i++)
 		GLSL_DeleteGPUShader(&tr.gtaoShader[i]);
 	for (int i = 0; i < LIGHT_PROGRAM_COUNT; i++)
 		GLSL_DeleteGPUShader(&tr.lightShader[i]);

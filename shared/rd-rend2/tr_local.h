@@ -2728,7 +2728,7 @@ typedef struct trGlobals_s {
 	shaderProgram_t ssaoShader;
 	shaderProgram_t ssrMaskShader[3];	// [1]: with alpha test, [2]: with normal and roughness maps
 	shaderProgram_t ssrShader[3];
-	shaderProgram_t gtaoShader[4];
+	shaderProgram_t gtaoShader[5];
 	shaderProgram_t lightShader[LIGHT_PROGRAM_COUNT];
 	shaderProgram_t taaShader;
 	shaderProgram_t highpassShader;

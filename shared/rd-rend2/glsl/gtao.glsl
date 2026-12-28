@@ -18,6 +18,7 @@ uniform sampler2D u_ScreenDepthMap; // raw scene depth, GTAO_TRACE: at half reso
 
 uniform vec4 u_Color;               // x: strength, y: radius
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
+uniform vec4 u_SpecularScale;       // x: 1 if only every other pixel is traced, y: which ones
 uniform vec4 u_FogColorMask;        // GTAO_BLUR: colour and density of the fog all over the map
 
 layout(std140) uniform Camera
@@ -53,14 +54,17 @@ float ViewDepth(vec2 uv)
 #define PI 3.14159265
 
 vec2 g_tanHalfFov;
+// view coordinates -> pixel of the depth, and from there to the slope of the ray through it
+vec2 g_low, g_high;
+vec2 g_toRay, g_rayOffset;
 
-// x right, y up, z forward
-vec3 ViewPos(vec2 uv)
+// x right, y up, z forward. p: pixel of the depth, the position belongs to its middle,
+// anywhere else flat floors get stripes
+vec3 PixelPos(vec2 p)
 {
-	// depth belongs to the middle of its pixel, anywhere else flat floors get stripes
-	vec2 size = vec2(textureSize(u_ScreenDepthMap, 0));
-	uv = ((floor(ToTexture(uv) * size) + 0.5) / size - u_NormalScale.zw) / u_NormalScale.xy;
-	return vec3((uv * 2.0 - 1.0) * g_tanHalfFov, 1.0) * ViewDepth(uv);
+	p = floor(clamp(p, g_low, g_high));
+	float d = texelFetch(u_ScreenDepthMap, ivec2(p), 0).r;
+	return vec3(p * g_toRay + g_rayOffset, 1.0) * (u_ViewInfo.y / mix(u_ViewInfo.x, 1.0, d));
 }
 
 float FastAcos(float x)
@@ -75,12 +79,25 @@ void main()
 	g_tanHalfFov = vec2(length(u_ViewLeft), length(u_ViewUp)) / u_ViewInfo.y;
 
 	vec2 size = vec2(textureSize(u_ScreenDepthMap, 0));
-	vec2 px = 1.0 / (size * u_NormalScale.xy);
+	vec2 perView = size * u_NormalScale.xy;
+	g_low = u_NormalScale.zw * size;
+	g_high = min(g_low + perView, size - 1.0);
+	g_toRay = 2.0 / perView * g_tanHalfFov;
+	g_rayOffset = ((1.0 - 2.0 * g_low) / perView - 1.0) * g_tanHalfFov;
+
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	vec2 coords = var_TexCoords;
+	if (u_SpecularScale.x > 0.0)
+	{
+		// the others follow in the next frame. All that are traced are next to each other
+		pixel.x = pixel.x * 2 + ((pixel.y + int(u_SpecularScale.y)) & 1);
+		coords.x = (float(pixel.x) + 0.5) / float(u_SpecularScale.z);
+	}
 	// Start from the middle of a depth pixel. The middle row of a target with an odd height
 	// falls right between two of them, there rounding picked the same pixel for the center and
 	// its neighbour, which left no normal and drew a dark line across the screen.
-	vec2 center = ((floor(ToTexture(var_TexCoords) * size + 0.01) + 0.5) / size - u_NormalScale.zw) / u_NormalScale.xy;
-	vec3 pos = ViewPos(center);
+	vec2 center = floor(ToTexture(coords) * size + 0.01) + 0.5;
+	vec3 pos = PixelPos(center);
 	out_Color = vec4(1.0, pos.z, 0.0, 0.0);
 
 	float fade = 1.0 - smoothstep(2000.0, 4000.0, pos.z);
@@ -88,10 +105,10 @@ void main()
 		return;
 
 	// of the neighbours on both sides take the one on the same surface
-	vec3 l = pos - ViewPos(center - vec2(px.x, 0.0));
-	vec3 r = ViewPos(center + vec2(px.x, 0.0)) - pos;
-	vec3 b = pos - ViewPos(center - vec2(0.0, px.y));
-	vec3 t = ViewPos(center + vec2(0.0, px.y)) - pos;
+	vec3 l = pos - PixelPos(center - vec2(1.0, 0.0));
+	vec3 r = PixelPos(center + vec2(1.0, 0.0)) - pos;
+	vec3 b = pos - PixelPos(center - vec2(0.0, 1.0));
+	vec3 t = PixelPos(center + vec2(0.0, 1.0)) - pos;
 	vec3 dx = abs(l.z) < abs(r.z) ? l : r;
 	vec3 dy = abs(b.z) < abs(t.z) ? b : t;
 	vec3 normal = normalize(cross(dy, dx));
@@ -105,11 +122,12 @@ void main()
 	float limit = min(1.0, 0.15 / screenRadius.y);
 	screenRadius *= limit;
 	radius *= limit;
-	if (screenRadius.y < px.y * 2.0)
+	screenRadius *= perView;
+	if (screenRadius.y < 2.0)
 		return;
 
 	// 4x4 pattern, the blur is just as big and evens it out
-	ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
+	ivec2 cell = pixel & 3;
 	float sliceNoise = (float((((cell.x ^ cell.y) << 2) | cell.x) & 15) + 0.5) / 16.0;
 	float stepNoise = (float((cell.y - cell.x) & 3) + 0.5) / 4.0;
 
@@ -136,10 +154,10 @@ void main()
 		for (int i = 0; i < NUM_STEPS; i++)
 		{
 			float d = (float(i) + stepNoise) / float(NUM_STEPS);
-			vec2 offset = omega * screenRadius * d * d + omega * px * 1.5;
+			vec2 offset = omega * screenRadius * d * d + omega * 1.5;
 
-			vec3 a = ViewPos(center + offset) - pos;
-			vec3 c = ViewPos(center - offset) - pos;
+			vec3 a = PixelPos(center + offset) - pos;
+			vec3 c = PixelPos(center - offset) - pos;
 			vec2 dist = vec2(length(a), length(c));
 			vec2 weight = clamp(1.4 - 1.4 * dist * dist / (radius * radius), 0.0, 1.0);
 			vec2 cosH = vec2(dot(a, view), dot(c, view)) / max(dist, vec2(0.0001));
@@ -165,22 +183,44 @@ void main()
 	out_Color = vec4(texelFetch(u_ScreenDepthMap, ivec2(gl_FragCoord.xy) * int(u_Color.x), 0).r, 1.0, 1.0, 1.0);
 }
 
+#elif defined(GTAO_COPY_DEPTH)
+
+void main()
+{
+	ivec2 size = textureSize(u_ScreenDepthMap, 0);
+	gl_FragDepth = texelFetch(u_ScreenDepthMap, clamp(ivec2(ToTexture(var_TexCoords) * vec2(size)), ivec2(0), size - 1), 0).r;
+	out_Color = vec4(0.0);
+}
+
 #elif defined(GTAO_BLUR)
 
 void main()
 {
 	ivec2 size = textureSize(u_TextureMap, 0);
 	ivec2 center = ivec2(gl_FragCoord.xy);
+	bool sparse = u_SpecularScale.x > 0.0;
 	float z = texelFetch(u_TextureMap, center, 0).y;
+	if (sparse)
+	{
+		// not every pixel has a depth of its own there. The same as in GTAO_TRACE
+		vec2 depthSize = vec2(textureSize(u_ScreenDepthMap, 0));
+		float d = texelFetch(u_ScreenDepthMap, ivec2(ToTexture(var_TexCoords) * depthSize + 0.01), 0).r;
+		z = u_ViewInfo.y / mix(u_ViewInfo.x, 1.0, d);
+	}
+	int stride = sparse ? 2 : 1;
 	float tolerance = z * 0.01 + 1.0 + min(abs(dFdx(z)) + abs(dFdy(z)), z * 0.02) * 2.0;
 
 	float sum = 0.0;
 	float total = 0.0;
 	for (int y = -2; y < 2; y++)
 	{
-		for (int x = -2; x < 2; x++)
+		int first = sparse ? (center.x + center.y + y + int(u_SpecularScale.y)) & 1 : 0;
+		for (int x = first - 2; x < 2; x += stride)
 		{
-			vec2 s = texelFetch(u_TextureMap, clamp(center + ivec2(x, y), ivec2(0), size - 1), 0).xy;
+			ivec2 p = clamp(center + ivec2(x, y), ivec2(0), size - 1);
+			if (sparse)
+				p.x >>= 1;
+			vec2 s = texelFetch(u_TextureMap, p, 0).xy;
 			float w = max(0.0, 1.0 - abs(s.y - z) / tolerance) + 0.0001;
 			sum += s.x * w;
 			total += w;

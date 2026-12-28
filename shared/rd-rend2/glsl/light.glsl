@@ -18,7 +18,7 @@ uniform sampler2D u_ScreenDepthMap; // raw scene depth
 uniform sampler3D u_VolumetricLightMap; // AIR_TRACE: light grid of the map
 uniform sampler2DArrayShadow u_ShadowMap; // AIR_TRACE: sun shadows
 
-uniform vec4 u_Color;               // x: strength, y: radius, or step, z: noise offset, w: 1 if the light grid is linear
+uniform vec4 u_Color;               // x: strength, y: radius, or step, z: noise offset, w: AIR_TRACE: 1 if the light grid is linear, GI_TRACE: number of slices
 uniform vec4 u_BaseColor;           // AIR_TRACE: colour of the sun, w: 1 if it has shadows
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 uniform vec4 u_FogColorMask;        // GI_APPLY: colour and density of the fog all over the map
@@ -68,7 +68,6 @@ float Noise()
 
 #if defined(GI_TRACE)
 
-#define NUM_SLICES 2
 #define NUM_STEPS 7
 
 vec2 g_tanHalfFov;
@@ -134,9 +133,10 @@ void main()
 	pos *= 0.999;
 
 	vec3 light = vec3(0.0);
-	for (int s = 0; s < NUM_SLICES; s++)
+	int slices = int(u_Color.w);
+	for (int s = 0; s < slices; s++)
 	{
-		float phi = (float(s) + sliceNoise) * PI / float(NUM_SLICES);
+		float phi = (float(s) + sliceNoise) * PI / float(slices);
 		vec2 omega = vec2(cos(phi), sin(phi));
 
 		vec3 direction = vec3(omega, 0.0);
@@ -179,7 +179,7 @@ void main()
 			}
 		}
 	}
-	out_Color.rgb = min(light / float(NUM_SLICES), vec3(2.0)) * fade;
+	out_Color.rgb = min(light / float(slices), vec3(2.0)) * fade;
 }
 
 #elif defined(AIR_TRACE)

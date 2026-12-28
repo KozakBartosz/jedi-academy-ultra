@@ -20,6 +20,7 @@ uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, 
 
 uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
+uniform vec4 u_SpecularScale;       // x: 1 if matte surfaces trace just every other pixel, y: which ones, z: half the width
 uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog all over the map
 
 layout(std140) uniform Camera
@@ -93,6 +94,26 @@ bool IsCrystal(vec2 uv)
 float Sharp(vec3 material)
 {
 	return material.z * u_Color.w * (1.0 - smoothstep(0.08, 0.30, material.x));
+}
+
+// SSR_BLUR averages 5x5 pixels on matte surfaces anyway, and temporal anti
+// aliasing the frames, so there every other pixel is enough, the rest follow in the next
+// frame. Neighbouring pixels always run together on the graphics card, skipping some would
+// save nothing. So all that are needed move to the left half of the target, the others to
+// the right.
+ivec2 PixelToSlot(ivec2 p)
+{
+	if (u_SpecularScale.x == 0.0)
+		return p;
+	int other = (p.x + p.y + int(u_SpecularScale.y)) & 1;
+	return ivec2((p.x >> 1) + other * int(u_SpecularScale.z), p.y);
+}
+
+// These mirror sharply enough to need every pixel: water, crystals, almost perfect mirrors.
+// On polished floors no difference could be seen.
+bool NeedsAll(float surfaceClass, vec3 material, vec2 uv)
+{
+	return surfaceClass < 0.5 || Sharp(material) > 0.8 || (surfaceClass < 1.5 && IsCrystal(uv));
 }
 
 #if defined(SSR_TRACE)
@@ -240,6 +261,10 @@ float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLengt
 
 	// only going from in front of a surface to behind it is a hit, rays that
 	// pass behind a character have to come out on the other side first
+	ivec2 depthSize = textureSize(u_ScreenDepthMap, 0);
+	vec2 texel0 = (p0.xy * u_NormalScale.xy + u_NormalScale.zw) * vec2(depthSize);
+	vec2 texelDelta = delta.xy * u_NormalScale.xy * vec2(depthSize);
+	depthSize -= 1;
 	bool inFront = true;
 	float tPrev = 0.0;
 	float t = 0.0;
@@ -251,7 +276,7 @@ float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLengt
 		t = tMax * mix(s, s * s, 0.6);
 
 		vec3 p = p0 + delta * t;
-		vec2 depths = SceneDepths(p.xy);
+		vec2 depths = texelFetch(u_ScreenDepthMap, min(ivec2(texel0 + texelDelta * t), depthSize), 0).rg;
 		float sceneRaw = depths.x;
 		if (depths.y < 1.0 && BladeHit(p0, delta, t, (t - tPrev) * 1.3, tMax, depths.y, hitUV))
 		{
@@ -448,7 +473,19 @@ void main()
 {
 	out_Color = vec4(0.0);
 
-	vec4 mask = Mask(var_TexCoords);
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	vec2 coords = var_TexCoords;
+	bool spare = false;
+	if (u_SpecularScale.x > 0.0)
+	{
+		int middle = int(u_SpecularScale.z);
+		spare = pixel.x >= middle;
+		int other = spare ? 1 : 0;
+		pixel.x = (pixel.x - other * middle) * 2 + ((pixel.y + other + int(u_SpecularScale.y)) & 1);
+		coords.x = (float(pixel.x) + 0.5) / (2.0 * u_SpecularScale.z);
+	}
+
+	vec4 mask = Mask(coords);
 	out_Glow = vec4(mask.zw, 0.0, 0.0);
 	if (mask.w <= 0.0)
 		return;
@@ -458,25 +495,32 @@ void main()
 	if (reflectivity < 0.004)
 		return;
 
+	vec2 flatNormal;
+	vec3 material = Material(coords, flatNormal);
+	if (spare && !NeedsAll(surfaceClass, material, coords))
+	{
+		// SSR_BLUR leaves it out
+		out_Color.a = -1.0;
+		return;
+	}
+
 	vec3 normal = DecodeNormal(mask.xy);
-	vec2 ndc = var_TexCoords * 2.0 - 1.0;
+	vec2 ndc = coords * 2.0 - 1.0;
 	vec3 toPixel = (u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) / u_ViewInfo.y;
 	// the mask is only half precision, exact enough to tell a saber blade in front
-	float pixelDepth = LinearDepth(SceneDepth(var_TexCoords));
+	float pixelDepth = LinearDepth(SceneDepth(coords));
 	if (abs(pixelDepth - mask.z) > mask.z * 0.01 + 0.1)
 		pixelDepth = mask.z;
 	vec3 relPos = toPixel * pixelDepth;
 	vec3 viewDir = normalize(relPos);
 
-	vec3 noise = Noise(ivec2(gl_FragCoord.xy));
+	vec3 noise = Noise(pixel);
 
 	bool rough = surfaceClass > 2.5;
 	bool ground = surfaceClass > 3.5;
 	bool textured = surfaceClass > 1.5;
 	bool glass = surfaceClass > 0.5 && surfaceClass < 1.5 && reflectivity > 0.9;
-	bool crystal = glass && IsCrystal(var_TexCoords);
-	vec2 flatNormal;
-	vec3 material = Material(var_TexCoords, flatNormal);
+	bool crystal = glass && IsCrystal(coords);
 	// nothing averages the noise there, it showed as a grid of dots on doors and polished walls
 	noise = mix(noise, vec3(0.5, 0.0, 0.5), smoothstep(0.0, 0.08, Sharp(material)));
 	float follow = material.z * u_Color.w;
@@ -497,7 +541,7 @@ void main()
 	{
 		// the texture is magnified up close, look further apart there
 		vec2 px = clamp(450.0 / mask.z, 1.5, 5.0) / vec2(textureSize(u_SceneMap, 0));
-		vec2 uv = ToTexture(var_TexCoords);
+		vec2 uv = ToTexture(coords);
 		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
 		float hx = log2((dot(textureLod(u_SceneMap, uv + vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004) /
 						(dot(textureLod(u_SceneMap, uv - vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004));
@@ -508,9 +552,9 @@ void main()
 		// a black mark is no hole
 		vec2 reach = px + 1.0 / vec2(textureSize(u_SceneMap, 0));
 		reach /= u_NormalScale.xy;
-		if (min(min(RawMask(var_TexCoords + vec2(reach.x, 0.0)).z, RawMask(var_TexCoords - vec2(reach.x, 0.0)).z),
-				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
-				RawMask(var_TexCoords).z)) < 0.0)
+		if (min(min(RawMask(coords + vec2(reach.x, 0.0)).z, RawMask(coords - vec2(reach.x, 0.0)).z),
+				min(min(RawMask(coords + vec2(0.0, reach.y)).z, RawMask(coords - vec2(0.0, reach.y)).z),
+				RawMask(coords).z)) < 0.0)
 			slope = vec3(0.0);
 		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(wet ? 0.28 : 0.25, wet ? 0.18 : 0.10, slab) : 0.10)) * (1.0 - 0.85 * follow) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
 	}
@@ -556,7 +600,7 @@ void main()
 	vec3 hitColor = color;
 	if (textured)
 	{
-		color = mix(min(Surroundings(var_TexCoords, mask, viewDir, sheenDir, flatDir,
+		color = mix(min(Surroundings(coords, mask, viewDir, sheenDir, flatDir,
 			// wet rock mirrors a lot already, more would turn its floors white
 			wet ? mix(6.0, 1.5, slab) : 16.0), vec3(4.0)), color, weight);
 		weight = 1.0;
@@ -585,7 +629,7 @@ void main()
 	// metal colours what it mirrors
 	if (follow * material.y > 0.0)
 	{
-		vec3 own = textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb + 0.002;
+		vec3 own = textureLod(u_SceneMap, ToTexture(coords), 0.0).rgb + 0.002;
 		vec3 tint = mix(vec3(1.0), min(own / dot(own, vec3(0.2126, 0.7152, 0.0722)), vec3(2.0)), 0.7 * follow);
 		color *= tint;
 		hitColor *= mix(tint, vec3(1.0), 0.5);
@@ -617,7 +661,7 @@ void main()
 	if (surfaceClass > 0.5 && !glass)
 	{
 		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-		vec2 uv = ToTexture(var_TexCoords);
+		vec2 uv = ToTexture(coords);
 		alpha *= min((dot(textureLod(u_TextureMap, uv, 0.0).rgb, luma) + 0.0005) /
 			(dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.0005), 1.0);
 	}
@@ -633,7 +677,7 @@ void main()
 
 	ivec2 size = textureSize(u_TextureMap, 0);
 	ivec2 center = ivec2(gl_FragCoord.xy);
-	vec2 mask = texelFetch(u_ScreenDepthMap, center, 0).xy;
+	vec2 mask = texelFetch(u_ScreenDepthMap, PixelToSlot(center), 0).xy;
 	if (mask.y <= 0.0)
 		return;
 
@@ -653,18 +697,28 @@ void main()
 		falloff = 2.0;
 	falloff = mix(falloff, 5.0, Sharp(material));
 
+	// on matte surfaces every other pixel is empty
+	int stride = u_SpecularScale.x > 0.0 && !NeedsAll(surfaceClass, material, var_TexCoords) ? 2 : 1;
+	int first = stride == 2 ? (center.x + center.y + int(u_SpecularScale.y)) & 1 : 0;
+
 	vec4 sum = vec4(0.0);
 	float total = 0.0;
 	for (int y = -2; y <= 2; y++)
 	{
-		for (int x = -2; x <= 2; x++)
+		for (int x = -2 + (stride == 2 ? (first + y) & 1 : 0); x <= 2; x += stride)
 		{
-			ivec2 p = clamp(center + ivec2(x, y), ivec2(0), size - 1);
+			ivec2 p = center + ivec2(x, y);
+			if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size)))
+				continue;
+			p = PixelToSlot(p);
 			vec2 m = texelFetch(u_ScreenDepthMap, p, 0).xy;
 			if (m.y <= 0.0 || floor(m.y) != surfaceClass || abs(m.x - mask.x) > mask.x * 0.2 + 8.0)
 				continue;
+			vec4 c = texelFetch(u_TextureMap, p, 0);
+			if (c.a < 0.0)
+				continue;
 			float w = exp(-float(x * x + y * y) * falloff);
-			sum += texelFetch(u_TextureMap, p, 0) * w;
+			sum += c * w;
 			total += w;
 		}
 	}
@@ -694,7 +748,7 @@ void main()
 	{
 		ivec2 o = ivec2(i & 1, i >> 1);
 		ivec2 q = clamp(base + o, ivec2(0), ivec2(size) - 1);
-		vec2 m = texelFetch(u_ScreenDepthMap, q, 0).xy;
+		vec2 m = texelFetch(u_ScreenDepthMap, PixelToSlot(q), 0).xy;
 		if (m.y <= 0.0 || floor(m.y) != surfaceClass)
 			continue;
 		vec2 bilinear = mix(1.0 - f, f, vec2(o));
