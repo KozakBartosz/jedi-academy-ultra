@@ -65,6 +65,20 @@ void WP_FireBryarPistol( gentity_t *ent, qboolean alt_fire )
 		}
 	}
 
+	if ( WP_PlayerPistolInHand( ent ) )
+	{//fired from the left hand next to a saber, but it has to land where the crosshair is
+		trace_t	tr;
+		vec3_t	end, dir;
+
+		VectorMA( ent->client->renderInfo.eyePoint, 4096, forwardVec, end );
+		gi.trace( &tr, ent->client->renderInfo.eyePoint, vec3_origin, vec3_origin, end, ent->s.number, MASK_SHOT, G2_NOCOLLIDE, 0 );
+		VectorSubtract( tr.endpos, start, dir );
+		if ( !tr.startsolid && VectorNormalize( dir ) > 32.0f && DotProduct( dir, forwardVec ) > 0.7f )
+		{
+			VectorCopy( dir, forwardVec );
+		}
+	}
+
 	WP_MissileTargetHint(ent, start, forwardVec);
 
 	gentity_t	*missile = CreateMissile( start, forwardVec, BRYAR_PISTOL_VEL, 10000, ent, alt_fire );
@@ -128,7 +142,7 @@ void WP_FireBryarPistol( gentity_t *ent, qboolean alt_fire )
 	// we don't want it to bounce forever
 	missile->bounceCount = 8;
 
-	if ( ent->weaponModel[1] > 0 )
+	if ( ent->weaponModel[1] > 0 && !WP_PlayerPistolInHand( ent ) )
 	{//dual pistols, toggle the muzzle point back and forth between the two pistols each time he fires
 		ent->count = (ent->count)?0:1;
 	}

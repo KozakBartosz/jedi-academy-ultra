@@ -2890,6 +2890,7 @@ extern qboolean InFront( vec3_t spot, vec3_t from, vec3_t fromAngles, float thre
 //PLAYER'S MANUAL BLOCK AND ACTION KEYS======================================================
 extern cvar_t	*g_saberManualBlock;
 extern cvar_t	*g_saberBlockPerfect;
+extern cvar_t	*g_saberBlockReach;
 extern cvar_t	*g_saberBlockLightning;
 extern cvar_t	*g_saberThrowStaff;
 extern cvar_t	*g_saberBlockTap;
@@ -2901,6 +2902,12 @@ extern cvar_t	*g_saberBlockHold;
 extern cvar_t	*g_saberBlockAuto;
 extern cvar_t	*g_saberBlockPause;
 extern cvar_t	*g_saberBlockDebug;
+extern cvar_t	*g_dash;
+extern cvar_t	*g_dashSpeed;
+extern cvar_t	*g_dashForce;
+extern cvar_t	*g_dashPause;
+extern qboolean PM_InRoll( playerState_t *ps );
+int WP_MissileBlockForBlock( int saberBlock );
 extern qboolean PM_KickingAnim( int anim );
 
 #define MANUALBLOCK_CONE			0.2f	// same as SABER_REFLECT_MISSILE_CONE
@@ -2909,17 +2916,47 @@ extern qboolean PM_KickingAnim( int anim );
 #define MANUALBLOCK_MISSILE_DIST	5.0f	// shot this close to the blade touches it
 #define MANUALBLOCK_GUARD_DIST		10.0f	// the same while guarding
 #define MANUALBLOCK_SIDE_CONE		-0.5f	// how far behind the guarded side is still covered
+#define MANUALBLOCK_BODY_DIST		24.0f	// a shot passing this close hits the body, no need to reach for it
+#define MANUALBLOCK_CATCH_DIST		44.0f	// where the blade meets a shot it had to reach for
+#define MANUALBLOCK_POSE_TIME		300		// ms the blade stays where it met the shot
+#define MANUALBLOCK_STRONG_TIME		450		// the same after a perfect block
+#define MANUALBLOCK_MAX_YAW			55.0f	// how far the body turns after the shot
+#define MANUALBLOCK_MAX_PITCH		25.0f
+#define MANUALBLOCK_SIDE_WAIT		100		// ms of strafing before the guard changes sides
+#define MANUALBLOCK_SIDE_TIME		250		// ms that the change takes
+#define DASH_TIME					180
+#define DASH_WEAK_TIME				110
+#define DASH_AIR_TIME				250		// a strong one in the air
+#define DASH_AIR_LIFT				100.0f	// just enough to fly level for that long
 #define PLAYERKICK_BUFFER			400
 #define PLAYERSPECIAL_BUFFER		400
+#define PLAYERPISTOL_BUFFER			500
+#define PLAYERPISTOL_DRAW			120		// the arm goes up before the first shot
+#define PLAYERPISTOL_AWAY			900		// after the last shot the pistol disappears
 
 // Not in playerState_t on purpose, that would break the saved games.
 static struct
 {
 	int			lastTime;
 	int			pressTime;
-	int			releaseTime;
 	int			tapUntil;		// a short click guards until then
 	int			side;			// -1 guards the left, 1 the right, 0 the front
+	int			poseSide;		// the same, but does not jump when strafing left and right quickly
+	int			sideTime;		// when side changed
+	int			poseSideTime;	// when poseSide changed
+	float		turnYaw;		// where the body turns to meet the last shot or blade
+	float		turnPitch;
+	int			turnUntil;
+	int			strongUntil;	// perfect block, bigger move
+	qboolean	newPose;
+	int			lastPose;
+	qboolean	jumpHeld;
+	qboolean	jumpIgnored;	// this press of the jump key was used for a dash
+	qboolean	dashedInAir;
+	int			dashTime;
+	int			dashEnd;
+	float		dashBaseSpeed;
+	int			dashLeap;		// the leaping animation of a dash in the air
 	int			perfectBlockTime;
 	qboolean	held;
 	qboolean	early;			// clicked too soon after a wasted click, no perfect block this time
@@ -2927,6 +2964,9 @@ static struct
 	int			kickUntil;
 	int			specialUntil;
 	qboolean	pistolHeld;
+	int			pistolUntil;
+	int			pistolTime;		// last time the pistol was drawn or fired
+	qboolean	pistolWanted;	// the pistol key works in this frame
 } playerAction;
 
 typedef struct
@@ -2958,8 +2998,67 @@ void WP_PlayerActionKey( playerAction_t action, qboolean down )
 		break;
 	case PLAYERACTION_PISTOL:
 		playerAction.pistolHeld = down;
+		if ( down )
+		{
+			playerAction.pistolUntil = level.time + PLAYERPISTOL_BUFFER;
+		}
 		break;
 	}
+}
+
+// The left hand slot is also used by the second saber, so ask what is really there. Works for loaded games too.
+qboolean WP_PlayerPistolInHand( gentity_t *self )
+{
+	if ( !self || self->s.number || !self->client
+		|| self->client->ps.weapon != WP_SABER
+		|| self->weaponModel[1] <= 0
+		|| !self->ghoul2.IsValid()
+		|| self->ghoul2.size() <= self->weaponModel[1]
+		|| self->ghoul2[self->weaponModel[1]].mModelindex == -1 )
+	{
+		return qfalse;
+	}
+
+	const char *inHand = self->ghoul2[self->weaponModel[1]].mFileName;
+	const int guns[] = { WP_BLASTER_PISTOL, WP_BRYAR_PISTOL };
+
+	for ( int gun : guns )
+	{//the world model can be .md3 in weapons.dat, but it's always .glm in the hand
+		const char	*model = weaponData[gun].worldModel;
+		const char	*ext = strrchr( model, '.' );
+
+		if ( ext && !Q_stricmpn( inHand, model, ext - model ) )
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+static void WP_PlayerPistolAway( gentity_t *self )
+{
+	gi.G2API_RemoveGhoul2Model( self->ghoul2, self->weaponModel[1] );
+	self->weaponModel[1] = -1;
+	if ( self->client->ps.dualSabers )
+	{//its blade was hidden, so it ignites again
+		WP_SaberAddG2SaberModels( self, 1 );
+	}
+}
+
+// Any saber and any style, the pistol comes out by itself
+static void WP_PlayerPistolDraw( gentity_t *self, int gun )
+{
+	if ( self->weaponModel[1] > 0 )
+	{//second saber
+		gi.G2API_SetSkin( &self->ghoul2[self->weaponModel[1]], -1, 0 );
+		gi.G2API_RemoveGhoul2Model( self->ghoul2, self->weaponModel[1] );
+	}
+	self->weaponModel[1] = -1;
+	if ( self->client->ps.dualSabers )
+	{
+		self->client->ps.saber[1].SetLength( 0.0f );
+	}
+	G_CreateG2AttachedWeaponModel( self, weaponData[gun].worldModel, self->handLBolt, 1 );
 }
 
 qboolean WP_PlayerKickWanted( const gentity_t *self )
@@ -3038,6 +3137,134 @@ qboolean WP_SaberGuardPose( gentity_t *self )
 int WP_ManualBlockSide( gentity_t *self )
 {
 	return ( WP_ManualBlockEnabled( self ) && WP_ManualBlockActive( self ) ) ? playerAction.side : 0;
+}
+
+int WP_ManualBlockPoseSide( gentity_t *self )
+{
+	return WP_ManualBlockEnabled( self ) ? playerAction.poseSide : 0;
+}
+
+// How much the body should turn from where the player is looking
+qboolean WP_ManualBlockTurn( const gentity_t *self, float *yaw, float *pitch )
+{
+	*yaw = *pitch = 0.0f;
+	if ( !self || self->s.number || !self->client || self->health <= 0
+		|| self->client->ps.weapon != WP_SABER
+		|| playerAction.turnUntil <= level.time )
+	{
+		return qfalse;
+	}
+	*yaw = Com_Clamp( -MANUALBLOCK_MAX_YAW, MANUALBLOCK_MAX_YAW, AngleNormalize180( playerAction.turnYaw - self->client->ps.viewangles[YAW] ) );
+	*pitch = playerAction.turnPitch;
+	return qtrue;
+}
+
+qboolean WP_ManualBlockStrongPose( const gentity_t *self )
+{
+	return (qboolean)( self && !self->s.number && playerAction.strongUntil > level.time );
+}
+
+// True once for every block
+qboolean WP_ManualBlockNewPose( const gentity_t *self )
+{
+	if ( !self || self->s.number || !playerAction.newPose )
+	{
+		return qfalse;
+	}
+	playerAction.newPose = qfalse;
+	return qtrue;
+}
+
+// Puts the blade on the side of the attack and turns the body to it.
+// point is where the shot or the blade is, from is where it came from.
+static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_t from, qboolean perfect, qboolean missile )
+{
+	playerState_t *ps = &self->client->ps;
+	vec3_t dir, angles, right, offset;
+	int side, pose;
+	const qboolean sameSwing = (qboolean)( !missile && playerAction.turnUntil > level.time );
+
+	VectorSubtract( from, self->currentOrigin, dir );
+	vectoangles( dir, angles );
+	playerAction.turnYaw = angles[YAW];
+	playerAction.turnPitch = Com_Clamp( -MANUALBLOCK_MAX_PITCH, MANUALBLOCK_MAX_PITCH, AngleNormalize180( angles[PITCH] ) );
+	playerAction.turnUntil = level.time + ( perfect ? MANUALBLOCK_STRONG_TIME : MANUALBLOCK_POSE_TIME );
+	if ( perfect && missile )
+	{
+		playerAction.strongUntil = playerAction.turnUntil;
+	}
+
+	if ( ps->weaponstate == WEAPON_DROPPING
+		|| ps->weaponstate == WEAPON_RAISING
+		|| PM_SuperBreakLoseAnim( ps->torsoAnim )
+		|| PM_SuperBreakWinAnim( ps->torsoAnim )
+		|| ( missile && ( ( PM_SaberInTransitionAny( ps->saberMove ) && !PM_SaberInReturn( ps->saberMove ) )
+			|| ( self->client->usercmd.buttons&BUTTON_ATTACK ) ) ) )
+	{
+		return;
+	}
+
+	angles[PITCH] = angles[ROLL] = 0;
+	AngleVectors( angles, NULL, right, NULL );
+	VectorSubtract( point, self->currentOrigin, offset );
+	const float across = DotProduct( right, offset );
+	const float height = point[2] - ps->viewheight - self->currentOrigin[2];
+
+	side = ( across > 8.0f ) - ( across < -8.0f );
+	if ( !side )
+	{//straight at the body, so swing to where it came from
+		const float turn = AngleNormalize180( playerAction.turnYaw - ps->viewangles[YAW] );
+		side = ( turn < -15.0f ) - ( turn > 15.0f );
+	}
+	if ( !side )
+	{//from the front, do not repeat the same move all the time
+		side = playerAction.lastPose == BLOCKED_UPPER_RIGHT || playerAction.lastPose == BLOCKED_LOWER_RIGHT ? -1 : 1;
+	}
+	if ( height > 6.0f )
+	{
+		pose = BLOCKED_TOP;
+	}
+	else if ( height > -30.0f )
+	{
+		pose = side > 0 ? BLOCKED_UPPER_RIGHT : BLOCKED_UPPER_LEFT;
+	}
+	else
+	{
+		pose = side > 0 ? BLOCKED_LOWER_RIGHT : BLOCKED_LOWER_LEFT;
+	}
+	if ( sameSwing && playerAction.lastPose )
+	{//the blades touch for a few frames, stay on one side
+		pose = playerAction.lastPose;
+	}
+	playerAction.lastPose = pose;
+	playerAction.newPose = qtrue;
+	ps->saberBlocked = missile ? WP_MissileBlockForBlock( pose ) : pose;
+	if ( missile )
+	{//without it the move would end before it starts
+		ps->forcePowerDebounce[FP_SABER_DEFENSE] = playerAction.turnUntil;
+	}
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "pose %d: %d, across %d, height %d, turn %d\n", level.time, pose, (int)across, (int)height,
+			(int)AngleNormalize180( playerAction.turnYaw - ps->viewangles[YAW] ) );
+	}
+}
+
+static void WP_ManualBlockSaberPose( gentity_t *self, gentity_t *attacker, qboolean perfect )
+{
+	const bladeInfo_t *blade = &attacker->client->ps.saber[0].blade[0];
+	vec3_t point;
+
+	if ( attacker->client->ps.saberInFlight
+		&& attacker->client->ps.saberEntityNum > 0
+		&& attacker->client->ps.saberEntityNum < ENTITYNUM_WORLD )
+	{
+		VectorCopy( g_entities[attacker->client->ps.saberEntityNum].currentOrigin, point );
+		WP_ManualBlockPose( self, point, point, perfect, qtrue );
+		return;
+	}
+	VectorMA( blade->muzzlePoint, blade->length * 0.6f, blade->muzzleDir, point );
+	WP_ManualBlockPose( self, point, attacker->currentOrigin, perfect, qfalse );
 }
 
 // Is it coming from where the player is guarding?
@@ -3171,6 +3398,87 @@ static manualBlock_t WP_ManualBlockRoll( gentity_t *self, int entityNum, int id 
 	return ( entry->roll < chance ) ? MANUALBLOCK_NORMAL : MANUALBLOCK_NONE;
 }
 
+static qboolean WP_ManualBlockCanStop( const gentity_t *missile )
+{//explosives and gas can't be batted away
+	return (qboolean)( !( missile->splashDamage && missile->splashRadius )
+		&& missile->s.weapon != WP_NOGHRI_STICK
+		&& missile->s.weapon != WP_THERMAL
+		&& !( missile->s.weapon == WP_DEMP2 && missile->alt_fire ) );
+}
+
+// A perfect block also reaches for the shots that fly by. start to end is the way of the shot this frame.
+qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact )
+{
+	qboolean perfect;
+
+	if ( g_saberBlockReach->value <= 0.0f
+		|| !WP_ManualBlockEnabled( self )
+		|| self->client->ps.saberInFlight
+		|| missile->s.pos.trType != TR_LINEAR
+		|| missile->s.weapon == WP_SABER
+		|| missile->owner == self
+		|| ( missile->owner && missile->owner->client && missile->owner->client->playerTeam == self->client->playerTeam )
+		|| !WP_ManualBlockCanStop( missile )
+		|| WP_ManualBlockChance( self, &perfect ) <= 0.0f
+		|| !perfect )
+	{
+		return qfalse;
+	}
+
+	vec3_t dir, cameFrom, from, to, low, high, onShot, onBody, away;
+	VectorCopy( missile->s.pos.trDelta, dir );
+	if ( VectorNormalize( dir ) <= 0.0f )
+	{
+		return qfalse;
+	}
+	VectorMA( self->currentOrigin, -100.0f, dir, cameFrom );
+	if ( !WP_ManualBlockCovers( self, cameFrom ) )
+	{
+		return qfalse;
+	}
+
+	VectorCopy( self->currentOrigin, low );
+	VectorCopy( self->currentOrigin, high );
+	low[2] += self->mins[2] * 0.5f;
+	high[2] += self->maxs[2];
+	VectorCopy( start, from );
+	VectorCopy( end, to );
+	if ( ShortestLineSegBewteen2LineSegs( from, to, low, high, onShot, onBody ) > g_saberBlockReach->value )
+	{
+		return qfalse;
+	}
+	VectorSubtract( onShot, self->currentOrigin, away );
+	if ( DotProduct( away, dir ) > 24.0f )
+	{//already behind
+		return qfalse;
+	}
+	// How far from the body would it pass if nothing stopped it?
+	VectorMA( start, 4096.0f, dir, to );
+	const float miss = ShortestLineSegBewteen2LineSegs( from, to, low, high, away, contact );
+	if ( miss <= MANUALBLOCK_BODY_DIST )
+	{//it flies straight at the player, the saber will meet it by itself
+		return qfalse;
+	}
+
+	trace_t tr;
+	gi.trace( &tr, self->client->renderInfo.eyePoint, NULL, NULL, onShot, self->s.number, MASK_SOLID, G2_NOCOLLIDE, 0 );
+	if ( tr.fraction < 1.0f && Distance( tr.endpos, onShot ) > 4.0f )
+	{//on the other side of a wall
+		return qfalse;
+	}
+
+	WP_ManualBlockPose( self, onShot, cameFrom, qtrue, qtrue );
+	VectorSubtract( onShot, onBody, away );
+	const float dist = VectorNormalize( away );
+	VectorMA( onBody, Q_min( dist, MANUALBLOCK_CATCH_DIST ), away, contact );
+
+	manualBlockRolls[missile->s.number].result = MANUALBLOCK_PERFECT;
+	manualBlockRolls[missile->s.number].resultTime = level.time;
+	WP_ManualBlockDebug( self, "near shot", missile->s.number, MANUALBLOCK_PERFECT, qfalse );
+	WP_ManualBlockDone( MANUALBLOCK_PERFECT );
+	return qtrue;
+}
+
 // start to end is the way the shot goes this frame if the saber does not stop it
 manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact )
 {
@@ -3179,11 +3487,8 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 
 	if ( !WP_ManualBlockEnabled( self )
 		|| self->client->ps.saberInFlight
-		|| ( missile->splashDamage && missile->splashRadius )
-		|| missile->s.weapon == WP_NOGHRI_STICK
-		|| missile->s.weapon == WP_THERMAL
-		|| ( missile->s.weapon == WP_DEMP2 && missile->alt_fire ) )
-	{//explosives and gas can't be batted away
+		|| !WP_ManualBlockCanStop( missile ) )
+	{
 		return MANUALBLOCK_NOT_USED;
 	}
 
@@ -3205,11 +3510,7 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 	}
 	if ( result != MANUALBLOCK_NONE )
 	{
-		if ( !PM_SaberInTransitionAny( self->client->ps.saberMove )
-			&& !( self->client->usercmd.buttons&BUTTON_ATTACK ) )
-		{//put the blade where the shot is
-			WP_SaberBlockNonRandom( self, contact, qtrue );
-		}
+		WP_ManualBlockPose( self, contact, cameFrom, (qboolean)( result == MANUALBLOCK_PERFECT ), qtrue );
 	}
 	else
 	{//did it fly into the blade by itself?
@@ -3325,6 +3626,161 @@ static qboolean WP_ManualBlockLightning( gentity_t *self, gentity_t *attacker, i
 	return guarding;
 }
 
+// The pose follows the side a bit later and never in the middle of the last change, that looks like a jump
+static void WP_ManualBlockUpdateSide( const usercmd_t *ucmd )
+{
+	const int side = ( ucmd->rightmove > 0 ) - ( ucmd->rightmove < 0 );
+
+	if ( side != playerAction.side )
+	{
+		playerAction.side = side;
+		playerAction.sideTime = level.time;
+	}
+	if ( playerAction.poseSide != side
+		&& ( !WP_ManualBlockHolding()
+			|| ( level.time - playerAction.sideTime >= MANUALBLOCK_SIDE_WAIT
+				&& level.time - playerAction.poseSideTime >= MANUALBLOCK_SIDE_TIME ) ) )
+	{
+		playerAction.poseSide = side;
+		playerAction.poseSideTime = level.time;
+	}
+}
+
+// The dash borrows the animation of the force long jump, but nothing else that comes with it
+qboolean WP_PlayerDashLeap( const playerState_t *ps )
+{
+	return (qboolean)( playerAction.dashLeap && ps == &g_entities[0].client->ps && ps->legsAnim == playerAction.dashLeap );
+}
+
+// Block + direction + jump. Takes the jump key away from the normal jump.
+static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
+{
+	playerState_t *ps = &self->client->ps;
+	const qboolean onGround = (qboolean)( ps->groundEntityNum != ENTITYNUM_NONE );
+	const qboolean jump = (qboolean)( ucmd->upmove > 0 );
+	const qboolean pressed = (qboolean)( jump && !playerAction.jumpHeld );
+
+	playerAction.jumpHeld = jump;
+	if ( !jump )
+	{
+		playerAction.jumpIgnored = qfalse;
+	}
+	if ( onGround )
+	{
+		playerAction.dashedInAir = qfalse;
+	}
+	if ( playerAction.dashLeap )
+	{
+		if ( !WP_PlayerDashLeap( ps ) )
+		{//something else took over
+			playerAction.dashLeap = 0;
+		}
+		else if ( onGround || ps->legsAnimTimer <= 50 )
+		{
+			playerAction.dashLeap = 0;
+			NPC_SetAnim( self, SETANIM_LEGS, onGround ? BOTH_FORCELAND1 : BOTH_FORCEINAIR1, SETANIM_FLAG_OVERRIDE|( onGround ? SETANIM_FLAG_HOLD : 0 ), onGround ? 100 : 250 );
+		}
+	}
+	if ( playerAction.dashEnd && level.time >= playerAction.dashEnd )
+	{
+		playerAction.dashEnd = 0;
+		if ( !onGround )
+		{//nothing slows you down in the air, so stop it here
+			const float speed = sqrt( ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1] );
+			const float limit = Q_max( playerAction.dashBaseSpeed, 250.0f );
+			if ( speed > limit )
+			{
+				ps->velocity[0] *= limit / speed;
+				ps->velocity[1] *= limit / speed;
+			}
+		}
+	}
+
+	if ( pressed
+		&& blocking
+		&& g_dash->integer
+		&& ( ucmd->forwardmove || ucmd->rightmove ) )
+	{
+		playerAction.jumpIgnored = qtrue;
+		if ( ( !playerAction.dashTime || level.time - playerAction.dashTime >= g_dashPause->integer )
+			&& ( onGround || !playerAction.dashedInAir )
+			&& self->waterlevel < 2
+			&& !( self->watertype&CONTENTS_LADDER )
+			&& ps->gravity > 0
+			&& ps->pm_type == PM_NORMAL
+			&& ps->stasisTime <= level.time
+			&& !( ps->eFlags&(EF_FORCE_GRIPPED|EF_FORCE_DRAINED) )
+			&& !PM_InKnockDown( ps )
+			&& !PM_InRoll( ps )
+			&& !PM_KickingAnim( ps->legsAnim )
+			&& !PM_SaberInKata( (saberMoveName_t)ps->saberMove )
+			&& !PM_SaberInSpecialAttack( ps->torsoAnim )
+			&& !PM_SaberInSpecialAttack( ps->legsAnim )
+			&& !PM_SuperBreakLoseAnim( ps->torsoAnim )
+			&& !PM_SuperBreakWinAnim( ps->torsoAnim ) )
+		{
+			const qboolean strong = (qboolean)( ps->forcePower >= g_dashForce->integer );
+			static const float levelScale[NUM_FORCE_POWER_LEVELS] = { 0.85f, 1.0f, 1.2f, 1.4f };
+			const int jumpLevel = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, ps->forcePowerLevel[FP_LEVITATION] );
+			const float speed = g_dashSpeed->value * levelScale[jumpLevel] * ( strong ? 1.0f : 0.5f );
+			const int time = !strong ? DASH_WEAK_TIME : ( onGround ? DASH_TIME : DASH_AIR_TIME );
+			const qboolean sideways = (qboolean)( abs( ucmd->rightmove ) > abs( ucmd->forwardmove ) );
+			vec3_t angles = { 0, ps->viewangles[YAW], 0 };
+			vec3_t forward, right, dir;
+			int anim;
+
+			AngleVectors( angles, forward, right, NULL );
+			VectorScale( forward, ucmd->forwardmove, dir );
+			VectorMA( dir, ucmd->rightmove, right, dir );
+			VectorNormalize( dir );
+
+			playerAction.dashBaseSpeed = sqrt( ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1] );
+			playerAction.dashTime = level.time;
+			playerAction.dashEnd = level.time + time;
+			ps->velocity[0] = dir[0] * speed;
+			ps->velocity[1] = dir[1] * speed;
+			ps->pm_flags &= ~PMF_ALL_TIMES;
+			ps->pm_flags |= PMF_TIME_NOFRICTION;
+			ps->pm_time = time;
+
+			if ( onGround )
+			{
+				anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_HOP_R : BOTH_HOP_L ) : ( ucmd->forwardmove > 0 ? BOTH_HOP_F : BOTH_HOP_B );
+			}
+			else
+			{
+				playerAction.dashedInAir = qtrue;
+				if ( strong )
+				{
+					ps->velocity[2] = Q_max( ps->velocity[2], DASH_AIR_LIFT );
+					anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_FORCEJUMPRIGHT1 : BOTH_FORCEJUMPLEFT1 ) : ( ucmd->forwardmove > 0 ? BOTH_FORCELONGLEAP_START : BOTH_FORCEJUMPBACK1 );
+					playerAction.dashLeap = anim;
+				}
+				else
+				{
+					anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_FORCEINAIRRIGHT1 : BOTH_FORCEINAIRLEFT1 ) : ( ucmd->forwardmove > 0 ? BOTH_FORCEINAIR1 : BOTH_FORCEINAIRBACK1 );
+				}
+			}
+			NPC_SetAnim( self, SETANIM_LEGS, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART, 100 );
+			ps->legsAnimTimer = time + ( !strong ? 120 : ( onGround ? 220 : 300 ) );
+
+			if ( strong )
+			{
+				WP_ForcePowerDrain( self, FP_LEVITATION, g_dashForce->integer );
+			}
+			G_SoundOnEnt( self, CHAN_BODY, va( "sound/weapons/melee/swing%d.mp3", Q_irand( 1, 4 ) ) );
+			if ( g_saberBlockDebug->integer )
+			{
+				gi.Printf( "dash %d: level %d, %s, %s, anim %d, force left %d\n", level.time, jumpLevel, strong ? "strong" : "weak", onGround ? "ground" : "air", anim, ps->forcePower );
+			}
+		}
+	}
+	if ( playerAction.jumpIgnored )
+	{
+		ucmd->upmove = 0;
+	}
+}
+
 // Runs before anything else looks at the player's buttons
 void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 {
@@ -3344,6 +3800,17 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 	}
 	playerAction.lastTime = level.time;
 	playerAction.pressFrame = qfalse;
+	playerAction.pistolWanted = qfalse;
+
+	if ( self->health > 0
+		&& WP_PlayerPistolInHand( self )
+		&& ( in_camera
+			|| G_IsRidingVehicle( self )
+			|| ( ( ps->saberAnimLevel != SS_KATARN || ps->dualSabers )
+				&& ( !playerAction.pistolTime || level.time - playerAction.pistolTime > PLAYERPISTOL_AWAY ) ) ) )
+	{
+		WP_PlayerPistolAway( self );
+	}
 
 	if ( self->health <= 0
 		|| in_camera
@@ -3393,9 +3860,10 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		ucmd->buttons &= ~BUTTON_ALT_ATTACK;
 		if ( pressed && !playerAction.held )
 		{
-			// Every click in the pause starts the pause again, so mashing the button never pays off
-			playerAction.early = (qboolean)( playerAction.releaseTime
-				&& level.time - playerAction.releaseTime < g_saberBlockPause->integer
+			// Every click in the pause starts the pause again, so mashing the button never pays off.
+			// Counted from click to click, so letting go of a held block and clicking right away is fine.
+			playerAction.early = (qboolean)( playerAction.pressTime
+				&& level.time - playerAction.pressTime < g_saberBlockPause->integer
 				&& ( !playerAction.perfectBlockTime || playerAction.perfectBlockTime < playerAction.pressTime ) );
 			if ( g_saberBlockDebug->integer )
 			{
@@ -3405,12 +3873,9 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 			playerAction.tapUntil = level.time + g_saberBlockTap->integer;
 			playerAction.pressFrame = qtrue;
 		}
-		else if ( !pressed && playerAction.held )
-		{
-			playerAction.releaseTime = level.time;
-		}
 		playerAction.held = pressed;
-		playerAction.side = ( ucmd->rightmove > 0 ) - ( ucmd->rightmove < 0 );
+		WP_ManualBlockUpdateSide( ucmd );
+		WP_PlayerDash( self, ucmd, (qboolean)( pressed && !saberLocked ) );
 		if ( !pressed && ( ucmd->buttons&BUTTON_ATTACK ) )
 		{//attacking ends a clicked guard
 			playerAction.tapUntil = 0;
@@ -3453,9 +3918,17 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		}
 	}
 
-	if ( playerAction.pistolHeld && ps->saberAnimLevel == SS_KATARN && !playerAction.held )
-	{
-		ucmd->buttons |= BUTTON_ALT_ATTACK;
+	if ( ( playerAction.pistolHeld || playerAction.pistolUntil > level.time )
+		&& !playerAction.held
+		&& playerAction.kickUntil <= level.time
+		&& !PM_InKnockDown( ps )
+		&& !PM_InRoll( ps )
+		&& !PM_KickingAnim( ps->legsAnim )
+		&& !PM_KickingAnim( ps->torsoAnim )
+		&& !PM_SaberInSpecialAttack( ps->torsoAnim )
+		&& !( ps->forcePowersActive & ( (1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN) ) ) )
+	{//WP_SaberFireGun does the rest
+		playerAction.pistolWanted = qtrue;
 		ucmd->buttons &= ~BUTTON_ATTACK;
 	}
 }
@@ -3604,7 +4077,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 				if ( blocked == MANUALBLOCK_PERFECT && attacker->client->ps.saberInFlight )
 				{//knock the thrown saber down
 					WP_SaberKnockaway( attacker, &tr );
-					WP_SaberBlockNonRandom( owner, tr.endpos, qtrue );
+					WP_ManualBlockSaberPose( owner, attacker, qtrue );
 					return qfalse;
 				}
 				if ( blocked != MANUALBLOCK_NONE )
@@ -5101,7 +5574,14 @@ qboolean WP_SaberParry( gentity_t *victim, gentity_t *attacker, int saberNum, in
 			&& !PM_SaberInBounce( victim->client->ps.saberMove )
 			&& !PM_SaberInKnockaway( victim->client->ps.saberMove ) )
 		{//I'm not attacking, in transition or in a bounce or knockaway, so play a parry
-			WP_SaberBlockNonRandom( victim, saberHitLocation, qfalse );
+			if ( WP_ManualBlockEnabled( victim ) && attacker->client )
+			{
+				WP_ManualBlockSaberPose( victim, attacker, WP_ManualBlockPerfectSaber( victim, attacker ) );
+			}
+			else
+			{
+				WP_SaberBlockNonRandom( victim, saberHitLocation, qfalse );
+			}
 		}
 		victim->client->ps.saberEventFlags |= SEF_PARRIED;
 
@@ -8329,6 +8809,7 @@ void WP_SaberFireGun( gentity_t *self, usercmd_t *ucmd, int whichGun )
 {
 	int addTime, oldWeapon;
 	qboolean chargedShot = qfalse;
+	const qboolean pistolKey = (qboolean)( !self->s.number && playerAction.pistolWanted );
 	
 	if ( self->health <= 0 )
 	{
@@ -8350,7 +8831,7 @@ void WP_SaberFireGun( gentity_t *self, usercmd_t *ucmd, int whichGun )
 		return;
 	}
 	
-	if ( self->client->ps.saberAnimLevel != SS_KATARN )
+	if ( !pistolKey && self->client->ps.saberAnimLevel != SS_KATARN )
 	{
 		return;
 	}
@@ -8360,19 +8841,38 @@ void WP_SaberFireGun( gentity_t *self, usercmd_t *ucmd, int whichGun )
 		return;
 	}
 	
-	if ( !(self->client->ps.weapons[whichGun]) )
+	if ( !pistolKey && !(self->client->ps.weapons[whichGun]) )
 	{
 		return;
 	}
 	
-	if ( !(ucmd->buttons & BUTTON_ALT_ATTACK) )
+	if ( !pistolKey && !(ucmd->buttons & BUTTON_ALT_ATTACK) )
 	{
 		return;
 	}
 	
-	if ( !self->weaponModel[1] || (self->weaponModel[1] == -1) )
+	if ( pistolKey && !WP_PlayerPistolInHand( self ) )
+	{
+		WP_PlayerPistolDraw( self, whichGun );
+		if ( self->client->ps.saberLockTime <= level.time )
+		{//raise the arm first, or the shot comes out of the hip
+			self->client->ps.saberBlocked = BLOCKED_NONE;
+			self->client->ps.saberMove = self->client->ps.saberBounceMove = LS_READY;
+			NPC_SetAnim( self, SETANIM_TORSO, BOTH_FORCELIGHTNING, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+			self->client->ps.weaponTime = PLAYERPISTOL_DRAW;
+			playerAction.pistolTime = level.time;
+			playerAction.pistolUntil = level.time + PLAYERPISTOL_BUFFER;
+			return;
+		}
+	}
+	else if ( !self->weaponModel[1] || (self->weaponModel[1] == -1) )
 	{
 		G_CreateG2AttachedWeaponModel( self, weaponData[whichGun].worldModel, self->handLBolt, 1 );
+	}
+	if ( !self->s.number )
+	{
+		playerAction.pistolTime = level.time;
+		playerAction.pistolUntil = 0;
 	}
 	
 	addTime = weaponData[whichGun].fireTime;

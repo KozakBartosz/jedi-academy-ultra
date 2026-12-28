@@ -3146,7 +3146,7 @@ qboolean G_CheckClampUcmd( gentity_t *ent, usercmd_t *ucmd )
 			G_CamCircleForLegsAnim( ent );
 		}
 	}
-	else if ( ent->client->ps.legsAnim == BOTH_FORCELONGLEAP_START
+	else if ( ( ent->client->ps.legsAnim == BOTH_FORCELONGLEAP_START && !WP_PlayerDashLeap( &ent->client->ps ) )
 		|| ent->client->ps.legsAnim == BOTH_FORCELONGLEAP_ATTACK
 		|| ent->client->ps.legsAnim == BOTH_FORCELONGLEAP_LAND )
 	{//can't turn during force leap
@@ -4703,6 +4703,14 @@ void	ClientAlterSpeed(gentity_t *ent, usercmd_t *ucmd, qboolean	controlledByPlay
 
 	if ( !pVeh )
 	{
+		if ( !ent->s.number
+			&& !in_camera
+			&& !(ucmd->buttons&BUTTON_WALKING)
+			&& !(client->ps.eFlags&EF_IN_ATST) )
+		{//only running, walking is slow enough
+			client->ps.speed *= Com_Clamp( 0.3f, 2.0f, g_playerSpeed->value );
+		}
+
 		if ( ucmd->forwardmove < 0 && !(ucmd->buttons&BUTTON_WALKING) && client->ps.groundEntityNum != ENTITYNUM_NONE )
 		{//running backwards is slower than running forwards
 			client->ps.speed *= 0.75;

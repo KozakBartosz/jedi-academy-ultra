@@ -199,7 +199,10 @@ cvar_t	*g_debugSaberLock;
 cvar_t	*g_saberLockRandomNess;
 cvar_t	*g_saberManualBlock;
 cvar_t	*g_saberBlockPerfect;
+cvar_t	*g_saberBlockReach;
 cvar_t	*g_saberBlockDamage;
+cvar_t	*g_laserDamage;
+cvar_t	*g_playerSpeed;
 cvar_t	*g_saberBlockLightning;
 cvar_t	*g_saberThrowStaff;
 cvar_t	*g_saberBlockTap;
@@ -211,6 +214,10 @@ cvar_t	*g_saberBlockHold;
 cvar_t	*g_saberBlockAuto;
 cvar_t	*g_saberBlockPause;
 cvar_t	*g_saberBlockDebug;
+cvar_t	*g_dash;
+cvar_t	*g_dashSpeed;
+cvar_t	*g_dashForce;
+cvar_t	*g_dashPause;
 cvar_t	*g_debugMelee;
 cvar_t	*g_saberRestrictForce;
 cvar_t	*g_saberPickuppableDroppedSabers;
@@ -739,7 +746,10 @@ void G_InitCvars( void ) {
 	g_saberLockRandomNess = gi.cvar( "g_saberLockRandomNess", "2", CVAR_ARCHIVE, "" );//just for debugging/development, controls frequency of saberlocks
 	g_saberManualBlock = gi.cvar( "g_saberManualBlock", "1", CVAR_ARCHIVE, "" );//1 = alt-attack blocks with the saber, 0 = original automatic blocking
 	g_saberBlockPerfect = gi.cvar( "g_saberBlockPerfect", "250", 0, "" );//ms after the press that a block is perfect (+30 for every Saber Defense level above 1)
+	g_saberBlockReach = gi.cvar( "g_saberBlockReach", "80", 0, "" );//how far from the body a perfect block still catches a shot that would miss
 	g_saberBlockDamage = gi.cvar( "g_saberBlockDamage", "2", 0, "" );//how many times stronger a shot returned by a perfect block is
+	g_playerSpeed = gi.cvar( "g_playerSpeed", "0.85", CVAR_ARCHIVE, "" );//how fast the player runs, 1 = original
+	g_laserDamage = gi.cvar( "g_laserDamage", "1.5", CVAR_ARCHIVE, "" );//damage of all blaster shots, not sniper or explosive ones, 1 = original
 	g_saberBlockLightning = gi.cvar( "g_saberBlockLightning", "60", 0, "" );//% of the Force lightning damage stopped by holding the block
 	g_saberThrowStaff = gi.cvar( "g_saberThrowStaff", "1", 0, "" );//the player can throw a saber staff with both blades on
 	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
@@ -749,8 +759,12 @@ void G_InitCvars( void ) {
 	g_saberBlockEnd = gi.cvar( "g_saberBlockEnd", "30", 0, "" );//% chance at the end of the fade
 	g_saberBlockHold = gi.cvar( "g_saberBlockHold", "15", 0, "" );//% chance when just holding the button
 	g_saberBlockAuto = gi.cvar( "g_saberBlockAuto", "10", 0, "" );//% chance without the button
-	g_saberBlockPause = gi.cvar( "g_saberBlockPause", "500", 0, "" );//ms without clicking after a wasted click before a perfect block is possible again
+	g_saberBlockPause = gi.cvar( "g_saberBlockPause", "500", 0, "" );//ms from a wasted click to the next one, a faster one can't be a perfect block
 	g_saberBlockDebug = gi.cvar( "g_saberBlockDebug", "0", 0, "" );//prints what the block did
+	g_dash = gi.cvar( "g_dash", "1", CVAR_ARCHIVE, "" );//1 = block + direction + jump is a dash
+	g_dashSpeed = gi.cvar( "g_dashSpeed", "420", 0, "" );//half of it without the Force
+	g_dashForce = gi.cvar( "g_dashForce", "15", 0, "" );//Force points for a full dash
+	g_dashPause = gi.cvar( "g_dashPause", "600", 0, "" );//ms between two dashes
 	g_debugMelee = gi.cvar( "g_debugMelee", "0", CVAR_CHEAT, "" );//just for debugging/development, test kicks and grabs
 	g_saberRestrictForce = gi.cvar( "g_saberRestrictForce", "0", CVAR_ARCHIVE, "" );//restricts certain force powers when using a 2-handed saber or 2 sabers
 	g_saberPickuppableDroppedSabers = gi.cvar( "g_saberPickuppableDroppedSabers", "0", CVAR_CHEAT, "" );//lets you pick up sabers that are dropped

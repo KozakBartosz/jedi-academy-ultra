@@ -1896,6 +1896,7 @@ static qboolean CG_AddHeadBob( centity_t *cent, vec3_t addTo )
 }
 
 extern float vectoyaw( const vec3_t vec );
+extern vmCvar_t cg_smoothLegs;
 static qboolean CG_PlayerLegsYawFromMovement( centity_t *cent, const vec3_t velocity, float *yaw, float fwdAngle, float swingTolMin, float swingTolMax, qboolean alwaysFace )
 {
 	float newAddAngle, angleDiff, turnRate = 10, addAngle = 0;
@@ -1939,6 +1940,21 @@ static qboolean CG_PlayerLegsYawFromMovement( centity_t *cent, const vec3_t velo
 	}
 	//lerp the legs angle to the new angle
 	angleDiff = AngleDelta( cent->pe.legs.yawAngle, (*yaw+addAngle) );
+	if ( !cent->currentState.number && cg_smoothLegs.value > 0.0f )
+	{//the original below depends on the frame rate and starts anew with every server frame, so the legs twitch
+		const float time = cg.frametime / Q_max( cg_timescale.value, 0.1f );
+		*yaw = cent->pe.legs.yawAngle - angleDiff * ( 1.0f - exp( -time / cg_smoothLegs.value ) );
+		angleDiff = AngleDelta( fwdAngle, *yaw );
+		if ( angleDiff > swingTolMax )
+		{
+			*yaw = fwdAngle - swingTolMax;
+		}
+		else if ( angleDiff < swingTolMin )
+		{
+			*yaw = fwdAngle - swingTolMin;
+		}
+		return qtrue;
+	}
 	newAddAngle = angleDiff*cg.frameInterpolation*-1;
 	if ( fabs(newAddAngle) > fabs(angleDiff) )
 	{
@@ -2203,6 +2219,33 @@ static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const ve
 		thoracicAngles[ROLL] = viewAngles[ROLL]*0.20f;
 		ulAngles[ROLL] = viewAngles[ROLL]*0.35f;
 		llAngles[ROLL] = viewAngles[ROLL]*0.45f+motionBoneCorrectAngles[ROLL];
+	}
+
+	if ( !cent->currentState.number )
+	{//the player turns to the shot or the blade that was just blocked
+		static float turnYaw, turnPitch;
+		static int turnTime;
+		float yaw, pitch;
+		const qboolean turning = WP_ManualBlockTurn( cent->gent, &yaw, &pitch );
+		const int passed = cg.time - turnTime;
+
+		if ( passed < 0 || passed > 500 )
+		{
+			turnYaw = turnPitch = 0.0f;
+			turnTime = cg.time;
+		}
+		else if ( passed > 0 )
+		{
+			const float part = 1.0f - exp( -passed / ( turning ? 45.0f : 130.0f ) );
+			turnYaw += ( yaw - turnYaw ) * part;
+			turnPitch += ( pitch - turnPitch ) * part;
+			turnTime = cg.time;
+		}
+		llAngles[YAW] += turnYaw * 0.45f;
+		ulAngles[YAW] += turnYaw * 0.35f;
+		thoracicAngles[YAW] += turnYaw * 0.2f;
+		llAngles[PITCH] += turnPitch * 0.4f;
+		ulAngles[PITCH] += turnPitch * 0.4f;
 	}
 
 	if ( G_IsRidingVehicle( cent->gent ) )// && type == VH_SPEEDER ?
@@ -2654,7 +2697,8 @@ static void CG_G2PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t angles )
 				if ( !PM_SpinningSaberAnim( cent->currentState.legsAnim ) )
 				{//don't turn legs if in a spinning saber transition
 					//FIXME: use actual swing/clamp tolerances?
-					if ( cent->gent->client->ps.groundEntityNum != ENTITYNUM_NONE && !PM_InRoll( &cent->gent->client->ps ) )
+					if ( cent->gent->client->ps.groundEntityNum != ENTITYNUM_NONE && !PM_InRoll( &cent->gent->client->ps )
+						&& cent->currentState.legsAnim != BOTH_HOP_L && cent->currentState.legsAnim != BOTH_HOP_R )
 					{//on the ground
 						CG_PlayerLegsYawFromMovement( cent, cent->gent->client->ps.velocity, &angles[YAW], cent->lerpAngles[YAW], -60, 60, qtrue );
 					}
@@ -5004,7 +5048,8 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 	if ( cg_speedTrail.integer
 		&& (gent->client->ps.forcePowersActive & (1 << FP_SPEED) //in force speed
 		|| cent->gent->client->ps.legsAnim == BOTH_FORCELONGLEAP_START//or force long jump - FIXME: only 1st half of that anim?
-		|| cent->gent->client->ps.legsAnim == BOTH_FORCELONGLEAP_ATTACK )//or force long jump attack
+		|| cent->gent->client->ps.legsAnim == BOTH_FORCELONGLEAP_ATTACK//or force long jump attack
+		|| WP_PlayerDashLeap( &cent->gent->client->ps ) )//or a dash in the air
 		&& (gent->s.number || cg.renderingThirdPerson) ) // looks dumb doing this with first peron mode on
 	{
 		//FIXME: debounce this
@@ -6047,6 +6092,52 @@ static void CG_SaberBladeBefore( const centity_t *cent, const vec3_t mover, int 
 	VectorAdd( oldTip, mover, oldTip );
 }
 
+/*
+===============
+CG_SaberArc
+
+The way a swinging blade came, cut into pieces: a tip moves along an arc, not straight from the
+old place to the new one. Fills in count + 1 bases and tips, the blade itself first.
+===============
+*/
+#define MAX_SABER_ARC	12
+static int CG_SaberArc( const vec3_t base, const vec3_t tip, const vec3_t oldBase, const vec3_t oldTip, vec3_t *bases, vec3_t *tips )
+{
+	vec3_t	dir, oldDir;
+	VectorSubtract( tip, base, dir );
+	VectorSubtract( oldTip, oldBase, oldDir );
+	const float length = VectorNormalize( dir );
+	const float oldLength = VectorNormalize( oldDir );
+	const float angle = acos( Com_Clamp( -1.0f, 1.0f, DotProduct( dir, oldDir ) ) );
+
+	int count = 1;
+	if ( angle < DEG2RAD( 170.0f ) )
+	{// further than that nobody knows which way it went
+		count = Com_Clampi( 1, MAX_SABER_ARC, (int)ceil( RAD2DEG( angle ) / 5.0f ) );
+	}
+
+	VectorCopy( base, bases[0] );
+	VectorCopy( tip, tips[0] );
+	for ( int i = 1; i < count; i++ )
+	{
+		const float f = (float)i / count;
+		const float w = sin( ( 1.0f - f ) * angle ) / sin( angle );
+		const float oldW = sin( f * angle ) / sin( angle );
+		vec3_t	between;
+
+		VectorScale( dir, w, between );
+		VectorMA( between, oldW, oldDir, between );
+		for ( int j = 0; j < 3; j++ )
+		{
+			bases[i][j] = base[j] + ( oldBase[j] - base[j] ) * f;
+		}
+		VectorMA( bases[i], length + ( oldLength - length ) * f, between, tips[i] );
+	}
+	VectorCopy( oldBase, bases[count] );
+	VectorCopy( oldTip, tips[count] );
+	return count;
+}
+
 void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t trail_muz, float lengthMax, float radius, saber_colors_t color, int rfx, qboolean doLight, saber_crystals_t crystals )
 {
 	vec3_t	dif, mid, blade_dir, end_dir, trail_dir, base_dir;
@@ -6397,13 +6488,25 @@ void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t
 		}
 		
 		
+		vec3_t	bases[MAX_SABER_ARC+1], tips[MAX_SABER_ARC+1], piece;
+		const int pieces = CG_SaberArc( blade_muz, blade_tip, trail_muz, trail_tip, bases, tips );
+		// every piece brings its own flare, so the glow gets as few of them as it can
+		const int glowStep = Com_Clampi( 1, pieces, (int)ceil( pieces * effectradius * 2.0f / end_len ) );
+
 		saber.renderfx = rfx;
-		if(end_len-(effectradius*AngleScale) > 0)
+		for ( int i = 0; i < pieces; i += glowStep )
 		{
+			VectorSubtract( tips[Q_min( i + glowStep, pieces )], tips[i], piece );
+			const float piece_len = VectorNormalize( piece );
+
+			if ( piece_len - ( effectradius * AngleScale ) <= 0 )
+			{
+				continue;
+			}
 			saber.radius = effectradius*AngleScale;
-			saber.saberLength = (end_len - (effectradius*AngleScale));
-			VectorMA( blade_tip, ((effectradius*AngleScale)/2), end_dir, saber.origin );
-			VectorCopy( end_dir, saber.axis[0] );
+			saber.saberLength = (piece_len - (effectradius*AngleScale));
+			VectorMA( tips[i], ((effectradius*AngleScale)/2), piece, saber.origin );
+			VectorCopy( piece, saber.axis[0] );
 			saber.reType = RT_SABER_GLOW;
 			saber.customShader = glow;
 			saber.shaderRGBA[0] = 0xff * effectalpha;
@@ -6422,9 +6525,6 @@ void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t
 		}
 		
 		// Do the hot core
-		VectorMA( blade_tip, end_len, end_dir, saber.origin );
-		VectorMA( blade_tip, -0.1f, end_dir, saber.oldorigin );
-		
 		saber.customShader = cgs.media.SaberEndShader;
 		if ( crystals & SABER_CRYSTAL_BLACK )
 		{
@@ -6458,8 +6558,17 @@ void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t
 		
 		saber.shaderTexCoord[0] = saber.shaderTexCoord[1] = 1.0f;
 		saber.shaderRGBA[0] = saber.shaderRGBA[1] = saber.shaderRGBA[2] = saber.shaderRGBA[3] = 0xff;
-		
-		cgi_R_AddRefEntityToScene( &saber );
+
+		// the picture narrows towards both its ends, so the lines overlap to make one even edge
+		for ( int i = 0; i == 0 || i + 3 <= pieces; i++ )
+		{
+			const int last = Q_min( i + 3, pieces );
+			VectorSubtract( tips[last], tips[i], piece );
+			saber.saberLength = VectorNormalize( piece );
+			VectorCopy( tips[last], saber.origin );
+			VectorMA( tips[i], -0.1f, piece, saber.oldorigin );
+			cgi_R_AddRefEntityToScene( &saber );
+		}
 	}
 }
 
@@ -7829,8 +7938,27 @@ else
 			fx->mVerts[3].ST[1] = 4.0f;
 			fx->mVerts[3].destST[0] = 4.0f;
 			fx->mVerts[3].destST[1] = 4.0f;
-			
-			FX_AddPrimitive( fx, 0 );
+
+			vec3_t	bases[MAX_SABER_ARC+1], tips[MAX_SABER_ARC+1];
+			const int pieces = CG_SaberArc( fx->mVerts[0].origin, fx->mVerts[1].origin, fx->mVerts[3].origin, fx->mVerts[2].origin, bases, tips );
+			for ( int i = 0; i < pieces; i++ )
+			{
+				CTrail *part = fx;
+				if ( i < pieces - 1 )
+				{
+					part = new CTrail;
+					part->mShader = fx->mShader;
+					part->SetFlags( FX_USE_ALPHA );
+					memcpy( part->mVerts, fx->mVerts, sizeof( part->mVerts ) );
+				}
+				VectorCopy( bases[i], part->mVerts[0].origin );
+				VectorCopy( tips[i], part->mVerts[1].origin );
+				VectorCopy( tips[i+1], part->mVerts[2].origin );
+				VectorCopy( bases[i+1], part->mVerts[3].origin );
+				part->mVerts[0].ST[0] = part->mVerts[1].ST[0] = 4.0f * i / pieces;
+				part->mVerts[2].ST[0] = part->mVerts[3].ST[0] = 4.0f * ( i + 1 ) / pieces;
+				FX_AddPrimitive( part, 0 );
+			}
 		}
 	
 		if ( (client->ps.saber[saberNum].saberFlags2&SFL2_NO_BLADE) )
@@ -8923,6 +9051,10 @@ SkipTrueView:
 			{
 				numSabers = 2;
 			}
+			if ( numSabers == 2 && WP_PlayerPistolInHand( cent->gent ) )
+			{//the pistol took the place of the second saber
+				numSabers = 1;
+			}
 			for ( int saberNum = 0; saberNum < numSabers; saberNum++ )
 			{
 				if ( cent->gent->client->ps.saberEventFlags&SEF_INWATER )
@@ -9120,7 +9252,7 @@ SkipTrueView:
 						&& (cent->gent->client->ps.saber[saberNum].blade[bladeNum].length > 0 || cent->gent->client->ps.saberInFlight) )
 					{
 						calcedMp = qtrue;
-						if (cent->gent->client->ps.saberAnimLevel == SS_KATARN)
+						if (cent->gent->client->ps.saberAnimLevel == SS_KATARN || WP_PlayerPistolInHand( cent->gent ))
 						{
 							calcedMp = qfalse;
 						}
@@ -9379,7 +9511,7 @@ SkipTrueView:
 						gi.G2API_GiveMeVectorFromMatrix( boltMatrix, NEGATIVE_Y, oldMD );
 					}
 				}
-				else if ((cent->gent->client->ps.saberAnimLevel == SS_KATARN)
+				else if ((cent->gent->client->ps.saberAnimLevel == SS_KATARN || WP_PlayerPistolInHand( cent->gent ))
 						 && cent->gent->s.weapon == WP_SABER
 						 && cent->gent->weaponModel[1]
 						 && cent->gent->weaponModel[1] != -1

@@ -502,10 +502,38 @@ void G_SpawnNoghriGasCloud( gentity_t *ent )
 extern void laserTrapStick( gentity_t *ent, vec3_t endpos, vec3_t normal );
 extern qboolean W_AccuracyLoggableWeapon( int weapon, qboolean alt_fire, int mod );
 extern cvar_t	*g_saberBlockDamage;
+extern cvar_t	*g_laserDamage;
 extern cvar_t	*g_saberBlockDebug;
 // Launch time of the shot the player returned with a perfect block. It changes when somebody
 // else reflects the shot, so the bonus never comes back at the player.
 static int perfectShotTime[MAX_GENTITIES];
+
+// Blaster shots of the player and of everybody else, without sniper rifles and anything that explodes
+static qboolean G_IsLaserShot( const gentity_t *missile )
+{
+	if ( ( missile->splashDamage && missile->splashRadius ) || missile->s.weapon == WP_TUSKEN_RIFLE )
+	{
+		return qfalse;
+	}
+	switch ( missile->methodOfDeath )
+	{
+	case MOD_BRYAR:
+	case MOD_BRYAR_ALT:
+	case MOD_BLASTER:
+	case MOD_BLASTER_ALT:
+	case MOD_BOWCASTER:
+	case MOD_BOWCASTER_ALT:
+	case MOD_REPEATER:
+	case MOD_DEMP2:
+	case MOD_FLECHETTE:
+	case MOD_EMPLACED:
+	case MOD_ENERGY:
+	case MOD_SEEKER:
+		return qtrue;
+	default:
+		return qfalse;
+	}
+}
 
 void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3_t normal, int hitLoc=HL_NONE )
 {
@@ -524,6 +552,10 @@ void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3
 			}
 
 			int damage = ent->damage;
+			if ( G_IsLaserShot( ent ) )
+			{
+				damage = (int)( damage * Q_max( g_laserDamage->value, 0.0f ) + 0.5f );
+			}
 			const qboolean perfectShot = (qboolean)( ent->owner && !ent->owner->s.number && other != ent->owner
 				&& perfectShotTime[ent->s.number] && perfectShotTime[ent->s.number] == ent->s.pos.trTime );
 			const int healthBefore = other->health;
@@ -558,9 +590,9 @@ void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3
 			G_Damage( other, ent, ent->owner, velocity,
 					impactPos, damage,
 					ent->dflags, ent->methodOfDeath, hitLoc);
-			if ( perfectShot && g_saberBlockDebug->integer )
+			if ( g_saberBlockDebug->integer )
 			{
-				gi.Printf( "perfect shot hit %d: damage %d instead of %d, health %d to %d\n", other->s.number, damage, ent->damage, healthBefore, other->health );
+				gi.Printf( "%sshot hit %d: damage %d instead of %d, health %d to %d\n", perfectShot ? "perfect " : "", other->s.number, damage, ent->damage, healthBefore, other->health );
 			}
 
 			if ( ent->s.weapon == WP_DEMP2 )
@@ -749,7 +781,8 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, int hitLoc=HL_NONE )
 		}
 	}
 	// player's manual saber block
-	if ( (other->contents&CONTENTS_LIGHTSABER) && other->owner && WP_ManualBlockEnabled( other->owner ) )
+	if ( other->owner && WP_ManualBlockEnabled( other->owner )
+		&& ( (other->contents&CONTENTS_LIGHTSABER) || other->s.number == other->owner->client->ps.saberEntityNum ) )
 	{
 		const manualBlock_t blocked = WP_ManualBlockMissileResult( ent );
 		if ( blocked > MANUALBLOCK_NONE )
@@ -1501,6 +1534,22 @@ void G_RunMissile( gentity_t *ent )
 					gi.trace( &tr, tr.endpos, ent->mins, ent->maxs, origin, tr.entityNum, ent->clipmask, G2_RETURNONHIT, 10 );
 				}
 			}
+		}
+
+		vec3_t	nearContact;
+		if ( WP_ManualBlockMissileResult( ent ) == MANUALBLOCK_NOT_USED
+			&& g_entities[0].inuse && g_entities[0].client
+			&& g_entities[0].client->ps.saberEntityNum > 0 && g_entities[0].client->ps.saberEntityNum < ENTITYNUM_WORLD
+			&& WP_ManualBlockNearShot( &g_entities[0], ent, ent->currentOrigin, tr.endpos, nearContact ) )
+		{//it would miss, but the player caught it
+			memset( &tr, 0, sizeof( tr ) );
+			for ( int i = 0; i < MAX_G2_COLLISIONS; i++ )
+			{
+				tr.G2CollisionMap[i].mEntityNum = -1;
+			}
+			tr.fraction = 0.5f;
+			tr.entityNum = g_entities[0].client->ps.saberEntityNum;
+			VectorCopy( nearContact, tr.endpos );
 		}
 
 		VectorCopy( tr.endpos, ent->currentOrigin );

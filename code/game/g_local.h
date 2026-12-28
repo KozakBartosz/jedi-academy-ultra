@@ -362,6 +362,7 @@ extern	game_export_t	globals;
 
 extern	cvar_t	*g_gravity;
 extern	cvar_t	*g_speed;
+extern	cvar_t	*g_playerSpeed;
 extern	cvar_t	*g_cheats;
 extern	cvar_t	*g_developer;
 extern	cvar_t	*g_knockback;

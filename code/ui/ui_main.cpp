@@ -644,6 +644,22 @@ static void UI_UpdateCameraStyle( void )
 	{
 		Cvar_Set( "ui_fovInfo", va( "%d", wholeFov ) );
 	}
+
+	const cvar_t *laser = Cvar_Get( "g_laserDamage", "1.5", CVAR_ARCHIVE );
+	const cvar_t *laserInfo = Cvar_Get( "ui_laserInfo", "", 0 );
+	const char *laserText = va( "x%.1f", laser->value );
+	if ( strcmp( laserText, laserInfo->string ) )
+	{
+		Cvar_Set( "ui_laserInfo", laserText );
+	}
+
+	const cvar_t *speed = Cvar_Get( "g_playerSpeed", "0.85", CVAR_ARCHIVE );
+	const cvar_t *speedInfo = Cvar_Get( "ui_speedInfo", "", 0 );
+	const char *speedText = va( "%d%%", (int)( speed->value * 100.0f + 0.5f ) );
+	if ( strcmp( speedText, speedInfo->string ) )
+	{
+		Cvar_Set( "ui_speedInfo", speedText );
+	}
 }
 
 #define	UI_FPS_FRAMES	4

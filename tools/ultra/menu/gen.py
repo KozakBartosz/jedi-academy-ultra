@@ -43,6 +43,7 @@ GAME=[
 ("Camera Height:","How high above your head the camera looks.","s","cg_thirdPersonVertOffset","16 0 40"),
 ("Camera Movement:","How closely the camera follows your moves.","m","cg_thirdPersonCameraDamp",'{ "Smooth" 0.15 "Normal" 0.3 "Quick" 0.6 "Instant" 1 }'),
 ("Swap Shoulder:","Key that moves the camera to the other shoulder.","b","swapshoulder",""),
+("Movement Speed:","How fast you run. Walking and enemies stay the same. 100% is the original.","s","g_playerSpeed","0.85 .5 1.5"),
 ("Crosshair Size:","How big the crosshair is.","s","cg_crosshairSize","24 8 48"),
 ("Status Display:","Health, armor, ammo and Force. Off gives a clean screen.","m","cg_drawStatus",OFF),
 ("Bodies Stay:","How long dead enemies stay. Forever can slow down big fights.","m","g_corpseRemovalTime",'{ "10 Seconds" 10 "1 Minute" 60 "5 Minutes" 300 "Forever" 0 }')]
@@ -52,8 +53,9 @@ COMBAT=[
 ("Blade Trail:","How long the streak of light behind a swinging blade is.","s","cg_saberTrailLength","22 5 50"),
 ("Kick:","Key that kicks, with any weapon.","b","+kick",""),
 ("Special Attack:","Key for the special lightsaber attack of your style. Uses the Force.","b","+saber_special",""),
-("Pistol with Saber:","Key that fires the pistol from your other hand. Only in the Katarn style.","b","+saber_pistol",""),
+("Pistol with Saber:","Key that draws a pistol in your other hand and fires it. Hold it to keep shooting.","b","+saber_pistol",""),
 ("Lightsaber Damage:","Realistic and Deadly make every hit count, for you and for enemies.","m","g_saberMoreRealistic",'{ "Normal" 0 "Realistic" 1 "Deadly" 2 }'),
+("Laser Damage:","How much blaster shots hurt you and enemies. Not sniper rifles or explosions. 1 is the original.","s","g_laserDamage","1.5 .5 3"),
 ("Realistic Cuts:","Lightsaber cuts limbs off where it hits.","m","g_dismemberRealistic",'{ @MENUS_OFF 0 "Killing Hits" 1 "Also Bodies" 2 }'),
 ("Saber Locks:","How often lightsabers lock in a duel.","m","g_saberLockRandomNess",'{ "Often" 0 "Normal" 2 "Rare" 8 }'),
 ("Force Recharge:","How fast the Force comes back.","m","g_forceRegenTime",'{ "Slow" 200 "Normal" 100 "Fast" 50 "Very Fast" 20 }'),
@@ -99,7 +101,7 @@ def items(GLOW,tab,ROWS):
 '''
     for i,r in enumerate(ROWS):
         c=r[3]
-        info='ui_fovInfo' if c=='cg_fov' else c+'Info' if c.endswith('Scale') else ''
+        info='ui_fovInfo' if c=='cg_fov' else 'ui_laserInfo' if c=='g_laserDamage' else 'ui_speedInfo' if c=='g_playerSpeed' else c+'Info' if c.endswith('Scale') else ''
         if not info: continue
         o+=f'''		itemDef
 		{{

@@ -255,6 +255,7 @@ vmCvar_t	cg_shadowCullDistance;
 vmCvar_t	cg_footsteps;
 vmCvar_t	cg_saberEntMarks;
 vmCvar_t	cg_saberSparks;
+vmCvar_t	cg_smoothLegs;
 vmCvar_t	cg_paused;
 vmCvar_t	cg_drawTimer;
 vmCvar_t	cg_drawFPS;
@@ -401,6 +402,7 @@ static cvarTable_t cvarTable[] = {
 	{ &cg_shadowCullDistance, "r_shadowRange", "1000", CVAR_ARCHIVE },
 	{ &cg_footsteps, "cg_footsteps", "3", CVAR_ARCHIVE  },//1 = sounds, 2 = sounds & effects, 3 = sounds, effects & marks, 4 = always
 	{ &cg_saberEntMarks, "cg_saberEntMarks", "1", CVAR_ARCHIVE  },
+	{ &cg_smoothLegs, "cg_smoothLegs", "80", 0  },//ms the legs of the player take to turn to where they walk, 0 = the original
 	{ &cg_saberSparks, "cg_saberSparks", "1", 0  },//sparks when a swing hits a wall: 0 = the original few, 2 = twice as many
 
 	{ &cg_draw2D, "cg_draw2D", "1", CVAR_ARCHIVE  },
@@ -1687,6 +1689,9 @@ static void CG_RegisterGraphics( void ) {
 			}
 		}
 	}
+
+	//the player can always draw a pistol next to the saber
+	CG_RegisterWeapon( WP_BLASTER_PISTOL );
 
 	//precache force power icons here
 /*	i = 0;

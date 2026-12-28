@@ -301,8 +301,9 @@ qboolean PM_CheckGrabWall( trace_t *trace )
 	if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) )
 	{//player
 		//only if we were in a longjump
-		if ( pm->ps->legsAnim != BOTH_FORCELONGLEAP_START
-			&& pm->ps->legsAnim != BOTH_FORCELONGLEAP_ATTACK )
+		if ( WP_PlayerDashLeap( pm->ps )
+			|| ( pm->ps->legsAnim != BOTH_FORCELONGLEAP_START
+				&& pm->ps->legsAnim != BOTH_FORCELONGLEAP_ATTACK ) )
 		{
 			return qfalse;
 		}
@@ -644,7 +645,7 @@ static void PM_Friction( void ) {
 				// if getting knocked back, no friction
 				if ( !(pm->ps->pm_flags & PMF_TIME_KNOCKBACK) && !(pm->ps->pm_flags & PMF_TIME_NOFRICTION) )
 				{
-					if ( pm->ps->legsAnim == BOTH_FORCELONGLEAP_START
+					if ( ( pm->ps->legsAnim == BOTH_FORCELONGLEAP_START && !WP_PlayerDashLeap( pm->ps ) )
 						|| pm->ps->legsAnim == BOTH_FORCELONGLEAP_ATTACK
 						|| pm->ps->legsAnim == BOTH_FORCELONGLEAP_LAND )
 					{//super forward jump
@@ -1128,7 +1129,7 @@ static qboolean PM_CheckJump( void )
 	{
 		if ( pm->ps->gravity > 0 )
 		{//can't do this in zero-G
-			if ( pm->ps->legsAnim == BOTH_FORCELONGLEAP_START
+			if ( ( pm->ps->legsAnim == BOTH_FORCELONGLEAP_START && !WP_PlayerDashLeap( pm->ps ) )
 				|| pm->ps->legsAnim == BOTH_FORCELONGLEAP_ATTACK
 				|| pm->ps->legsAnim == BOTH_FORCELONGLEAP_LAND )
 			{//in the middle of a force long-jump
@@ -3755,6 +3756,10 @@ int PM_GetLandingAnim( void )
 		break;
 	case BOTH_FORCELONGLEAP_START:
 	case BOTH_FORCELONGLEAP_ATTACK:
+		if ( WP_PlayerDashLeap( pm->ps ) )
+		{
+			return BOTH_FORCELAND1;
+		}
 		return BOTH_FORCELONGLEAP_LAND;
 		break;
 	case BOTH_WALL_RUN_LEFT://#
@@ -8204,6 +8209,14 @@ static void PM_Footsteps( void )
 	// if not trying to move
 	if ( !pm->cmd.forwardmove && !pm->cmd.rightmove )
 	{
+		if ( !pm->ps->clientNum
+			&& pm->xyspeed > 20.0f
+			&& !( pm->ps->pm_flags & PMF_DUCKED )
+			&& PM_WalkingAnim( pm->ps->legsAnim )
+			&& WP_SaberGuardPose( pm->gent ) )
+		{//changing direction, don't stop the legs for a moment between the keys
+			return;
+		}
 		if ( pm->gent && pm->gent->client && pm->gent->client->NPC_class == CLASS_ATST )
 		{
 			if ( !PM_AdjustStandAnimForSlope() )
@@ -9283,8 +9296,50 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		return;
 	}
 
+	if ( ( newMove == LS_READY || PM_SaberInReturn( newMove ) )
+		&& ( PM_SaberInReflect( pm->ps->saberMove ) || PM_SaberInParry( pm->ps->saberMove ) )
+		&& WP_ManualBlockEnabled( pm->gent ) )
+	{
+		float yaw, pitch;
+		if ( pm->ps->SaberActive() && WP_ManualBlockTurn( pm->gent, &yaw, &pitch ) )
+		{//keep the blade there for a moment
+			return;
+		}
+		if ( WP_SaberGuardPose( pm->gent ) )
+		{//still blocking, go straight back to the guard without the twirl
+			newMove = LS_READY;
+		}
+	}
+
 	setflags = saberMoveData[newMove].animSetFlags;
 	anim = saberMoveData[newMove].animToUse;
+	int blendTime = saberMoveData[newMove].blendTime;
+
+	if ( PM_SaberInReflect( newMove ) && WP_ManualBlockEnabled( pm->gent ) )
+	{
+		if ( !WP_ManualBlockNewPose( pm->gent ) && pm->ps->saberMove == newMove )
+		{//let the move play to the end
+			return;
+		}
+		blendTime = 100;
+		if ( WP_ManualBlockStrongPose( pm->gent ) )
+		{//perfect block, swing at the shot
+			anim = anim == BOTH_P1_S1_BR ? BOTH_K1_S1_BR : BOTH_K1_S1_T_ + ( anim - BOTH_P1_S1_T_ );
+		}
+		else if ( newMove == LS_REFLECT_LR )
+		{//these two point the blade to the other side
+			anim = BOTH_P1_S1_BL;
+		}
+		else if ( newMove == LS_REFLECT_LL )
+		{
+			anim = BOTH_P1_S1_BR;
+		}
+	}
+	else if ( ( newMove == LS_PARRY_UR || newMove == LS_PARRY_UL ) && WP_ManualBlockEnabled( pm->gent ) )
+	{//point the blade at the other saber, not away from it
+		anim = newMove == LS_PARRY_UR ? BOTH_P1_S1_TL : BOTH_P1_S1_TR;
+		blendTime = 100;
+	}
 
 	if ( (pm->ps->eFlags&EF_HELD_BY_WAMPA) )
 	{//no anim
@@ -9312,9 +9367,10 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	{
 		if ( WP_SaberGuardPose( pm->gent ) )
 		{
-			const int guardSide = WP_ManualBlockSide( pm->gent );
+			const int guardSide = WP_ManualBlockPoseSide( pm->gent );
 
 			manualBlocking = qtrue;
+			blendTime = 250;
 			if ( !pm->ps->SaberActive() )
 			{//turn on all blades and sabers if none are currently on
 				pm->ps->SaberActivate();
@@ -9663,7 +9719,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 	}
 	if (anim!=-1)
 	{
-		PM_SetAnim( pm, parts, anim, setflags, saberMoveData[newMove].blendTime );
+		PM_SetAnim( pm, parts, anim, setflags, blendTime );
 	}
 
 	if ( pm->ps->torsoAnim == anim )
@@ -12202,6 +12258,7 @@ void PM_WeaponLightsaber(void)
 		&& !pm->ps->dualSabers
 		&& pm->gent
 		&& pm->gent->weaponModel[1]
+		&& !WP_PlayerPistolInHand( pm->gent )
 		&& pm->ps->saberAnimLevel != SS_KATARN)
 	{//holding scepter in left hand, use dual style
 		pm->ps->saberAnimLevel = SS_DUAL;

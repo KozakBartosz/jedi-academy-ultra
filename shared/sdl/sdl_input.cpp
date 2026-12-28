@@ -931,11 +931,11 @@ static void IN_ProcessEvents( void )
 
 			case SDL_QUIT:
 #ifdef __APPLE__
-				// Command is a game key, so Cmd+W and Cmd+Q must not close the game while playing.
+				// Command is a game key, so Cmd+W and Cmd+Q must not close the game while playing or loading.
 				// They still work in the menus.
 				// It may be up again already when this event gets here.
 				if ( ( ( SDL_GetModState() & KMOD_GUI ) || ( commandUp && SDL_GetTicks() - commandUp < 500 ) ) &&
-					( cls.state == CA_ACTIVE || cls.state == CA_CINEMATIC ) && !Key_GetCatcher() )
+					cls.state > CA_DISCONNECTED && ( cls.state < CA_ACTIVE || !Key_GetCatcher() ) )
 					break;
 #endif
 				Sys_LogEnd( "window closed" );

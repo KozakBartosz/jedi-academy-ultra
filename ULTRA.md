@@ -18,10 +18,17 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 
 **Walka** (zakładka Combat)
 - ręczny blok mieczem pod prawym przyciskiem, najlepszy tuż przed trafieniem,
+- idealny blok sięga też po strzały przelatujące obok (`g_saberBlockReach`), a miecz i ciało obracają się w stronę strzału albo ostrza przeciwnika,
+- unik: blok + kierunek + skok, także raz w locie (wtedy dłuższy, z ciałem położonym w kierunku skoku); im wyższy poziom Skoku Mocy, tym mocniejszy; kosztuje 15 Mocy, bez niej jest dużo słabszy (`g_dash`, `g_dashSpeed`, `g_dashForce`, `g_dashPause`),
+- płynniejszy obrót nóg gracza (`cg_smoothLegs`: czas w ms, 0 jak w oryginale),
 - trzymany blok zatrzymuje 60% obrażeń od błyskawic (`g_saberBlockLightning`),
 - snop iskier i mocny dźwięk przy ciosie w ścianę, a z błyskiem przy trafieniu przeciwnika (`cg_saberSparks`: 0 jak w oryginale, 1, 2 podwójnie),
+- smuga za machającym mieczem ma zaokrągloną krawędź, po łuku (`CG_SaberArc`),
+- bieg gracza zwolniony do 85% oryginału, chodzenie i wrogowie bez zmian (suwak w Gameplay, `g_playerSpeed`),
+- obrażenia od laserów x1,5, dla gracza i wrogów, bez snajperek i wybuchów (suwak, `g_laserDamage`),
 - rzut mieczem o dwóch ostrzach (`g_saberThrowStaff`),
-- kopnięcie z każdą bronią, osobne klawisze na atak specjalny i pistolet.
+- kopnięcie z każdą bronią, osobne klawisze na atak specjalny,
+- pistolet w lewej ręce pod osobnym klawiszem (T): działa z każdym mieczem i stylem, sam się wyciąga i chowa.
 
 ## Gdzie co jest
 

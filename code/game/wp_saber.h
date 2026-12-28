@@ -488,13 +488,20 @@ typedef enum
 
 void WP_PlayerActionKey( playerAction_t action, qboolean down );
 void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd );
+qboolean WP_PlayerDashLeap( const playerState_t *ps );
 qboolean WP_PlayerKickWanted( const gentity_t *self );
 void WP_PlayerKickDone( void );
 qboolean WP_PlayerSpecialWanted( const gentity_t *self );
+qboolean WP_PlayerPistolInHand( gentity_t *self );
 qboolean WP_ManualBlockEnabled( gentity_t *self );
 int WP_ManualBlockSide( gentity_t *self );
+int WP_ManualBlockPoseSide( gentity_t *self );
+qboolean WP_ManualBlockTurn( const gentity_t *self, float *yaw, float *pitch );
+qboolean WP_ManualBlockStrongPose( const gentity_t *self );
+qboolean WP_ManualBlockNewPose( const gentity_t *self );
 qboolean WP_SaberGuardPose( gentity_t *self );
 manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
+qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
 manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile );
 
 #endif	// __WP_SABER_H
