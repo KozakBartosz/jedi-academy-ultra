@@ -1024,7 +1024,8 @@ enum ssrClass_t
 	SSRCLASS_GROUND,	// leaves, grass, dirt
 	SSRCLASS_COUNT,
 
-	SSRCLASS_LINES = 9	// not a surface, see SSRFILL_LINES
+	SSRCLASS_LINES = 9,	// not a surface, see SSRFILL_LINES
+	SSRCLASS_MARK = 10	// scorch marks and other decals, only noted in the mask
 };
 
 enum ssrFill_t
@@ -1036,6 +1037,7 @@ enum ssrFill_t
 
 struct shader_s;
 AlphaTestType R_SSRCutout( const struct shader_s *sh, const shaderStage_t *stage );
+shaderStage_t *R_SSRMarkStage( const struct shader_s *sh );
 
 typedef struct shader_s {
 	char		name[MAX_QPATH];		// game path, including extension
@@ -1471,6 +1473,7 @@ typedef enum
 	UNIFORM_CUBEMAP,
 	UNIFORM_ENVBRDFMAP,
 	UNIFORM_CUBEMAPOLD,
+	UNIFORM_SCENEMAP,
 
 	UNIFORM_SCREENIMAGEMAP,
 	UNIFORM_SCREENDEPTHMAP,
@@ -2595,6 +2598,7 @@ typedef struct trGlobals_s {
 	image_t					*pointShadowArrayImage;
 	image_t                 *screenSsaoImage;
 	image_t                 *ssrMaskImage;
+	image_t                 *ssrSceneImage;	// before smoke, flashes and everything else see-through
 	image_t                 *ssrDepthImage;
 	image_t                 *ssrImage[2];
 	image_t                 *ssrInfoImage;
@@ -2627,6 +2631,7 @@ typedef struct trGlobals_s {
 	FBO_t					*sunShadowFbo[3];
 	FBO_t					*screenSsaoFbo;
 	FBO_t					*ssrMaskFbo;
+	FBO_t					*ssrSceneFbo;
 	FBO_t					*ssrDepthFbo;
 	FBO_t					*ssrFbo[2];
 	FBO_t					*sceneColorFbo;

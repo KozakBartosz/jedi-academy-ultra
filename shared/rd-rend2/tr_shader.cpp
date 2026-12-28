@@ -4117,6 +4117,20 @@ AlphaTestType R_SSRCutout( const shader_t *sh, const shaderStage_t *stage )
 	return ALPHA_TEST_NONE;
 }
 
+// Scorch marks: the stage that darkens the wall, or null if this is no mark
+shaderStage_t *R_SSRMarkStage( const shader_t *sh )
+{
+	if (sh->sort != SS_DECAL || !sh->polygonOffset)
+		return nullptr;
+	for (int i = 0; i < MAX_SHADER_STAGES; i++)
+	{
+		if (sh->stages[i] && sh->stages[i]->active && sh->stages[i]->bundle[0].image[0] &&
+			(sh->stages[i]->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA)
+			return sh->stages[i];
+	}
+	return nullptr;
+}
+
 static bool R_ShaderNameHas( const char *const *words )
 {
 	for (; *words; words++)
@@ -4305,6 +4319,14 @@ static void R_ClassifyShaderForSSR( void )
 	{
 		shader.ssrClass = SSRCLASS_STONE;
 		shader.ssrReflectivity = MIN(shader.ssrReflectivity, 0.16f);
+	}
+
+	// the crystal cave is wet, walls included. 0.54 is a value of its own, see WET in ssr.glsl
+	if (Q_stristr(shader.name, "textures/rift/") ||
+		(!model && shader.ssrReflectivity > 0.0f && Q_stristr(tr.worldName, "t3_rift")))
+	{
+		shader.ssrClass = SSRCLASS_STONE;
+		shader.ssrReflectivity = 0.54f;
 	}
 }
 

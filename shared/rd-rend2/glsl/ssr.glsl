@@ -14,7 +14,9 @@ uniform sampler2D u_TextureMap;     // SSR_TRACE: scene colour, the others: refl
 uniform sampler2D u_ScreenImageMap; // mask: octahedral normal, linear depth, class + reflectivity
 uniform sampler2D u_ScreenDepthMap; // SSR_TRACE: raw scene depth including saber blades, the others: mask.zw of each reflection
 
-uniform vec4 u_Color;               // x: strength, z: debug
+uniform sampler2D u_SceneMap;       // the scene without smoke, flashes and sabers: what surfaces themselves look like
+
+uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, z: debug
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 
 layout(std140) uniform Camera
@@ -37,11 +39,18 @@ vec2 ToTexture(vec2 uv)
 	return clamp(uv, vec2(0.0), vec2(1.0)) * u_NormalScale.xy + u_NormalScale.zw;
 }
 
-// never filtered, the class in w must not be blended
-vec4 Mask(vec2 uv)
+// never filtered, the class in w must not be blended. The depth in z is negative on scorch marks
+vec4 RawMask(vec2 uv)
 {
 	ivec2 size = textureSize(u_ScreenImageMap, 0);
 	return texelFetch(u_ScreenImageMap, clamp(ivec2(ToTexture(uv) * vec2(size)), ivec2(0), size - 1), 0);
+}
+
+vec4 Mask(vec2 uv)
+{
+	vec4 mask = RawMask(uv);
+	mask.z = abs(mask.z);
+	return mask;
 }
 
 vec3 DecodeNormal(vec2 e)
@@ -206,23 +215,28 @@ float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLengt
 // What a matte surface sees where the ray finds nothing on the screen: about as
 // much light as falls on it, which its own brightness gives away, mostly from above.
 // Follows shadows and saber light by itself.
-vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir)
+vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir, float shine)
 {
-	vec2 texel = 1.0 / vec2(textureSize(u_TextureMap, 0));
-	vec3 light = textureLod(u_TextureMap, ToTexture(uv), 0.0).rgb;
+	vec2 texel = 1.0 / vec2(textureSize(u_SceneMap, 0));
+	vec3 light = textureLod(u_SceneMap, ToTexture(uv), 0.0).rgb;
 	float own = dot(light, vec3(0.2126, 0.7152, 0.0722));
-	float total = 1.0;
+	// a scorch mark says nothing about the light, neither here nor next to it: that made
+	// dark rings around shots. The mark gets what the floor around it does.
+	bool onMark = RawMask(uv).z < 0.0;
+	vec3 here = light;
+	float total = onMark ? 0.0 : 1.0;
+	light *= total;
 	for (int i = 0; i < 4; i++)
 	{
 		float a = float(i) * 1.5707963 + 0.4;
-		vec2 tap = uv + vec2(cos(a), sin(a)) * texel * ((i & 1) == 0 ? 7.0 : 15.0);
-		vec4 m = Mask(tap);
+		vec2 tap = uv + vec2(cos(a), sin(a)) * texel * ((i & 1) == 0 ? 7.0 : 15.0) * (onMark ? 3.0 : 1.0);
+		vec4 m = RawMask(tap);
 		if (floor(m.w) != floor(mask.w) || abs(m.z - mask.z) > mask.z * 0.1 + 8.0)
 			continue;
-		light += textureLod(u_TextureMap, ToTexture(tap), 0.0).rgb;
+		light += textureLod(u_SceneMap, ToTexture(tap), 0.0).rgb;
 		total += 1.0;
 	}
-	light /= total;
+	light = total > 0.0 ? light / total : here;
 	// leaves shine on top, not in the dark gaps between them
 	if (mask.w > 3.0)
 	{
@@ -232,7 +246,7 @@ vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir)
 	// saber glow in front of the surface is not light falling on it
 	light /= 1.0 + 1.5 * dot(light, vec3(0.2126, 0.7152, 0.0722));
 	// most of the texture's own colour goes, the light's tint stays a little
-	light = mix(vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), light, mask.w < 3.0 ? 0.8 : 0.4);
+	light = mix(vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), light, mask.w < 3.0 || shine < 10.0 ? 0.8 : 0.4);
 	// its own brightness says too little about the light on a dark stone wall
 	if (mask.w > 3.0 && mask.w < 4.0)
 		light *= 1.0 + 1.5 * exp(-12.0 * dot(light, vec3(0.2126, 0.7152, 0.0722)));
@@ -248,7 +262,7 @@ vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir)
 	glint = max(glint - flatGlint, 0.0) + (ground ? 0.10 : 0.35) * min(glint, flatGlint);
 	if (mask.w < 3.0)
 		return light * (0.2 + 1.2 * up * up + glint);
-	return light * (0.1 + 0.6 * up * up + (ground ? 38.0 : 16.0) * glint);
+	return light * (0.1 + 0.6 * up * up + (ground ? 38.0 : shine) * glint);
 }
 
 // A polished floor is no mirror: the further away the reflected thing, the wider the
@@ -344,22 +358,31 @@ void main()
 	bool object = textured && !rough && reflectivity > 0.87;
 	bool glass = surfaceClass > 0.5 && surfaceClass < 1.5 && reflectivity > 0.9;
 	float slab = rough && !ground ? smoothstep(0.93, 0.98, reflectivity) * smoothstep(0.7, 0.95, normal.z) : 0.0;
+	// WET: rock and floors of the crystal cave, 0.54 in tr_shader.cpp times 1.8 in ssrmask.glsl
+	bool wet = rough && !ground && abs(reflectivity - 0.972) < 0.006;
 
 	// no normal maps in the old art, so take the relief from the texture itself:
 	// brighter is higher
 	if (textured)
 	{
 		// the texture is magnified up close, look further apart there
-		vec2 px = clamp(450.0 / mask.z, 1.5, 5.0) / vec2(textureSize(u_TextureMap, 0));
+		vec2 px = clamp(450.0 / mask.z, 1.5, 5.0) / vec2(textureSize(u_SceneMap, 0));
 		vec2 uv = ToTexture(var_TexCoords);
 		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-		float hx = log2((dot(textureLod(u_TextureMap, uv + vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004) /
-						(dot(textureLod(u_TextureMap, uv - vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004));
-		float hy = log2((dot(textureLod(u_TextureMap, uv + vec2(0.0, px.y), 0.0).rgb, luma) + 0.004) /
-						(dot(textureLod(u_TextureMap, uv - vec2(0.0, px.y), 0.0).rgb, luma) + 0.004));
+		float hx = log2((dot(textureLod(u_SceneMap, uv + vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004) /
+						(dot(textureLod(u_SceneMap, uv - vec2(px.x, 0.0), 0.0).rgb, luma) + 0.004));
+		float hy = log2((dot(textureLod(u_SceneMap, uv + vec2(0.0, px.y), 0.0).rgb, luma) + 0.004) /
+						(dot(textureLod(u_SceneMap, uv - vec2(0.0, px.y), 0.0).rgb, luma) + 0.004));
 		vec3 slope = -normalize(u_ViewLeft) * clamp(hx, -2.0, 2.0) + normalize(u_ViewUp) * clamp(hy, -2.0, 2.0);
 		slope -= normal * dot(slope, normal);
-		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(0.25, 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
+		// a black mark is no hole
+		vec2 reach = px + 1.0 / vec2(textureSize(u_SceneMap, 0));
+		reach /= u_NormalScale.xy;
+		if (min(min(RawMask(var_TexCoords + vec2(reach.x, 0.0)).z, RawMask(var_TexCoords - vec2(reach.x, 0.0)).z),
+				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
+				RawMask(var_TexCoords).z)) < 0.0)
+			slope = vec3(0.0);
+		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(0.25, wet ? 0.16 : 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
 		if (dot(viewDir, normal) > -0.02)
 			normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
 	}
@@ -374,16 +397,16 @@ void main()
 		float r = noise.y * smoothstep(-0.05, 0.35, -dot(viewDir, normal));
 		vec3 t = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
 		vec3 b = cross(normal, t);
-		normal = normalize(normal + (t * cos(a) + b * sin(a)) * r * (ground ? 0.10 : (rough ? mix(0.07, 0.020, slab) : 0.035)));
+		normal = normalize(normal + (t * cos(a) + b * sin(a)) * r * (ground ? 0.10 : (rough ? mix(wet ? 0.04 : 0.07, 0.020, slab) : 0.035)));
 	}
 
 	vec3 dir = reflect(viewDir, normal);
 
 	float cosTheta = clamp(-dot(viewDir, normal), 0.0, 1.0);
-	float f0 = surfaceClass < 0.5 ? 0.30 : (ground ? 0.28 : (rough ? mix(0.20, 0.35, slab) : 0.35));
+	float f0 = surfaceClass < 0.5 ? 0.30 : (ground ? 0.28 : (rough ? mix(wet ? 0.35 : 0.20, wet ? 0.45 : 0.35, slab) : 0.35));
 	float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosTheta, 3.0);
 	// how much each kind of surface shows: water and stone a lot, plants only a hint
-	float gain = surfaceClass < 0.5 ? 3.0 : (ground ? 0.35 : (rough ? 3.0 : (object ? 2.0 : (textured ? 1.3 : (glass ? 2.5 : 1.0)))));
+	float gain = surfaceClass < 0.5 ? 3.0 : (ground ? 0.35 : (rough ? (wet ? 4.5 : 3.0) : (object ? 2.0 : (textured ? 1.3 : (glass ? 2.5 : 1.0)))));
 
 	vec2 hitUV;
 	if (fresnel * reflectivity * gain * u_Color.x < 0.004)
@@ -397,7 +420,9 @@ void main()
 
 	if (textured)
 	{
-		color = mix(min(Surroundings(var_TexCoords, mask, viewDir, sheenDir, flatDir), vec3(4.0)), color, weight);
+		color = mix(min(Surroundings(var_TexCoords, mask, viewDir, sheenDir, flatDir,
+			// wet rock mirrors a lot already, more would turn its floors white
+			wet ? mix(6.0, 1.5, slab) : 16.0), vec3(4.0)), color, weight);
 		weight = 1.0;
 	}
 	else if (surfaceClass < 0.5)
@@ -412,6 +437,14 @@ void main()
 	float alpha = clamp(weight * fresnel * reflectivity * gain * u_Color.x, 0.0,
 		// more would hide the detail painted on a model
 		surfaceClass < 0.5 ? 0.92 : (object ? 0.22 : 1.0));
+	// dark smoke in front hides the reflection as well
+	if (surfaceClass > 0.5 && !glass)
+	{
+		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+		vec2 uv = ToTexture(var_TexCoords);
+		alpha *= min((dot(textureLod(u_TextureMap, uv, 0.0).rgb, luma) + 0.0005) /
+			(dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.0005), 1.0);
+	}
 	// on matte surfaces the sheen adds to the texture instead of hiding it
 	out_Color = vec4(color * alpha, rough ? alpha * mix(0.25, 0.75, slab) : (textured ? alpha * 0.7 : (glass ? alpha * 0.5 : alpha)));
 }
@@ -507,6 +540,14 @@ void main()
 		glint *= 1.0 - smoothstep(0.25, 0.60, flatDir.z);
 		vec3 mirrored = out_Color.rgb / out_Color.a;
 		out_Color.rgb += (mirrored * 4.0 + vec3(0.10, 0.12, 0.13)) * glint * min(u_Color.x * 2.0, 1.0);
+	}
+
+	// It covers the surface, not the flashes and sparks in front, so take away only from the
+	// surface. Water and glass are see-through themselves and not in u_SceneMap.
+	if (u_Color.y > 0.5 && surfaceClass > 0.5 && !(surfaceClass < 1.5 && fract(mask.w) > 0.9))
+	{
+		out_Color.rgb -= out_Color.a * textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb;
+		out_Color.a = 0.0;
 	}
 
 	if (u_Color.z > 1.5)

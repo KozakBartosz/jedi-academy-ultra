@@ -5,14 +5,16 @@
 set -e
 . ${0:A:h}/lib.sh
 gra_dziala && { echo "Gra juz dziala, najpierw ja zamknij."; exit 1 }
-T=$R/build/test; H=$T/dom; mkdir -p $H/base $H/jaenhanced/saves
+T=$R/build/test; H=$T/dom; mkdir -p $H/base $H/jaenhanced/saves $H/jaenhanced/screenshots; find $H/jaenhanced/screenshots -name "shot*.jpg" -delete
 for p in "$GRA"/base/*.pk3; do ln -sf "$p" $H/base/; done
 for p in "$GRA"/jaenhanced/*.pk3; do ln -sf "$p" $H/jaenhanced/; done
 cp "$GRA/jaenhanced/jaenhanced_sp.cfg" $H/jaenhanced/
 cp $R/tools/ultra/testy/*.cfg $H/jaenhanced/
 rm -rf "$T/Ultra.app"; cp -Rc "$APP" "$T/Ultra.app"; wgraj "$T/Ultra.app"
 cmd=devmap
-if [ -f "$GRA/jaenhanced/saves/$2.sav" ]; then cmd=load; cp "$GRA/jaenhanced/saves/$2.sav" $H/jaenhanced/saves/; fi
+# zapis z gry albo wlasny testowy z build/test/dom/jaenhanced/saves
+if [ -f "$GRA/jaenhanced/saves/$2.sav" ]; then cp "$GRA/jaenhanced/saves/$2.sav" $H/jaenhanced/saves/; fi
+if [ -f "$H/jaenhanced/saves/$2.sav" ]; then cmd=load; fi
 c=${1:t:r}; m=$2; shift 2
 "$T/Ultra.app/Contents/MacOS/ja_enhanced.arm64" +set fs_homepath $H +set fs_basepath $H "$@" +$cmd $m +exec $c.cfg </dev/null >$T/log.txt 2>&1 &
 g=$!; for i in {1..150}; do kill -0 $g 2>/dev/null || break; sleep 1; done

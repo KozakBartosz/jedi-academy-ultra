@@ -2136,6 +2136,13 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 	// grates: the holes do not reflect
 	shaderStage_t *cutout = nullptr;
 	AlphaTestType cutoutType = ALPHA_TEST_NONE;
+	const bool mark = !lines && input->shader->ssrReflectivity <= 0.0f;
+	if (mark)
+	{
+		cutout = R_SSRMarkStage(input->shader);
+		if (!cutout)
+			return;
+	}
 	for (int i = 0; i < input->numPasses && !lines && !cutout; i++)
 	{
 		if (!input->xstages[i])
@@ -2145,7 +2152,7 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 			cutout = input->xstages[i];
 	}
 	const vec4_t color = {
-		lines ? (float)SSRCLASS_LINES : (float)input->shader->ssrClass,
+		lines ? (float)SSRCLASS_LINES : (mark ? (float)SSRCLASS_MARK : (float)input->shader->ssrClass),
 		lines ? 0.0f : input->shader->ssrReflectivity * r_ssrSurface[input->shader->ssrClass]->value,
 		fmodf(backEnd.refdef.floatTime, 3600.0f),
 		(float)cutoutType
@@ -2183,6 +2190,8 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 	else
 	{
 		item.renderState.stateBits = GLS_POLYGON_OFFSET_FILL;
+		if (mark) // the surface below stays, only the depth gets a sign
+			item.renderState.stateBits |= GLS_REDMASK_FALSE | GLS_GREENMASK_FALSE | GLS_ALPHAMASK_FALSE;
 		item.renderState.cullType = RB_GetCullType(
 			&backEnd.viewParms, backEnd.currentEntity, input->shader->cullType);
 	}
@@ -2198,7 +2207,7 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 
 	RB_FillDrawCommand(item.draw, GL_TRIANGLES, 1, input);
 
-	RB_AddDrawItem(backEndData->currentPass, RB_CreateSortKey(item, 0, 1), item);
+	RB_AddDrawItem(backEndData->currentPass, RB_CreateSortKey(item, 0, mark ? 2 : 1), item);
 }
 
 /*

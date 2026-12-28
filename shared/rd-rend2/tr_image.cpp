@@ -3591,6 +3591,9 @@ void R_CreateBuiltinImages( void ) {
 	tr.ssrMaskImage = R_CreateImage(
 		"*ssrMask", NULL, width, height, IMGTYPE_COLORALPHA,
 		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
+	tr.ssrSceneImage = R_CreateImage(
+		"*ssrScene", NULL, width, height, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 	tr.ssrDepthImage = R_CreateImage(
 		"*ssrDepth", NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
 		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_R32F);
@@ -3884,6 +3887,7 @@ void R_UpdateRenderSize( void )
 	resize(tr.temporalResolveImage, 100);
 	resize(tr.historyImage, 100);
 	resize(tr.ssrMaskImage, 100);
+	resize(tr.ssrSceneImage, 100);
 	resize(tr.ssrDepthImage, depthPercent);
 	resize(tr.ssrInfoImage, ssrPercent);
 	for (int i = 0; i < 2; i++)

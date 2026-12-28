@@ -63,6 +63,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_CubeMap",    GLSL_INT, 1 },
 	{ "u_EnvBrdfMap", GLSL_INT, 1 },
 	{ "u_CubeMapOld", GLSL_INT, 1 },
+	{ "u_SceneMap", GLSL_INT, 1 },
 
 	{ "u_ScreenImageMap", GLSL_INT, 1 },
 	{ "u_ScreenDepthMap", GLSL_INT, 1 },
@@ -2348,6 +2349,7 @@ static int GLSL_LoadGPUProgramSSR(
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCREENDEPTHMAP, 2);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAP, 3);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAPOLD, 4);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCENEMAP, 5);
 		qglUseProgram(0);
 
 		GLSL_FinishGPUShader(&tr.ssrShader[i]);

@@ -1447,7 +1447,8 @@ static void RB_SubmitDrawSurfsForSSR(
 		}
 		else if (surfaceType != SF_FACE && surfaceType != SF_GRID &&
 				surfaceType != SF_TRIANGLES && surfaceType != SF_VBO_MESH &&
-				surfaceType != SF_MDV && surfaceType != SF_VBO_MDVMESH)
+				surfaceType != SF_MDV && surfaceType != SF_VBO_MDVMESH &&
+				surfaceType != SF_POLY)
 		{
 			continue;
 		}
@@ -1461,10 +1462,12 @@ static void RB_SubmitDrawSurfsForSSR(
 		if (lines)
 		{
 			if (entityNum == REFENTITYNUM_WORLD ||
-				backEnd.refdef.entities[entityNum].e.reType != RT_LINE)
+				backEnd.refdef.entities[entityNum].e.reType != RT_LINE ||
+				// blaster bolts are lines too, but wide: their whole square became solid
+				!Q_stristr(shader->name, "saber"))
 				continue;
 		}
-		else if (shader->ssrReflectivity <= 0.0f)
+		else if (surfaceType == SF_POLY ? !R_SSRMarkStage(shader) : shader->ssrReflectivity <= 0.0f)
 		{
 			continue;
 		}
@@ -2388,8 +2391,7 @@ static float RB_UpdateWaterCubemap()
 	return elapsed / (float)fadeTime;
 }
 
-// depthCopied: RB_RenderGTAO has already filled tr.ssrDepthFbo
-static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCopied )
+static bool RB_SSRWanted( drawSurf_t *drawSurfs, int numDrawSurfs )
 {
 	if (!r_ssr->integer || !tr.renderFbo || tr.msaaResolveFbo ||
 		backEnd.framePostProcessed ||
@@ -2402,15 +2404,21 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 		return false;
 	}
 
-	bool anyReflective = false;
-	for (int i = 0; i < numDrawSurfs && !anyReflective; i++)
+	for (int i = 0; i < numDrawSurfs; i++)
 	{
 		shader_t *shader;
 		int entityNum, cubemapIndex, postRender;
 		R_DecomposeSort(drawSurfs[i].sort, &entityNum, &shader, &cubemapIndex, &postRender);
-		anyReflective = shader->ssrReflectivity > 0.0f;
+		if (shader->ssrReflectivity > 0.0f)
+			return true;
 	}
-	if (!anyReflective)
+	return false;
+}
+
+// depthCopied: RB_RenderGTAO has already filled tr.ssrDepthFbo
+static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCopied )
+{
+	if (!RB_SSRWanted(drawSurfs, numDrawSurfs))
 		return false;
 
 	// which pixels reflect, and how
@@ -2468,6 +2476,7 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 		cubemapInfo[i][3] = i == 0 ? cubemapFade : 1.0f - cubemapFade;
 		GL_BindToTMU(cubemaps[i]->image, 3 + i);
 	}
+	GL_BindToTMU(tr.ssrSceneImage, 5);
 	GLSL_BindProgram(&tr.ssrShader[0]);
 	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPINFO, cubemapInfo[0]);
 	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPOLDINFO, cubemapInfo[1]);
@@ -2538,7 +2547,10 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
 
 	if (ssr)
 	{
-		const vec4_t parms = { r_ssrStrength->value, 0.0f, (float)r_ssrDebug->integer, 0.0f };
+		// without HDR the target can't take the negative values that need
+		const vec4_t parms = { r_ssrStrength->value,
+			tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f, (float)r_ssrDebug->integer, 0.0f };
+		GL_BindToTMU(tr.ssrSceneImage, 5);
 		GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
 		GLSL_BindProgram(&tr.ssrShader[2]);
 		GL_BindToTMU(tr.ssrImage[1], 0);
@@ -2643,6 +2655,15 @@ static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 
 	const bool ao = RB_RenderGTAO();
 	RB_ApplyScreenSpaceEffects(ao, false);
+
+	// reflections belong to the solid world too, but should show the flashes and sabers.
+	// So they are done last and need to know what the surfaces look like without them.
+	if (RB_SSRWanted(drawSurfs, numDrawSurfs))
+	{
+		FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrSceneFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		FBO_Bind(tr.renderFbo);
+		SetViewportAndScissor();
+	}
 
 	if (numSolid < numDrawSurfs)
 		RB_RenderDrawSurfList(drawSurfs + numSolid, numDrawSurfs - numSolid);

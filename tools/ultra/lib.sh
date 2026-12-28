@@ -2,7 +2,7 @@
 R=${0:A:h:h:h}
 APP="/Applications/Jedi Academy Ultra.app"
 GRA=${GRA:-$HOME/Library/Application Support/JAEnhanced-Rend2}
-gra_dziala() { pgrep -f '[M]acOS/ja_enhanced' >/dev/null }
+gra_dziala() { pgrep -x ja_enhanced.arm64 >/dev/null }
 wgraj() { # wgraj <app>: pliki z build/ do aplikacji i nowy podpis
   local m="$1/Contents/MacOS" p
   for p in ja_enhanced.arm64.app/Contents/MacOS/ja_enhanced.arm64:ja_enhanced.arm64 \

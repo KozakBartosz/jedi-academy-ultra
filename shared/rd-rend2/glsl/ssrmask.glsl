@@ -52,7 +52,7 @@ void main()
 }
 
 /*[Fragment]*/
-// x: surface class (0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade -> depth only)
+// x: surface class (0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade -> depth only, 10 scorch mark -> negative depth)
 // y: reflectivity
 // z: time in seconds
 // w: alpha test, same numbers as AlphaTestType in tr_local.h
@@ -128,6 +128,15 @@ vec2 RippleSlope(vec2 p, float t)
 
 void main()
 {
+#if defined(USE_ALPHA_TEST)
+	if (u_Color.x > 9.5)
+	{
+		if (texture(u_TextureMap, var_TexCoords).a < 0.03)
+			discard;
+		out_Color = vec4(0.0, 0.0, -1.0 / gl_FragCoord.w, 0.0);
+		return;
+	}
+#endif
 	if (u_Color.x > 8.5)
 	{
 		out_Color = vec4(gl_FragCoord.z);

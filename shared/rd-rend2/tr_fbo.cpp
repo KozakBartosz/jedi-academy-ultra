@@ -705,6 +705,13 @@ void FBO_Init(void)
 		FBO_SetupDrawBuffers();
 		R_CheckFBO(tr.sceneColorFbo);
 
+		tr.ssrSceneFbo = FBO_Create(
+			"_ssrScene", tr.ssrSceneImage->width, tr.ssrSceneImage->height);
+		FBO_Bind(tr.ssrSceneFbo);
+		FBO_AttachTextureImage(tr.ssrSceneImage, 0);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.ssrSceneFbo);
+
 		tr.ssrDepthFbo = FBO_Create(
 			"_ssrDepth", tr.ssrDepthImage->width, tr.ssrDepthImage->height);
 		FBO_Bind(tr.ssrDepthFbo);
