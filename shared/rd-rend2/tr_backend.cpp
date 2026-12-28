@@ -2426,6 +2426,9 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 	// which pixels reflect, and how
 	FBO_Bind(tr.ssrMaskFbo);
 	SetViewportAndScissor();
+	// Clearing obeys the colour mask. The last thing drawn may have one (taspir2 has such
+	// dust), then the reflections of all the places seen before piled up on the screen.
+	GL_State(GLS_DEFAULT);
 	const vec4_t noReflection = { 0.0f, 0.0f, 0.0f, -1.0f };
 	qglClearBufferfv(GL_COLOR, 0, noReflection);
 	const vec4_t noMaterial = { 0.0f, 0.0f, 0.0f, 0.0f };
