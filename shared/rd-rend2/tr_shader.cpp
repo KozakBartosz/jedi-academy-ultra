@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include <algorithm>
 
 // tr_shader.c -- this file deals with the parsing and definition of shaders
 
@@ -5356,6 +5357,12 @@ static void ScanAndLoadShaderFiles( void )
 	if ( numShaderFiles > MAX_SHADER_FILES ) {
 		numShaderFiles = MAX_SHADER_FILES;
 	}
+
+	// The first shader of a name counts and the files are put together from the last to the
+	// first: with ours at the end they can replace single shaders of the maps.
+	std::stable_partition( shaderFiles, shaderFiles + numShaderFiles, []( const char *name ) {
+		return Q_stricmpn( name, "ultra_", 6 ) != 0;
+	} );
 
 	// load and parse shader files
 	for ( i = 0; i < numShaderFiles; i++ )

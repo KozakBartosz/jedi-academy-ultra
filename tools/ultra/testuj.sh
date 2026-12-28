@@ -12,6 +12,7 @@ T=$R/build/${PROFIL:-test}; H=$T/dom; mkdir -p $H/base $H/jaenhanced/saves $H/ja
 for p in "$GRA"/base/*.pk3; do ln -sf "$p" $H/base/; done
 if [ -n "$DODATKI" ]; then for p in "$DODATKI"/*.pk3; do ln -sf "${p:A}" $H/base/; done; fi
 for p in "$GRA"/jaenhanced/*.pk3; do ln -sf "$p" $H/jaenhanced/; done
+for p in $R/build/ultra/zZz_ultra_*.pk3(N); do ln -sf "$p" $H/jaenhanced/; done
 cp "$GRA/jaenhanced/jaenhanced_sp.cfg" $H/jaenhanced/
 cp $R/tools/ultra/testy/*.cfg $H/jaenhanced/
 rm -rf "$T/Ultra.app"; cp -Rc "$APP" "$T/Ultra.app"

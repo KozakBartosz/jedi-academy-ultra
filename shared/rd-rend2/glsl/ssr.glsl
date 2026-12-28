@@ -20,6 +20,7 @@ uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, 
 
 uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
+uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog all over the map
 
 layout(std140) uniform Camera
 {
@@ -750,6 +751,14 @@ void main()
 	{
 		out_Color.rgb -= out_Color.a * textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb;
 		out_Color.a = 0.0;
+	}
+
+	// fog in front of the surface hides its reflections too
+	if (u_FogColorMask.w > 0.0)
+	{
+		vec2 slope = (var_TexCoords * 2.0 - 1.0) * vec2(length(u_ViewLeft), length(u_ViewUp)) / u_ViewInfo.y;
+		float d = mask.z * length(vec3(slope, 1.0)) * u_FogColorMask.w;
+		out_Color *= exp(-d * d);
 	}
 
 	if (u_Color.z > 1.5)

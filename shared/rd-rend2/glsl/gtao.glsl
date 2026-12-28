@@ -18,6 +18,7 @@ uniform sampler2D u_ScreenDepthMap; // raw scene depth, GTAO_TRACE: at half reso
 
 uniform vec4 u_Color;               // x: strength, y: radius
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
+uniform vec4 u_FogColorMask;        // GTAO_BLUR: colour and density of the fog all over the map
 
 layout(std140) uniform Camera
 {
@@ -190,6 +191,17 @@ void main()
 	// lamps and saber blades give light, they are not lit
 	vec3 scene = textureLod(u_ScreenImageMap, ToTexture(var_TexCoords), 0.0).rgb;
 	ao = mix(ao, 1.0, smoothstep(0.35, 1.0, max(scene.r, max(scene.g, scene.b))));
+
+	// the scene already has its fog, darken only the part of the colour that is not fog
+	if (u_FogColorMask.w > 0.0)
+	{
+		vec2 slope = (var_TexCoords * 2.0 - 1.0) * vec2(length(u_ViewLeft), length(u_ViewUp)) / u_ViewInfo.y;
+		float d = z * length(vec3(slope, 1.0)) * u_FogColorMask.w;
+		float clear = exp(-d * d);
+		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+		float fog = dot(u_FogColorMask.rgb, luma) * (1.0 - clear);
+		ao = mix(1.0, ao, min(clear, clamp(1.0 - fog / max(dot(scene, luma), 0.0001), 0.0, 1.0)));
+	}
 
 	out_Color = vec4(ao, z, 0.0, 0.0);
 }

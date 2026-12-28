@@ -2279,6 +2279,18 @@ static void RB_HalveDepth()
 	RB_InstantTriangle();
 }
 
+// Fog all over the map: colour and density, as fogpass.glsl uses them. The effects are
+// drawn over the finished scene and have to get weaker with it. Zero without such fog.
+static void RB_GetGlobalFog(vec4_t fogInfo)
+{
+	VectorSet4(fogInfo, 0.0f, 0.0f, 0.0f, 0.0f);
+	if (!tr.world || !tr.world->globalFog || !r_drawfog->integer || r_volumetricFog->integer)
+		return;
+	const fog_t *fog = tr.world->globalFog;
+	VectorCopy(fog->color, fogInfo);
+	fogInfo[3] = sqrtf(-logf(1.0f / 255.0f)) / fog->parms.depthForOpaque;
+}
+
 /*
 =================
 RB_RenderGTAO
@@ -2313,6 +2325,9 @@ static bool RB_RenderGTAO()
 		backEnd.viewParms.viewportY / fboHeight
 	};
 
+	vec4_t fogInfo;
+	RB_GetGlobalFog(fogInfo);
+
 	RB_HalveDepth();
 	GL_DepthRange(0.0f, 1.0f);
 	RB_BindUniformBlock(
@@ -2332,6 +2347,7 @@ static bool RB_RenderGTAO()
 		GL_BindToTMU(tr.ssrDepthImage, 2);
 		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_COLOR, parms);
 		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_NORMALSCALE, viewToTexture);
+		GLSL_SetUniformVec4(&tr.gtaoShader[i], UNIFORM_FOGCOLORMASK, fogInfo);
 		RB_InstantTriangle();
 	}
 	FBO_Bind(tr.renderFbo);
@@ -2567,6 +2583,9 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
 		GL_BindToTMU(tr.ssrInfoImage, 2);
 		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_COLOR, parms);
 		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_NORMALSCALE, viewToTexture);
+		vec4_t fogInfo;
+		RB_GetGlobalFog(fogInfo);
+		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_FOGCOLORMASK, fogInfo);
 		RB_InstantTriangle();
 	}
 
