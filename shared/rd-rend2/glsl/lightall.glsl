@@ -625,76 +625,82 @@ float sunShadow(in vec3 viewOrigin, in vec3 viewDir, in vec3 biasOffset, in samp
 #endif
 
 #if defined(USE_PARALLAXMAP)
+// Search front to back for the point where the view ray goes below the surface.
+// Every ray starts exactly at the top and takes steps of a few texels, otherwise straight edges come out as teeth.
+// Height is flipped before it is uploaded to the gpu, 0 is the top.
 float RayIntersectDisplaceMap(in vec2 inDp, in vec2 ds, in sampler2D normalMap, in float parallaxBias)
 {
-	const int linearSearchSteps = 16;
-	const int binarySearchSteps = 8;
+	const float minSteps = 12.0;
+	const float maxSteps = 64.0;
+	const int refineSteps = 5;
+	const float top = 1.5 / 255.0;
 
-	vec2 dp = fract(inDp - parallaxBias * ds);
+	vec2 texSize = vec2(textureSize(normalMap, 0));
+	vec2 dx = dFdx(inDp) * texSize;
+	vec2 dy = dFdy(inDp) * texSize;
+	// between the short and the long side of the pixel on the texture
+	float lod = max(0.25 * log2(max(dot(dx, dx) * dot(dy, dy), 1e-12)), 0.0);
 
-	// current size of search window
-	float size = 1.0 / float(linearSearchSteps);
+	vec2 dp = fract(inDp) - parallaxBias * ds;
+	float above = textureLod(normalMap, dp, lod).r;
+	if (above <= top)
+		return -parallaxBias;
 
-	// current depth position
-	float depth = 0.0;
+	float steps = clamp(ceil(length(ds * texSize) * exp2(-lod) * 0.25), minSteps, maxSteps);
+	float size = 1.0 / steps;
+	float before = 0.0;		// last depth above the surface
+	float after = 1.0;		// first depth below it
+	float below = -1.0;
+	bool found = false;
 
-	// best match found (starts with last position 1.0)
-	float bestDepth = 1.0;
-
-	vec2 dx = dFdx(inDp);
-	vec2 dy = dFdy(inDp);
-
-	// try sampling at least one border pixel
-	vec2 tMin = (vec2(0.0) - dp) / ds;
-	vec2 tMax = (vec2(1.0) - dp) / ds;
-	vec2 t = max(tMin, tMax);
-	float tExit  = min(t.x, t.y);
-	float stepFraction = fract(tExit / size) * size;
-	depth -= size-stepFraction;
-
-	// search front to back for first point inside object
-	for(int i = 0; i < linearSearchSteps; ++i)
+	for (float i = 1.0; i <= steps; i += 1.0)
 	{
-		depth += size;
-
-		// height is flipped before uploaded to the gpu
-		float t = textureGrad(normalMap, dp + ds * depth, dx, dy).r;
-
-		if(depth >= t)
+		float depth = i * size;
+		float d = textureLod(normalMap, dp + ds * depth, lod).r - depth;
+		if (d <= 0.0)
 		{
-			bestDepth = depth;	// store best depth
+			after = depth;
+			below = d;
+			found = true;
 			break;
 		}
+		before = depth;
+		above = d;
 	}
 
-	depth = bestDepth;
+	if (!found)
+		return 1.0 - parallaxBias;
 
-	// recurse around first point (depth) for closest match
-	for(int i = 0; i < binarySearchSteps; ++i)
+	for (int i = 0; i < refineSteps; ++i)
 	{
-		size *= 0.5;
-
-		// height is flipped before uploaded to the gpu
-		float t = textureGrad(normalMap, dp + ds * depth, dx, dy).r;
-
-		if(depth >= t)
+		float depth = 0.5 * (before + after);
+		float d = textureLod(normalMap, dp + ds * depth, lod).r - depth;
+		if (d <= 0.0)
 		{
-			bestDepth = depth;
-			depth -= 2.0 * size;
+			after = depth;
+			below = d;
 		}
-
-		depth += size;
+		else
+		{
+			before = depth;
+			above = d;
+		}
 	}
 
-	float beforeDepth = textureGrad(normalMap,  dp + ds * (depth-size), dx, dy).r - depth + size;
-	float afterDepth  = textureGrad(normalMap, dp + ds * depth, dx, dy).r - depth;
-	float deltaDepth = beforeDepth - afterDepth;
-	float weight = mix(0.0, beforeDepth / deltaDepth , deltaDepth > 0);
-	bestDepth += weight*size;
-
-	return bestDepth - parallaxBias;
+	return mix(before, after, above / max(above - below, 1e-6)) - parallaxBias;
 }
 #endif
+
+// Parallax jumps at the edges of stones. The size of the texels has to come from the flat surface,
+// otherwise the edge gets a blurry mip and shows up as a bright line.
+vec4 SurfaceTexture(in sampler2D map, in vec2 texCoords)
+{
+#if defined(USE_PARALLAXMAP)
+	return textureGrad(map, texCoords, dFdx(var_TexCoords.xy), dFdy(var_TexCoords.xy));
+#else
+	return texture(map, texCoords);
+#endif
+}
 
 vec2 GetParallaxOffset(in vec2 texCoords, in vec3 tangentDir)
 {
@@ -1066,7 +1072,7 @@ vec3 CalcNormal( in vec3 vertexNormal, in vec4 vertexTangent, in vec2 texCoords 
 {
 #if defined(USE_NORMALMAP)
 	vec3 biTangent = vertexTangent.w * cross(vertexNormal, vertexTangent.xyz);
-	vec3 N = texture(u_NormalMap, texCoords).agb - vec3(0.5);
+	vec3 N = SurfaceTexture(u_NormalMap, texCoords).agb - vec3(0.5);
 	N.xy *= u_NormalScale.xy;
 	N.z = sqrt(clamp((0.25 - N.x * N.x) - N.y * N.y, 0.0, 1.0));
 	N = N.x * vertexTangent.xyz + N.y * biTangent + N.z * vertexNormal;
@@ -1090,15 +1096,15 @@ void main()
 	texCoords += tex_offset;
 #endif
 
-	vec4 diffuse = texture(u_DiffuseMap, texCoords);
+	vec4 diffuse = SurfaceTexture(u_DiffuseMap, texCoords);
 #if !defined(USE_SKELETAL_ANIMATION)
 	// The old textures are small and soft: push every texel away from the average around it.
 	// Faces would only get wrinkles, so not on characters.
 	if (u_TextureContrast > 0.0)
 	{
 		vec2 size = vec2(textureSize(u_DiffuseMap, 0));
-		vec2 dx = dFdx(texCoords) * size;
-		vec2 dy = dFdy(texCoords) * size;
+		vec2 dx = dFdx(var_TexCoords.xy) * size;
+		vec2 dy = dFdy(var_TexCoords.xy) * size;
 		float lod = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0);
 		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
 		float around = dot(textureLod(u_DiffuseMap, texCoords, lod + 3.0).rgb, luma);
@@ -1214,7 +1220,7 @@ void main()
 	float roughness = 0.99;
   #if defined(USE_SPECULARMAP)
   #if !defined(USE_SPECGLOSS)
-	vec4 ORMS = texture(u_SpecularMap, texCoords);
+	vec4 ORMS = SurfaceTexture(u_SpecularMap, texCoords);
 	ORMS.xyzw *= u_SpecularScale.zwxy;
 	ORMS.y = min(ORMS.y, 1.0);
 
@@ -1224,7 +1230,7 @@ void main()
 	roughness = mix(0.01, 1.0, ORMS.y);
 	AO = min(ORMS.x, AO);
   #else
-	specular = texture(u_SpecularMap, texCoords);
+	specular = SurfaceTexture(u_SpecularMap, texCoords);
 	specular.rgb *= u_SpecularScale.xyz;
 	roughness = mix(1.0, 0.01, specular.a * (1.0 - u_SpecularScale.w));
   #endif

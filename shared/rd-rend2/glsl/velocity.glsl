@@ -451,66 +451,69 @@ in vec3 var_TangentViewDir;
 out vec4 out_Color;
 
 #if defined(USE_ALPHA_TEST) && defined(USE_PARALLAXMAP)
+// Search front to back for the point where the view ray goes below the surface.
+// Every ray starts exactly at the top and takes steps of a few texels, otherwise straight edges come out as teeth.
+// Height is flipped before it is uploaded to the gpu, 0 is the top.
 float RayIntersectDisplaceMap(in vec2 inDp, in vec2 ds, in sampler2D normalMap, in float parallaxBias)
 {
-	const int linearSearchSteps = 16;
-	const int binarySearchSteps = 8;
+	const float minSteps = 12.0;
+	const float maxSteps = 64.0;
+	const int refineSteps = 5;
+	const float top = 1.5 / 255.0;
 
-	vec2 dp = inDp - parallaxBias * ds;
+	vec2 texSize = vec2(textureSize(normalMap, 0));
+	vec2 dx = dFdx(inDp) * texSize;
+	vec2 dy = dFdy(inDp) * texSize;
+	// between the short and the long side of the pixel on the texture
+	float lod = max(0.25 * log2(max(dot(dx, dx) * dot(dy, dy), 1e-12)), 0.0);
 
-	// current size of search window
-	float size = 1.0 / float(linearSearchSteps);
+	vec2 dp = fract(inDp) - parallaxBias * ds;
+	float above = textureLod(normalMap, dp, lod).r;
+	if (above <= top)
+		return -parallaxBias;
 
-	// current depth position
-	float depth = 0.0;
+	float steps = clamp(ceil(length(ds * texSize) * exp2(-lod) * 0.25), minSteps, maxSteps);
+	float size = 1.0 / steps;
+	float before = 0.0;		// last depth above the surface
+	float after = 1.0;		// first depth below it
+	float below = -1.0;
+	bool found = false;
 
-	// best match found (starts with last position 1.0)
-	float bestDepth = 1.0;
-
-	vec2 dx = dFdx(inDp);
-	vec2 dy = dFdy(inDp);
-
-	// search front to back for first point inside object
-	for(int i = 0; i < linearSearchSteps - 1; ++i)
+	for (float i = 1.0; i <= steps; i += 1.0)
 	{
-		depth += size;
-
-		// height is flipped before uploaded to the gpu
-		float t = textureGrad(normalMap, dp + ds * depth, dx, dy).r;
-
-		if(depth >= t)
+		float depth = i * size;
+		float d = textureLod(normalMap, dp + ds * depth, lod).r - depth;
+		if (d <= 0.0)
 		{
-			bestDepth = depth;	// store best depth
+			after = depth;
+			below = d;
+			found = true;
 			break;
 		}
+		before = depth;
+		above = d;
 	}
 
-	depth = bestDepth;
+	if (!found)
+		return 1.0 - parallaxBias;
 
-	// recurse around first point (depth) for closest match
-	for(int i = 0; i < binarySearchSteps; ++i)
+	for (int i = 0; i < refineSteps; ++i)
 	{
-		size *= 0.5;
-
-		// height is flipped before uploaded to the gpu
-		float t = textureGrad(normalMap, dp + ds * depth, dx, dy).r;
-
-		if(depth >= t)
+		float depth = 0.5 * (before + after);
+		float d = textureLod(normalMap, dp + ds * depth, lod).r - depth;
+		if (d <= 0.0)
 		{
-			bestDepth = depth;
-			depth -= 2.0 * size;
+			after = depth;
+			below = d;
 		}
-
-		depth += size;
+		else
+		{
+			before = depth;
+			above = d;
+		}
 	}
 
-	float beforeDepth = textureGrad(normalMap,  dp + ds * (depth-size), dx, dy).r - depth + size;
-	float afterDepth  = textureGrad(normalMap, dp + ds * depth, dx, dy).r - depth;
-	float deltaDepth = beforeDepth - afterDepth;
-	float weight = mix(0.0, beforeDepth / deltaDepth , deltaDepth > 0);
-	bestDepth += weight*size;
-
-	return bestDepth - parallaxBias;
+	return mix(before, after, above / max(above - below, 1e-6)) - parallaxBias;
 }
 
 vec2 GetParallaxOffset(in vec2 texCoords, in vec3 tangentDir)
