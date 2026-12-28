@@ -16,9 +16,12 @@ uniform sampler2D u_ScreenDepthMap; // SSR_TRACE: raw scene depth including sabe
 
 uniform sampler2D u_SceneMap;       // the scene without smoke, flashes and sabers: what surfaces themselves look like
 
+uniform sampler2D u_WaterSceneMap;  // SSR_APPLY: the scene with water and glass, but still without what is in front of them
+uniform sampler2D u_BlendMap;       // SSR_APPLY: the finished scene
+
 uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, flat normal in yw. x is 0 without
 
-uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, z: debug, w: how much material maps count
+uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, plus 2 if there are u_WaterSceneMap and u_BlendMap, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 uniform vec4 u_SpecularScale;       // x: 1 if matte surfaces trace just every other pixel, y: which ones, z: half the width
 uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog all over the map
@@ -819,20 +822,34 @@ void main()
 		}
 	}
 
-	// It covers the surface, not the flashes and sparks in front, so take away only from the
-	// surface. Water and glass are see-through themselves and not in u_SceneMap.
-	if (u_Color.y > 0.5 && surfaceClass > 0.5 && !(surfaceClass < 1.5 && fract(mask.w) > 0.9))
-	{
-		out_Color.rgb -= out_Color.a * textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb;
-		out_Color.a = 0.0;
-	}
-
 	// fog in front of the surface hides its reflections too
 	if (u_FogColorMask.w > 0.0)
 	{
 		vec2 slope = (var_TexCoords * 2.0 - 1.0) * vec2(length(u_ViewLeft), length(u_ViewUp)) / u_ViewInfo.y;
 		float d = mask.z * length(vec3(slope, 1.0)) * u_FogColorMask.w;
 		out_Color *= exp(-d * d);
+	}
+
+	// It covers the surface, not the flashes and sparks in front, so take away only from the
+	// surface. Water and glass are see-through themselves and not in u_SceneMap.
+	bool seeThrough = surfaceClass < 0.5 || (surfaceClass < 1.5 && fract(mask.w) > 0.9);
+	if (!seeThrough && mod(u_Color.y, 2.0) > 0.5)
+	{
+		out_Color.rgb -= out_Color.a * textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb;
+		out_Color.a = 0.0;
+	}
+	// Water mirrors nearly everything away, so put back what is in front of it. The scene got
+	// brighter there from sabers and sparks, darker behind smoke. A blade also outshines the
+	// water, or both together would be a wide white bar.
+	else if (seeThrough && u_Color.y > 1.5 && u_Color.z < 0.5 && out_Color.a > 0.0)
+	{
+		vec2 uv = ToTexture(var_TexCoords);
+		vec3 water = textureLod(u_WaterSceneMap, uv, 0.0).rgb;
+		vec3 now = textureLod(u_BlendMap, uv, 0.0).rgb;
+		vec3 light = max(now - water, vec3(0.0));
+		vec3 dim = min((now + 0.002) / (water + 0.002), vec3(1.0));
+		float outshine = out_Color.a * min(max(light.r, max(light.g, light.b)), 1.0);
+		out_Color = vec4((out_Color.rgb + water * (1.0 - out_Color.a)) * dim * (1.0 - outshine) + light, 1.0);
 	}
 
 	if (u_Color.z > 1.5)

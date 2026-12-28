@@ -1481,6 +1481,7 @@ typedef enum
 	UNIFORM_ENVBRDFMAP,
 	UNIFORM_CUBEMAPOLD,
 	UNIFORM_SCENEMAP,
+	UNIFORM_WATERSCENEMAP,
 	UNIFORM_MATERIALMAP,
 	UNIFORM_TEXTURECONTRAST,
 
@@ -2621,6 +2622,7 @@ typedef struct trGlobals_s {
 	image_t                 *ssrMaskImage;
 	image_t                 *ssrMaterialImage;	// roughness, metal and the flat normal, from material maps
 	image_t                 *ssrSceneImage;	// before smoke, flashes and everything else see-through
+	image_t                 *ssrWaterSceneImage;	// with water and glass, but before what is in front of them
 	image_t                 *ssrDepthImage;
 	image_t                 *ssrImage[2];
 	image_t                 *ssrInfoImage;
@@ -2657,6 +2659,7 @@ typedef struct trGlobals_s {
 	FBO_t					*screenSsaoFbo;
 	FBO_t					*ssrMaskFbo;
 	FBO_t					*ssrSceneFbo;
+	FBO_t					*ssrWaterSceneFbo;
 	FBO_t					*ssrDepthFbo;
 	FBO_t					*ssrFbo[2];
 	FBO_t					*sceneColorFbo;

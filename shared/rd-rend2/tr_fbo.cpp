@@ -714,6 +714,13 @@ void FBO_Init(void)
 		FBO_SetupDrawBuffers();
 		R_CheckFBO(tr.ssrSceneFbo);
 
+		tr.ssrWaterSceneFbo = FBO_Create(
+			"_ssrWaterScene", tr.ssrWaterSceneImage->width, tr.ssrWaterSceneImage->height);
+		FBO_Bind(tr.ssrWaterSceneFbo);
+		FBO_AttachTextureImage(tr.ssrWaterSceneImage, 0);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.ssrWaterSceneFbo);
+
 		tr.ssrDepthFbo = FBO_Create(
 			"_ssrDepth", tr.ssrDepthImage->width, tr.ssrDepthImage->height);
 		FBO_Bind(tr.ssrDepthFbo);

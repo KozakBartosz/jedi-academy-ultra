@@ -2567,9 +2567,10 @@ RB_ApplyScreenSpaceEffects
 
 Blends the results of RB_RenderGTAO and RB_RenderSSR over the scene, into the colour
 buffer alone: on tile based GPUs all that is attached has to be loaded and stored.
+waterScene: tr.ssrWaterSceneImage belongs to this view, see RB_RenderSeeThrough.
 =============
 */
-static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
+static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene )
 {
 	if (!ao && !ssr)
 		return;
@@ -2607,9 +2608,19 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
 
 	if (ssr)
 	{
+		if (waterScene)
+		{
+			// the shader can't read what it draws to. RB_TemporalAA overwrites this one later
+			FBO_t *spare = tr.taaFbo[tr.taa.current ^ 1];
+			FBO_FastBlit(tr.sceneColorFbo, NULL, spare, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			FBO_Bind(tr.sceneColorFbo);
+			SetViewportAndScissor();
+			GL_BindToTMU(tr.ssrWaterSceneImage, 7);
+			GL_BindToTMU(tr.taaImage[tr.taa.current ^ 1], 8);
+		}
 		// without HDR the target can't take the negative values that need
 		const vec4_t parms = { r_ssrStrength->value,
-			tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f, (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
+			(tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f) + (waterScene ? 2.0f : 0.0f), (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
 		GL_BindToTMU(tr.ssrSceneImage, 5);
 		GL_BindToTMU(tr.ssrMaterialImage, 6);
 		GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
@@ -2918,42 +2929,101 @@ static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
 	}
 }
 
-// Returns true if tr.ssrDepthFbo has the depth of the scene
-static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
+static shader_t *RB_DrawSurfShader( const drawSurf_t& drawSurf )
+{
+	shader_t *shader;
+	int entityNum, cubemapIndex, postRender;
+	R_DecomposeSort(drawSurf.sort, &entityNum, &shader, &cubemapIndex, &postRender);
+	return shader;
+}
+
+/*
+=================
+RB_RenderSeeThrough
+
+Smoke, flashes, sabers and everything else after the solid world. The reflections of water
+and glass are laid over the finished scene and hide nearly all below, a saber in front of
+the water with it. So this keeps how the scene looks right after the water, ssr.glsl can then
+tell what came in front. Returns true if it did, the copy is in tr.ssrWaterSceneImage.
+=================
+*/
+static bool RB_RenderSeeThrough( drawSurf_t *drawSurfs, int numDrawSurfs, bool solidWater )
+{
+	bool wanted = solidWater;
+	for (int i = 0; i < numDrawSurfs && !wanted; i++)
+		wanted = RB_DrawSurfShader(drawSurfs[i])->ssrReflectivity > 0.0f;
+
+	if (!wanted)
+	{
+		if (numDrawSurfs)
+			RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
+		return false;
+	}
+
+	drawSurf_t *end = drawSurfs + numDrawSurfs;
+	drawSurf_t *front = drawSurfs;
+	for (drawSurf_t *drawSurf = drawSurfs; drawSurf != end; drawSurf++)
+	{
+		const shader_t *shader = RB_DrawSurfShader(*drawSurf);
+		if (shader->ssrReflectivity > 0.0f && shader->sort <= SS_BLEND0)
+			front = drawSurf + 1;
+	}
+	// panes that just add light come before all other lights, the order makes no difference to those
+	front = std::stable_partition(front, end, []( const drawSurf_t& drawSurf )
+		{ return RB_DrawSurfShader(drawSurf)->ssrReflectivity > 0.0f; });
+
+	if (front != drawSurfs)
+		RB_RenderDrawSurfList(drawSurfs, front - drawSurfs);
+
+	FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrWaterSceneFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	FBO_Bind(tr.renderFbo);
+	SetViewportAndScissor();
+
+	if (front != end)
+		RB_RenderDrawSurfList(front, end - front);
+	return true;
+}
+
+// depthCopied: tr.ssrDepthFbo has the depth of the scene, waterScene: see RB_RenderSeeThrough
+static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs, bool& depthCopied, bool& waterScene )
 {
 	if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
 	{
-		return false;
+		return;
 	}
 
 	// ambient occlusion belongs to the solid world, smoke and flashes are drawn over it
 	int numSolid = 0;
+	bool solidWater = false;
 	for (; numSolid < numDrawSurfs; numSolid++)
 	{
-		shader_t *shader;
-		int entityNum, cubemapIndex, postRender;
-		R_DecomposeSort(drawSurfs[numSolid].sort, &entityNum, &shader, &cubemapIndex, &postRender);
+		const shader_t *shader = RB_DrawSurfShader(drawSurfs[numSolid]);
 		if (shader->sort > SS_SEE_THROUGH)
 			break;
+		solidWater |= shader->ssrReflectivity > 0.0f &&
+			(shader->ssrClass == SSRCLASS_WATER || shader->ssrReflectivity > 0.9f);
 	}
 
 	RB_RenderDrawSurfList(drawSurfs, numSolid);
 
-	bool depthCopied = RB_RenderGTAO();
-	RB_ApplyScreenSpaceEffects(depthCopied, false);
+	depthCopied = RB_RenderGTAO();
+	RB_ApplyScreenSpaceEffects(depthCopied, false, false);
 	if (RB_RenderBouncedLight(depthCopied))
 		depthCopied = true;
 
 	// reflections belong to the solid world too, but should show the flashes and sabers.
 	// So they are done last and need to know what the surfaces look like without them.
-	if (RB_SSRWanted(drawSurfs, numDrawSurfs))
+	const bool ssr = RB_SSRWanted(drawSurfs, numDrawSurfs);
+	if (ssr)
 	{
 		FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrSceneFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 		FBO_Bind(tr.renderFbo);
 		SetViewportAndScissor();
 	}
 
-	if (numSolid < numDrawSurfs)
+	if (ssr)
+		waterScene = RB_RenderSeeThrough(drawSurfs + numSolid, numDrawSurfs - numSolid, solidWater);
+	else if (numSolid < numDrawSurfs)
 		RB_RenderDrawSurfList(drawSurfs + numSolid, numDrawSurfs - numSolid);
 
 	if (r_drawSun->integer)
@@ -2983,8 +3053,6 @@ static bool RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs )
 	RB_ShadowFinish();
 
 	RB_RenderFlares();
-
-	return depthCopied;
 }
 
 static void RB_RenderAllDepthRelatedPasses( drawSurf_t *drawSurfs, int numDrawSurfs )
@@ -4207,9 +4275,10 @@ static const void *RB_DrawSurfs(const void *data) {
 	{
 		RB_RenderAllDepthRelatedPasses(cmd->drawSurfs, cmd->numDrawSurfs);
 
-		const bool depthCopied = RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs);
+		bool depthCopied = false, waterScene = false;
+		RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs, depthCopied, waterScene);
 		const bool ssr = RB_RenderSSR(cmd->drawSurfs, cmd->numDrawSurfs, depthCopied);
-		RB_ApplyScreenSpaceEffects(false, ssr);
+		RB_ApplyScreenSpaceEffects(false, ssr, waterScene);
 		RB_RenderAirLight();
 	}
 

@@ -3593,6 +3593,9 @@ void R_CreateBuiltinImages( void ) {
 	tr.ssrSceneImage = R_CreateImage(
 		"*ssrScene", NULL, width, height, IMGTYPE_COLORALPHA,
 		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
+	tr.ssrWaterSceneImage = R_CreateImage(
+		"*ssrWaterScene", NULL, width, height, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 	tr.ssrDepthImage = R_CreateImage(
 		"*ssrDepth", NULL, width / 2, height / 2, IMGTYPE_COLORALPHA,
 		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RG32F);
@@ -3900,6 +3903,7 @@ void R_UpdateRenderSize( void )
 	resize(tr.ssrMaskImage, 100);
 	resize(tr.ssrMaterialImage, 100);
 	resize(tr.ssrSceneImage, 100);
+	resize(tr.ssrWaterSceneImage, 100);
 	resize(tr.ssrDepthImage, depthPercent);
 	// RB_GetSSRHalf splits these in the middle
 	resize(tr.ssrInfoImage, ssrPercent, 0, true);

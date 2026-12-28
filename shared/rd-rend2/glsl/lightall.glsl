@@ -329,28 +329,8 @@ void main()
 	vec3 viewDir = u_ViewOrigin.xyz - position;
 	var_Tangent = vec4(tangent,   (attr_Tangent.w * 2.0 - 1.0));
 
-	#if defined(USE_NORMALMAP) && defined(USE_PARALLAXMAP)
-	  vec3 bitangent = cross(normal, tangent) * var_Tangent.w;
-	  mat3 TBN = mat3(tangent, bitangent, normal);
-	  vec3 tangentViewDir = viewDir * TBN;
-
-	  // normal map aspect correction for parallax mapping
-	  vec2 normalSize = vec2(textureSize(u_NormalMap, 0));
-	  float normalMapAspect = normalSize.y / normalSize.x;
-
-	  tangentViewDir *= vec3(
-	  	max(1.0, normalMapAspect),
-	  	max(1.0, 1.0 / normalMapAspect),
-	  	1.0
-	  );
-	#else
-	  vec3 tangentViewDir = vec3(0.0);
-	#endif
-
-	// store tangent view direction in other outs to save space
-	var_LightDir.w = tangentViewDir.x;
-	var_Normal  = vec4(normal,    tangentViewDir.y);
-	var_ViewDir = vec4(viewDir,   tangentViewDir.z);
+	var_Normal  = vec4(normal,  0.0);
+	var_ViewDir = vec4(viewDir, 0.0);
 #else
 	var_Normal = normal;
 	var_Position = position;
@@ -702,13 +682,44 @@ vec4 SurfaceTexture(in sampler2D map, in vec2 texCoords)
 #endif
 }
 
-vec2 GetParallaxOffset(in vec2 texCoords, in vec3 tangentDir)
+#if defined(USE_PARALLAXMAP)
+// How far the texture slides from the top of the relief to its bottom, for the view ray that hits this pixel.
+// Measured on the flat triangle. The smooth normals of terrain are far off on steep slopes and
+// pulled the leaves there into long threads.
+vec2 ParallaxSlide(in vec2 texCoords, in vec3 viewDir)
+{
+	vec3 px = dFdx(viewDir);
+	vec3 py = dFdy(viewDir);
+	vec2 tx = dFdx(texCoords);
+	vec2 ty = dFdy(texCoords);
+	vec3 n = cross(px, py);
+	float area = dot(n, n);
+	if (area <= 0.0)
+		return vec2(0.0);
+
+	// how the texture runs along the surface
+	vec3 rx = cross(py, n) / area;
+	vec3 ry = cross(n, px) / area;
+	vec3 u = rx * tx.x + ry * ty.x;
+	vec3 v = rx * tx.y + ry * ty.y;
+
+	// as deep as the smaller side of a texel says, some textures are stretched
+	vec2 size = vec2(textureSize(u_NormalMap, 0));
+	float depth = u_NormalScale.a * max(size.x, size.y) / max(max(length(u) * size.x, length(v) * size.y), 1e-6);
+
+	// flatter when seen from the side, there are not enough steps for a long way
+	vec3 dir = normalize(viewDir);
+	float facing = max(abs(dot(dir, n)) / sqrt(area), 0.3);
+	return vec2(dot(u, dir), dot(v, dir)) * -depth / facing;
+}
+
+#endif
+
+vec2 GetParallaxOffset(in vec2 texCoords, in vec3 viewDir)
 {
 #if defined(USE_PARALLAXMAP)
-	vec3 offsetDir = normalize(tangentDir);
-	offsetDir.xy *= -u_NormalScale.a / offsetDir.z;
-
-	return offsetDir.xy * RayIntersectDisplaceMap(texCoords, offsetDir.xy, u_NormalMap, u_ParallaxBias);
+	vec2 slide = ParallaxSlide(texCoords, viewDir);
+	return slide * RayIntersectDisplaceMap(texCoords, slide, u_NormalMap, u_ParallaxBias);
 #else
 	return vec2(0.0);
 #endif
@@ -1090,9 +1101,7 @@ void main()
 	vec2 texCoords = var_TexCoords.xy;
 	vec2 lmCoords = var_TexCoords.zw;
 #if defined(PER_PIXEL_LIGHTING)
-	// Unpack tangent view direction
-	vec3 tangentViewDir = vec3(var_LightDir.w, var_Normal.w, var_ViewDir.w);
-	vec2 tex_offset = GetParallaxOffset(texCoords, tangentViewDir);
+	vec2 tex_offset = GetParallaxOffset(texCoords, var_ViewDir.xyz);
 	texCoords += tex_offset;
 #endif
 

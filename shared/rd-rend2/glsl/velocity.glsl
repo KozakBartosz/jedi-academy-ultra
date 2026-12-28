@@ -7,16 +7,9 @@ in vec2 attr_TexCoord0;
 #if defined(USE_VERTEX_ANIMATION)
 in vec3 attr_Position2;
 in vec3 attr_Normal2;
-#if defined(USE_PARALLAXMAP)
-in vec4 attr_Tangent2;
-#endif
 #elif defined(USE_SKELETAL_ANIMATION)
 in uvec4 attr_BoneIndexes;
 in vec4 attr_BoneWeights;
-#endif
-
-#if defined(USE_PARALLAXMAP)
-in vec4 attr_Tangent;
 #endif
 
 layout(std140) uniform Scene
@@ -123,7 +116,7 @@ out vec4 var_Color;
 #if defined(USE_ALPHA_TEST)
 out vec2 var_TexCoords;
 #if defined(USE_PARALLAXMAP)
-out vec3 var_TangentViewDir;
+out vec3 var_ViewDir;
 #endif
 #endif
 
@@ -351,7 +344,7 @@ void main()
 	vec3 prevPosition = position;
 #endif
 
-#if defined(USE_DEFORM_VERTEXES) || (defined(USE_PARALLAXMAP) && defined(USE_ALPHA_TEST))
+#if defined(USE_DEFORM_VERTEXES)
 	#if defined(USE_VERTEX_ANIMATION)
 		vec3 normal = mix(attr_Normal, attr_Normal2, u_VertexLerp);
 		normal = normalize(normal - vec3(0.5));
@@ -362,17 +355,6 @@ void main()
 	#else
 		vec3 normal   = attr_Normal * 2.0 - vec3(1.0);
 		vec3 prevNormal = normal;
-	#endif
-#endif
-
-#if defined(USE_PARALLAXMAP) && defined(USE_ALPHA_TEST)
-	#if defined(USE_VERTEX_ANIMATION)
-		vec3 tangent = mix(attr_Tangent.xyz, attr_Tangent2.xyz, u_VertexLerp);
-		tangent = normalize(tangent - vec3(0.5));
-	#elif defined(USE_SKELETAL_ANIMATION)
-		vec3 tangent = normalize(influence * vec4(attr_Tangent.xyz - vec3(0.5), 0.0));
-	#else
-		vec3 tangent = attr_Tangent.xyz * 2.0 - vec3(1.0);
 	#endif
 #endif
 
@@ -408,12 +390,7 @@ void main()
 #endif
 
 #if defined(USE_ALPHA_TEST) && defined(USE_PARALLAXMAP)
-	vec3 viewDir = u_ViewOrigin.xyz - wsPosition.xyz;
-	normal = normalize(mat3(u_ModelMatrix) * normal);
-	tangent = normalize(mat3(u_ModelMatrix) * tangent);
-	vec3 bitangent = cross(normal, tangent) * (attr_Tangent.w * 2.0 - 1.0);
-	mat3 TBN = mat3(tangent, bitangent, normal);
-	var_TangentViewDir = viewDir * TBN;
+	var_ViewDir = u_ViewOrigin.xyz - wsPosition.xyz;
 #endif
 }
 
@@ -444,7 +421,7 @@ in vec4 var_Color;
 #if defined(USE_ALPHA_TEST)
 in vec2 var_TexCoords;
 #if defined(USE_PARALLAXMAP)
-in vec3 var_TangentViewDir;
+in vec3 var_ViewDir;
 #endif
 #endif
 
@@ -516,13 +493,40 @@ float RayIntersectDisplaceMap(in vec2 inDp, in vec2 ds, in sampler2D normalMap, 
 	return mix(before, after, above / max(above - below, 1e-6)) - parallaxBias;
 }
 
-vec2 GetParallaxOffset(in vec2 texCoords, in vec3 tangentDir)
+// How far the texture slides from the top of the relief to its bottom, for the view ray that hits this pixel.
+// Measured on the flat triangle. The smooth normals of terrain are far off on steep slopes and
+// pulled the leaves there into long threads.
+vec2 ParallaxSlide(in vec2 texCoords, in vec3 viewDir)
 {
-	ivec2 normalSize = textureSize(u_NormalMap, 0);
-	vec3 nonSquareScale = mix(vec3(normalSize.y / normalSize.x, 1.0, 1.0), vec3(1.0, normalSize.x / normalSize.y, 1.0), float(normalSize.y <= normalSize.x));
-	vec3 offsetDir = normalize(tangentDir * nonSquareScale);
-	offsetDir.xy *= -u_NormalScale.a / offsetDir.z;
-	return offsetDir.xy * RayIntersectDisplaceMap(texCoords, offsetDir.xy, u_NormalMap, u_ParallaxBias);
+	vec3 px = dFdx(viewDir);
+	vec3 py = dFdy(viewDir);
+	vec2 tx = dFdx(texCoords);
+	vec2 ty = dFdy(texCoords);
+	vec3 n = cross(px, py);
+	float area = dot(n, n);
+	if (area <= 0.0)
+		return vec2(0.0);
+
+	// how the texture runs along the surface
+	vec3 rx = cross(py, n) / area;
+	vec3 ry = cross(n, px) / area;
+	vec3 u = rx * tx.x + ry * ty.x;
+	vec3 v = rx * tx.y + ry * ty.y;
+
+	// as deep as the smaller side of a texel says, some textures are stretched
+	vec2 size = vec2(textureSize(u_NormalMap, 0));
+	float depth = u_NormalScale.a * max(size.x, size.y) / max(max(length(u) * size.x, length(v) * size.y), 1e-6);
+
+	// flatter when seen from the side, there are not enough steps for a long way
+	vec3 dir = normalize(viewDir);
+	float facing = max(abs(dot(dir, n)) / sqrt(area), 0.3);
+	return vec2(dot(u, dir), dot(v, dir)) * -depth / facing;
+}
+
+vec2 GetParallaxOffset(in vec2 texCoords, in vec3 viewDir)
+{
+	vec2 slide = ParallaxSlide(texCoords, viewDir);
+	return slide * RayIntersectDisplaceMap(texCoords, slide, u_NormalMap, u_ParallaxBias);
 }
 #endif
 
@@ -531,7 +535,7 @@ void main()
 #if defined(USE_ALPHA_TEST)
 	vec2 texCoords = var_TexCoords.xy;
 #if defined(USE_PARALLAXMAP)
-	texCoords += GetParallaxOffset(texCoords, var_TangentViewDir.xyz);
+	texCoords += GetParallaxOffset(texCoords, var_ViewDir);
 #endif
 	float alpha = texture(u_DiffuseMap, texCoords).a * var_Color.a;
 	if (u_AlphaTestType == ALPHA_TEST_GT0)

@@ -145,6 +145,38 @@ vec2 RippleSlope(vec2 p, float t)
 		+ NoiseSlope(p * 0.37 + vec2(0.35, -0.90) * t + 71.0) * 0.20;
 }
 
+#if defined(USE_MATERIAL)
+// How far the texture slides from the top of the relief to its bottom, for the view ray that hits this pixel.
+// Measured on the flat triangle. The smooth normals of terrain are far off on steep slopes and
+// pulled the leaves there into long threads.
+vec2 ParallaxSlide(in vec2 texCoords, in vec3 viewDir)
+{
+	vec3 px = dFdx(viewDir);
+	vec3 py = dFdy(viewDir);
+	vec2 tx = dFdx(texCoords);
+	vec2 ty = dFdy(texCoords);
+	vec3 n = cross(px, py);
+	float area = dot(n, n);
+	if (area <= 0.0)
+		return vec2(0.0);
+
+	// how the texture runs along the surface
+	vec3 rx = cross(py, n) / area;
+	vec3 ry = cross(n, px) / area;
+	vec3 u = rx * tx.x + ry * ty.x;
+	vec3 v = rx * tx.y + ry * ty.y;
+
+	// as deep as the smaller side of a texel says, some textures are stretched
+	vec2 size = vec2(textureSize(u_NormalMap, 0));
+	float depth = u_NormalScale.a * max(size.x, size.y) / max(max(length(u) * size.x, length(v) * size.y), 1e-6);
+
+	// flatter when seen from the side, there are not enough steps for a long way
+	vec3 dir = normalize(viewDir);
+	float facing = max(abs(dot(dir, n)) / sqrt(area), 0.3);
+	return vec2(dot(u, dir), dot(v, dir)) * -depth / facing;
+}
+#endif
+
 void main()
 {
 	out_Glow = vec4(0.0);
@@ -214,10 +246,7 @@ void main()
 		if (u_NormalScale.w > 0.0)
 		{
 			// a few steps are enough here, lightall.glsl does it properly
-			vec3 dir = vec3(dot(-var_RelPos, tangent), dot(-var_RelPos, bitangent), dot(-var_RelPos, normal));
-			vec2 size = vec2(textureSize(u_NormalMap, 0));
-			dir.xy *= vec2(max(1.0, size.y / size.x), max(1.0, size.x / size.y));
-			vec2 slide = -u_NormalScale.w * dir.xy / max(dir.z, 0.25 * length(dir));
+			vec2 slide = ParallaxSlide(uv, -var_RelPos);
 			float depth = 0.0;
 			for (int i = 0; i < 3; i++)
 				depth = mix(depth, texture(u_NormalMap, uv + slide * depth).r, 0.7);

@@ -1531,7 +1531,7 @@ void R_Register( void )
 	r_arb_buffer_storage = ri.Cvar_Get( "r_arb_buffer_storage", "0", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable buffer storage GL extension" );
 	r_ext_texture_filter_anisotropic = ri.Cvar_Get( "r_ext_texture_filter_anisotropic", "16", CVAR_ARCHIVE, "Disable/enable anisotropic texture filtering" );
 
-	r_dynamicGlow						= ri.Cvar_Get( "r_dynamicGlow",			"0",		CVAR_ARCHIVE, "" );
+	r_dynamicGlow						= ri.Cvar_Get( "r_dynamicGlow",			"1",		CVAR_ARCHIVE, "" );
 	r_dynamicGlowPasses					= ri.Cvar_Get( "r_dynamicGlowPasses",	"5",		CVAR_ARCHIVE, "" );
 	r_dynamicGlowDelta					= ri.Cvar_Get( "r_dynamicGlowDelta",		"0.8f",		CVAR_ARCHIVE, "" );
 	r_dynamicGlowIntensity				= ri.Cvar_Get( "r_dynamicGlowIntensity",	"1.13f",	CVAR_ARCHIVE, "" );
@@ -1569,7 +1569,7 @@ void R_Register( void )
 	r_forceToneMapAvg = ri.Cvar_Get( "r_forceToneMapAvg", "-2.0", CVAR_CHEAT, "" );
 	r_forceToneMapMax = ri.Cvar_Get( "r_forceToneMapMax", "0.0", CVAR_CHEAT, "" );
 
-	r_autoExposure = ri.Cvar_Get( "r_autoExposure", "1", CVAR_ARCHIVE, "Strength of the eye adaptation: bright places get darker and dark ones brighter after a while, 0: off" );
+	r_autoExposure = ri.Cvar_Get( "r_autoExposure", "2", CVAR_ARCHIVE, "Strength of the eye adaptation: bright places get darker and dark ones brighter after a while, 0: off" );
 	r_forceAutoExposure = ri.Cvar_Get( "r_forceAutoExposure", "0", CVAR_CHEAT, "" );
 	r_forceAutoExposureMin = ri.Cvar_Get( "r_forceAutoExposureMin", "-2.0", CVAR_CHEAT, "" );
 	r_forceAutoExposureMax = ri.Cvar_Get( "r_forceAutoExposureMax", "2.0", CVAR_CHEAT, "" );
@@ -1582,24 +1582,24 @@ void R_Register( void )
 	r_depthPrepass = ri.Cvar_Get( "r_depthPrepass", "1", CVAR_ARCHIVE, "" );
 	r_ssao = ri.Cvar_Get( "r_ssao", "0", CVAR_LATCH | CVAR_ARCHIVE, "" );
 	r_ssr = ri.Cvar_Get( "r_ssr", "1", CVAR_ARCHIVE, "Screen space reflections on water and smooth floors" );
-	r_ssrStrength = ri.Cvar_Get( "r_ssrStrength", "0.5", CVAR_ARCHIVE, "Strength of screen space reflections" );
+	r_ssrStrength = ri.Cvar_Get( "r_ssrStrength", "0.31", CVAR_ARCHIVE, "Strength of screen space reflections" );
 	r_ssrSurface[SSRCLASS_WATER] = ri.Cvar_Get( "r_ssrWater", "1", CVAR_ARCHIVE, "Reflection strength of water" );
 	r_ssrSurface[SSRCLASS_POLISHED] = ri.Cvar_Get( "r_ssrPolished", "1", CVAR_ARCHIVE, "Reflection strength of shiny floors, glass and ice" );
 	r_ssrSurface[SSRCLASS_METAL] = ri.Cvar_Get( "r_ssrMetal", "1", CVAR_ARCHIVE, "Reflection strength of metal" );
 	r_ssrSurface[SSRCLASS_STONE] = ri.Cvar_Get( "r_ssrStone", "1", CVAR_ARCHIVE, "Reflection strength of rock and concrete" );
 	r_ssrSurface[SSRCLASS_GROUND] = ri.Cvar_Get( "r_ssrGround", "1", CVAR_ARCHIVE, "Reflection strength of leaves, grass and dirt" );
 	r_ao = ri.Cvar_Get( "r_ao", "1", CVAR_ARCHIVE, "Ambient occlusion, 2 shows only the occlusion" );
-	r_aoStrength = ri.Cvar_Get( "r_aoStrength", "1", CVAR_ARCHIVE, "Ambient occlusion strength" );
+	r_aoStrength = ri.Cvar_Get( "r_aoStrength", "0.65", CVAR_ARCHIVE, "Ambient occlusion strength" );
 	r_aoRadius = ri.Cvar_Get( "r_aoRadius", "48", CVAR_ARCHIVE, "Ambient occlusion radius in world units" );
 	r_taa = ri.Cvar_Get( "r_taa", "1", CVAR_ARCHIVE, "Temporal anti aliasing: smooth edges that do not flicker" );
 	r_gi = ri.Cvar_Get( "r_gi", "1", CVAR_ARCHIVE, "Strength of the light bounced off walls and floors, 0: off" );
 	r_airLight = ri.Cvar_Get( "r_airLight", "1", CVAR_ARCHIVE, "Strength of the light in the air around lamps, windows and sabers, 0: off" );
-	r_bloom = ri.Cvar_Get( "r_bloom", "1", CVAR_ARCHIVE, "Strength of the glow around bright places, 0: off" );
+	r_bloom = ri.Cvar_Get( "r_bloom", "1.5", CVAR_ARCHIVE, "Strength of the glow around bright places, 0: off" );
 	r_ssrDebug = ri.Cvar_Get( "r_ssrDebug", "0", CVAR_TEMP, "Show which surfaces reflect" );
 	r_postfx = ri.Cvar_Get( "r_postfx", "1", CVAR_ARCHIVE, "0: off | 1: cinematic | 2: dark | 3: natural" );
 	r_postfxStrength = ri.Cvar_Get( "r_postfxStrength", "1", CVAR_ARCHIVE, "Colour grading strength" );
-	r_postfxVignette = ri.Cvar_Get( "r_postfxVignette", "1", CVAR_ARCHIVE, "Vignette strength" );
-	r_postfxSharpen = ri.Cvar_Get( "r_postfxSharpen", "1", CVAR_ARCHIVE, "Sharpening strength" );
+	r_postfxVignette = ri.Cvar_Get( "r_postfxVignette", "1.6", CVAR_ARCHIVE, "Vignette strength" );
+	r_postfxSharpen = ri.Cvar_Get( "r_postfxSharpen", "0.67", CVAR_ARCHIVE, "Sharpening strength" );
 
 	r_normalMapping = ri.Cvar_Get( "r_normalMapping", "1", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable normal mapping" );
 	r_specularMapping = ri.Cvar_Get( "r_specularMapping", "1", CVAR_ARCHIVE | CVAR_LATCH, "Disable/enable specular mapping" );
@@ -1612,21 +1612,21 @@ void R_Register( void )
 	r_baseNormalY = ri.Cvar_Get( "r_baseNormalY", "1.0", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_baseParallax = ri.Cvar_Get( "r_baseParallax", "0.05", CVAR_ARCHIVE | CVAR_LATCH, "" );
    	r_baseSpecular = ri.Cvar_Get( "r_baseSpecular", "0.04", CVAR_ARCHIVE | CVAR_LATCH, "" ); 
-	r_dlightShadows = ri.Cvar_Get( "r_dlightShadows", "1", CVAR_ARCHIVE, "How many dynamic lights can cast shadows at once (r_dlightMode 2)" );
+	r_dlightShadows = ri.Cvar_Get( "r_dlightShadows", "2", CVAR_ARCHIVE, "How many dynamic lights can cast shadows at once (r_dlightMode 2)" );
 	r_renderScale = ri.Cvar_Get( "r_renderScale", "1", CVAR_ARCHIVE, "Resolution of the 3D view, 0.5 to 1. Menus and HUD stay sharp" );
 	r_renderScaleInfo = ri.Cvar_Get( "r_renderScaleInfo", "100%", CVAR_TEMP, "" );
 	r_aoScale = ri.Cvar_Get( "r_aoScale", "0.5", CVAR_ARCHIVE, "Resolution of ambient occlusion, 0.25 to 1 of the 3D view" );
 	r_aoScaleInfo = ri.Cvar_Get( "r_aoScaleInfo", "50%", CVAR_TEMP, "" );
-	r_ssrScale = ri.Cvar_Get( "r_ssrScale", "0.25", CVAR_ARCHIVE, "Resolution of reflections, 0.1 to 1 of the 3D view" );
-	r_ssrScaleInfo = ri.Cvar_Get( "r_ssrScaleInfo", "25%", CVAR_TEMP, "" );
-	r_parallaxDepth = ri.Cvar_Get( "r_parallaxDepth", "1", CVAR_ARCHIVE, "Depth of parallax mapping, 1 is what the material says" );
-	r_normalStrength = ri.Cvar_Get( "r_normalStrength", "1", CVAR_ARCHIVE, "Strength of normal maps, 1 is what the material says" );
-	r_glossiness = ri.Cvar_Get( "r_glossiness", "1", CVAR_ARCHIVE, "Higher makes every material smoother, 1 is what the material says" );
+	r_ssrScale = ri.Cvar_Get( "r_ssrScale", "0.8", CVAR_ARCHIVE, "Resolution of reflections, 0.1 to 1 of the 3D view" );
+	r_ssrScaleInfo = ri.Cvar_Get( "r_ssrScaleInfo", "80%", CVAR_TEMP, "" );
+	r_parallaxDepth = ri.Cvar_Get( "r_parallaxDepth", "1.5", CVAR_ARCHIVE, "Depth of parallax mapping, 1 is what the material says" );
+	r_normalStrength = ri.Cvar_Get( "r_normalStrength", "0.875", CVAR_ARCHIVE, "Strength of normal maps, 1 is what the material says" );
+	r_glossiness = ri.Cvar_Get( "r_glossiness", "0.75", CVAR_ARCHIVE, "Higher makes every material smoother, 1 is what the material says" );
 	r_metalness = ri.Cvar_Get( "r_metalness", "1", CVAR_ARCHIVE, "Lower makes metal look painted, 1 is what the material says" );
 	r_cubeMapStrength = ri.Cvar_Get( "r_cubeMapStrength", "1", CVAR_ARCHIVE, "Strength of the reflections from cube maps (r_cubeMapping)" );
 	r_ssrMaterial = ri.Cvar_Get( "r_ssrMaterial", "1", CVAR_ARCHIVE, "How much screen space reflections follow normal and roughness maps" );
-	r_textureContrast = ri.Cvar_Get( "r_textureContrast", "0.6", CVAR_ARCHIVE, "Brings out the detail of walls, floors and objects, 0 is the original" );
-	r_dlightMode = ri.Cvar_Get( "r_dlightMode", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
+	r_textureContrast = ri.Cvar_Get( "r_textureContrast", "1.2", CVAR_ARCHIVE, "Brings out the detail of walls, floors and objects, 0 is the original" );
+	r_dlightMode = ri.Cvar_Get( "r_dlightMode", "2", CVAR_ARCHIVE | CVAR_LATCH, "1: light only, 2: lights can cast soft shadows, see r_dlightShadows" );
 	r_pshadowDist = ri.Cvar_Get( "r_pshadowDist", "128", CVAR_ARCHIVE, "" );
 	r_imageUpsample = ri.Cvar_Get( "r_imageUpsample", "0", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_imageUpsampleMaxSize = ri.Cvar_Get( "r_imageUpsampleMaxSize", "1024", CVAR_ARCHIVE | CVAR_LATCH, "" );
@@ -1647,8 +1647,8 @@ void R_Register( void )
 	r_volumetricFogScale = ri.Cvar_Get("r_volumetricFogScale", "1.0", CVAR_TEMP, "Temporarily scales volumetric fog density");
 
 	r_sunShadows = ri.Cvar_Get( "r_sunShadows", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
-	r_shadowFilter = ri.Cvar_Get( "r_shadowFilter", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
-	r_shadowMapSize = ri.Cvar_Get( "r_shadowMapSize", "1024", CVAR_ARCHIVE | CVAR_LATCH, "" );
+	r_shadowFilter = ri.Cvar_Get( "r_shadowFilter", "2", CVAR_ARCHIVE | CVAR_LATCH, "" );
+	r_shadowMapSize = ri.Cvar_Get( "r_shadowMapSize", "2048", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_shadowCascadeZNear = ri.Cvar_Get( "r_shadowCascadeZNear", "4", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_shadowCascadeZFar = ri.Cvar_Get( "r_shadowCascadeZFar", "3072", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_shadowCascadeZBias = ri.Cvar_Get( "r_shadowCascadeZBias", "-320", CVAR_ARCHIVE | CVAR_LATCH, "" );
@@ -1690,7 +1690,7 @@ void R_Register( void )
 	r_gamma = ri.Cvar_Get( "r_gamma", "1", CVAR_ARCHIVE, "" );
 	r_facePlaneCull = ri.Cvar_Get ("r_facePlaneCull", "1", CVAR_ARCHIVE, "" );
 
-	r_parallaxMapping = ri.Cvar_Get("r_parallaxMapping", "0", CVAR_ARCHIVE, "Disable/enable parallax mapping");
+	r_parallaxMapping = ri.Cvar_Get("r_parallaxMapping", "1", CVAR_ARCHIVE, "Disable/enable parallax mapping");
 
 	r_ambientScale = ri.Cvar_Get( "r_ambientScale", "0.6", CVAR_CHEAT, "" );
 	r_directedScale = ri.Cvar_Get( "r_directedScale", "1", CVAR_CHEAT, "" );
