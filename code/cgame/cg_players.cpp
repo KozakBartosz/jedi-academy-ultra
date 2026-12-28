@@ -6656,6 +6656,7 @@ static qboolean CG_SaberWallSparks( centity_t *cent, int saberNum, int bladeNum,
 	static int lastSparks[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
 	static vec3_t lastSpots[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
 	static qboolean lastCutting[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
+	static int lastSwings[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
 	gclient_t *client = cent->gent->client;
 	int *last = &lastSparks[cent->currentState.number][saberNum][bladeNum];
 	float *lastSpot = lastSpots[cent->currentState.number][saberNum][bladeNum];
@@ -6705,9 +6706,14 @@ static qboolean CG_SaberWallSparks( centity_t *cent, int saberNum, int bladeNum,
 	VectorMA( normal, 0.9f, cut, dir );
 	VectorNormalize( dir );
 
-	if ( since < 0 || since > 250 )
-	{
-		theFxScheduler.PlayEffect( cgs.effects.saberWallHit, spot, dir );
+	if ( !PM_SaberInTransitionAny( client->ps.saberMove ) )
+	{//the attack itself: one big hit with a sound per swing, even if the blade already touched the wall before it
+		int *lastSwing = &lastSwings[cent->currentState.number][saberNum][bladeNum];
+		if ( cg.time < *lastSwing || cg.time - *lastSwing > 250 )
+		{
+			theFxScheduler.PlayEffect( cgs.effects.saberWallHit, spot, dir );
+		}
+		*lastSwing = cg.time;
 	}
 	const int count = Com_Clampi( 1, 4, (int)( dist / 8.0f ) ) * Com_Clampi( 1, 4, cg_saberSparks.integer );
 	for ( int n = 1; n <= count; n++ )

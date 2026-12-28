@@ -19,7 +19,7 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 **Walka** (zakładka Combat)
 - ręczny blok mieczem pod prawym przyciskiem, najlepszy tuż przed trafieniem,
 - trzymany blok zatrzymuje 60% obrażeń od błyskawic (`g_saberBlockLightning`),
-- snop iskier przy ciosie w ścianę, a z błyskiem przy trafieniu przeciwnika (`cg_saberSparks`: 0 jak w oryginale, 1, 2 podwójnie),
+- snop iskier i mocny dźwięk przy ciosie w ścianę, a z błyskiem przy trafieniu przeciwnika (`cg_saberSparks`: 0 jak w oryginale, 1, 2 podwójnie),
 - rzut mieczem o dwóch ostrzach (`g_saberThrowStaff`),
 - kopnięcie z każdą bronią, osobne klawisze na atak specjalny i pistolet.
 

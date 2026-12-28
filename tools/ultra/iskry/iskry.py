@@ -1,10 +1,12 @@
-"""Robi zZz_ultra_sparks.pk3: iskry od miecza na scianie i na trafionym przeciwniku.
+"""Robi zZz_ultra_sparks.pk3: iskry od miecza na scianie i na trafionym przeciwniku oraz dzwiek ciosu w sciane.
+Dzwiek jest zlozony z dzwiekow z folderu gry. Wymaga ffmpeg.
 
 iskry.py -> build/ultra/zZz_ultra_sparks.pk3
 Kiedy leca, ustala kod (CG_SaberWallSparks i CG_SaberBodySparks w code/cgame/cg_players.cpp, cvar cg_saberSparks).
 """
-import os, zipfile
+import glob, os, subprocess, tempfile, zipfile
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
+GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 def tail(count,life,vel,grav,size,length,shader,bounce='0.25 0.5',rgb0='1 0.85 0.55',rgb1='1 0.3 0.05'):
     return f"""Tail
 {{
@@ -132,10 +134,31 @@ def slash(k,flash):
 def hit(k,flash):
     return tail(n(k,34,44),'400 900','120 -230 -230 520 230 230','-450 -750','0.5 1.0','10 26','gfx/misc/spark') \
          + tail(n(k,14,20),'800 1500','60 -140 -140 260 140 140','-400 -600','0.3 0.6','3 9','gfx/misc/spark','0.35 0.6') + flash
+# Cios w sciane: trzask miecza, uderzenie, kruszenie, stlumiony wybuch i niski ton. Kazdy: plik, glosnosc, wygasanie w sekundach.
+DZWIEKI=[
+    [('saber/saberblock1',.75,.30),('melee/punch2',1.1,.25),('explosions/debris1',.55,.40),('explosions/explode_muffled1',.8,.28)],
+    [('saber/saberblock3',.75,.30),('melee/punch4',1.1,.25),('explosions/debris2',.55,.40),('explosions/explode_muffled3',.8,.28)],
+    [('saber/saberhit1',.95,.30),('melee/punch3',1.1,.25),('explosions/debris1',.55,.40),('explosions/explode_muffled1',.8,.28)]]
+PLIKI=[f'sound/weapons/saber/ultra_wallhit{i+1}.wav' for i in range(len(DZWIEKI))]
+def dzwiek(index,warstwy,nr):
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd=['ffmpeg','-v','error','-y']; f=[]
+        for i,(name,vol,decay) in enumerate(warstwy):
+            z,real=next(index[k] for k in (f'sound/weapons/{name}.mp3',f'sound/weapons/{name}.wav') if k in index)
+            src=f'{tmp}/{i}{real[-4:]}'; open(src,'wb').write(z.read(real)); cmd+=['-i',src]
+            # bez cichego poczatku, zeby uderzenie bylo od razu
+            f.append(f'[{i}]aresample=44100,aformat=channel_layouts=mono,silenceremove=start_periods=1:start_threshold=0.08:detection=peak,asetpts=N/SR/TB,'
+                     f'aeval=val(0)*{vol}*exp(-t/{decay})[a{i}]')
+        n=len(warstwy); ton=50+4*nr
+        f.append(f'aevalsrc=0.8*sin(2*PI*({ton}*t+6*(1-exp(-t/0.05))))*exp(-t/0.13):s=44100:d=1.2[a{n}]')
+        f.append(''.join(f'[a{i}]' for i in range(n+1))+f'amix=inputs={n+1}:normalize=0,asoftclip=tanh,volume=1.2,alimiter=limit=0.95:level=0,atrim=0:1.2,afade=out:st=0.9:d=0.3[o]')
+        cmd+=['-filter_complex',';'.join(f),'-map','[o]','-ac','1','-ar','22050','-c:a','pcm_s16le','-bitexact','-map_metadata','-1',tmp+'/o.wav']
+        subprocess.run(cmd,check=True); return open(tmp+'/o.wav','rb').read()
+sound='Sound\n{\n	cullrange			2500\n	sounds\n	[\n'+''.join(f'		{p}\n' for p in PLIKI)+'	]\n}\n'
 r=lambda k,a,b: f'{a*k**0.5:.0f} {b*k**0.5:.0f}'
 EFEKTY={
     'wall_slash': slash(SCIANA, glow('60 110',r(SCIANA,9,14),'3')+steam%'0 1'),
-    'wall_hit':   hit(SCIANA, glow('120 180',r(SCIANA,26,34),'6')+steam%'1 2'+light(SCIANA**0.5)),
+    'wall_hit':   hit(SCIANA, glow('120 180',r(SCIANA,26,34),'6')+steam%'1 2'+light(SCIANA**0.5)+sound),
     'wall_touch': tail(n(DOTYK,5,8),'300 650','70 -60 -60 220 60 60','-450 -700','0.3 0.6','4 12','gfx/misc/spark') \
                 + tail(n(DOTYK,2,4),'600 1000','40 -50 -50 120 50 50','-400 -600','0.3 0.5','2 6','gfx/misc/spark','0.35 0.6'),
     # na ciele wiecej blysku: jasny srodek, poswiata i swiatlo
@@ -143,7 +166,9 @@ EFEKTY={
     'body_hit':   hit(CIALO, glow('90 130','14 18','30')+glow('160 240','34 42','8')+light(1.2)),
 }
 os.makedirs(ROOT+'/build/ultra',exist_ok=True)
+index={n.lower():(z,n) for z in map(zipfile.ZipFile,sorted(glob.glob(GAME_DIR+'/base/*.pk3'))) for n in z.namelist()}
 target=ROOT+'/build/ultra/zZz_ultra_sparks.pk3'
 with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as z:
     for name,efx in EFEKTY.items(): z.writestr(f'effects/saber/{name}.efx',efx)
+    for i,p in enumerate(PLIKI): z.writestr(p,dzwiek(index,DZWIEKI[i],i))
 print(target)
