@@ -397,7 +397,7 @@ layout(std140) uniform Entity
 
 struct Light
 {
-	vec4 origin;
+	vec4 origin; // w: power, below zero without a shadow map
 	vec3 color;
 	float radius;
 };
@@ -851,8 +851,16 @@ vec3 CalcDiffuse(
 #endif
 }
 
-float CalcLightAttenuation(float normDist)
+// power above 1: a lightsaber. Bright next to the blade, then a long soft end that
+// fills the room. The others are fully bright and then end quickly.
+float CalcLightAttenuation(float normDist, float power)
 {
+	if (power > 1.0)
+	{
+		float d2 = 1.0 / normDist;
+		float window = clamp(1.0 - d2 * d2, 0.0, 1.0);
+		return power * window * window / (1.0 + 40.0 * d2);
+	}
 	// zero light at 1.0, approximating q3 style
 	float attenuation = 0.5 * normDist - 0.5;
 	return clamp(attenuation, 0.0, 1.0);
@@ -958,7 +966,7 @@ vec3 CalcDynamicLightContribution(
 		vec3  L  = light.origin.xyz - position;
 		float sqrLightDist = dot(L, L);
 
-		float attenuation = CalcLightAttenuation(light.radius * light.radius / sqrLightDist);
+		float attenuation = CalcLightAttenuation(light.radius * light.radius / sqrLightDist, abs(light.origin.w));
 		vec3  toLight = L;
 		L /= sqrt(sqrLightDist);
 		float NL = clamp(dot(N, L), 0.0, 1.0);
@@ -1001,7 +1009,7 @@ vec3 CalcDynamicLightContribution(
 		Light light = u_Lights[i];
 		vec3 L = light.origin.xyz - position;
 		float sqrLightDist = dot(L, L);
-		float attenuation = CalcLightAttenuation(light.radius * light.radius / sqrLightDist);
+		float attenuation = CalcLightAttenuation(light.radius * light.radius / sqrLightDist, abs(light.origin.w));
 		L /= sqrt(sqrLightDist);
 		float NL = clamp(dot(N, L), 0.0, 1.0);
 		outLight += light.color * attenuation * NL;

@@ -28,6 +28,7 @@ ROWS=[ # label, description, kind, cvar, values
 ("Show FPS:","Shows the frame counter during the game.","m","cg_drawFPS",OFF)]
 MATERIAL=[
 ("Light in the Air:","Lamps, windows, the sun and lightsabers light up the air. Zero turns it off.","s","r_airLight","1 0 2"),
+("Lightsaber Light:","How strongly lightsabers light up the room. Zero is the original.","s","cg_saberLight","1 0 2"),
 ("Bounced Light:","Walls and floors throw their colour on what is next to them. Zero turns it off.","s","r_gi","1 0 2"),
 ("Glow:","Soft glow around lamps, lightsabers and lasers. Zero turns it off.","s","r_bloom","1 0 2"),
 ("Eye Adaptation:","Bright places get darker and dark ones brighter after a moment, like for real eyes. Zero turns it off.","s","r_autoExposure","1 0 2"),

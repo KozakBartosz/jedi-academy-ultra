@@ -255,6 +255,7 @@ vmCvar_t	cg_shadowCullDistance;
 vmCvar_t	cg_footsteps;
 vmCvar_t	cg_saberEntMarks;
 vmCvar_t	cg_saberSparks;
+vmCvar_t	cg_saberLight;
 vmCvar_t	cg_smoothLegs;
 vmCvar_t	cg_paused;
 vmCvar_t	cg_drawTimer;
@@ -405,6 +406,7 @@ static cvarTable_t cvarTable[] = {
 	{ &cg_saberEntMarks, "cg_saberEntMarks", "1", CVAR_ARCHIVE  },
 	{ &cg_smoothLegs, "cg_smoothLegs", "80", 0  },//ms the legs of the player take to turn to where they walk, 0 = the original
 	{ &cg_saberSparks, "cg_saberSparks", "1", 0  },//sparks when a swing hits a wall: 0 = the original few, 2 = twice as many
+	{ &cg_saberLight, "cg_saberLight", "1", CVAR_ARCHIVE  },//how strongly a blade lights up the room: 0 = the original, only what is right next to it
 
 	{ &cg_draw2D, "cg_draw2D", "1", CVAR_ARCHIVE  },
 	{ &cg_drawStatus, "cg_drawStatus", "1", CVAR_ARCHIVE  },

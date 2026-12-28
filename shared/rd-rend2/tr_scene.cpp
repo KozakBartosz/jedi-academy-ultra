@@ -275,18 +275,10 @@ void RE_AddDynamicLightToScene( const vec3_t org, float intensity, float r, floa
 	dl->color[1] = g;
 	dl->color[2] = b;
 
-	if (r_hdr->integer)
-	{
-		float maxValue = MAX(r, MAX(g, b));
-		if (maxValue > 1.0f)
-		{
-			// Renderer expects normalized color, in sdr there was no problem
-			VectorScale(dl->color, 1.0f / maxValue, dl->color);
-			// Don't scale the radius
-			//dl->radius *= maxValue;
-		}
-		dl->radius = MIN(dl->radius, 65535.0f);
-	}
+	// Renderer expects normalized color, what is above 1 is the power of the light
+	dl->power = MAX(1.0f, MAX(r, MAX(g, b)));
+	VectorScale(dl->color, 1.0f / dl->power, dl->color);
+	dl->radius = MIN(dl->radius, 65535.0f);
 
 	dl->additive = additive;
 	dl->castShadows = false;

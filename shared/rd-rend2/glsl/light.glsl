@@ -282,7 +282,8 @@ void main()
 	{
 		vec3 toLight = u_Lights[i].origin.xyz - u_ViewOrigin;
 		float middle = dot(toLight, direction);
-		float r = u_Lights[i].radius * 0.7;
+		// lightsabers (power above 1) reach across the room, the glow stays around the blade
+		float r = u_Lights[i].radius * (abs(u_Lights[i].origin.w) > 1.0 ? 0.16 : 0.7);
 		float r2 = r * r;
 		float a = 1.0 - (dot(toLight, toLight) - middle * middle) / r2;
 		if (a <= 0.0)

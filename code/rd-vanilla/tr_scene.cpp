@@ -293,6 +293,12 @@ void RE_AddLightToScene( const vec3_t org, float intensity, float r, float g, fl
 	dl->color[0] = r;
 	dl->color[1] = g;
 	dl->color[2] = b;
+
+	// lightsabers: more than 1 is the power of the light, only rend2 uses it
+	const float brightest = Q_max( r, Q_max( g, b ) );
+	if ( brightest > 1.0f ) {
+		VectorScale( dl->color, 1.0f / brightest, dl->color );
+	}
 }
 
 

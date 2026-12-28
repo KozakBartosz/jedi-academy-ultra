@@ -3128,7 +3128,7 @@ static void RB_UpdateLightsConstants(gpuFrame_t *frame, const trRefdef_t *refdef
 			dlight->origin[0],
 			dlight->origin[1],
 			dlight->origin[2],
-			dlight->castShadows ? 1.0f : 0.0f);
+			dlight->castShadows ? dlight->power : -dlight->power);
 		VectorCopy(dlight->color, lightData->color);
 		lightData->radius = dlight->radius;
 	}

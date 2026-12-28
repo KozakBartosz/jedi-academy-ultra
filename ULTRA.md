@@ -12,6 +12,7 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 - miękkie cienie w kątach, czyli ambient occlusion (`O` włącza i wyłącza),
 - style kolorów, wyostrzanie i przyciemnione brzegi,
 - osobna rozdzielczość świata 3D, odbić i cieni, menu zostaje ostre,
+- miecze oświetlają całe pomieszczenie, nie tylko to, co obok ostrza (suwak w Light & Materials, `cg_saberLight`, 0 jak w oryginale),
 - woda bez niebieskiego koloru, odbija otoczenie.
 
 **Kamera** (zakładka Gameplay): widok zza ramienia, kąt widzenia, odległość, zmiana ramienia.

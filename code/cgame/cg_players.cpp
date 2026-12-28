@@ -6352,6 +6352,33 @@ void CG_SaberDoWeaponHitMarks( gclient_t *client, gentity_t *saberEnt, gentity_t
 	}
 }
 
+/*
+A blade lights up the room. The original light ended two blade lengths away.
+size: radius of the original light. A colour above 1 is the power of the light, the
+renderer gives such a light a bright middle and a long soft end.
+*/
+static void CG_AddSaberLight( const vec3_t mid, float size, const vec3_t rgb )
+{
+	extern vmCvar_t cg_saberLight;
+	const float strength = Com_Clamp( 0.0f, 2.0f, cg_saberLight.value );
+	const float flicker = Q_flrand( 0.0f, 1.0f );
+
+	if ( strength <= 0.0f )
+	{
+		cgi_R_AddLightToScene( mid, size + flicker*8.0f, rgb[0], rgb[1], rgb[2] );
+		return;
+	}
+
+	const float brightest = Q_max( rgb[0], Q_max( rgb[1], rgb[2] ) );
+	if ( brightest <= 0.0f )
+	{
+		return;
+	}
+	// a whole room flickering as much as the small light did would hurt the eyes
+	const float power = ( 1.0f + 2.0f*strength ) * ( 0.97f + 0.06f*flicker ) / brightest;
+	cgi_R_AddLightToScene( mid, size * ( 4.0f + 2.0f*strength ), rgb[0]*power, rgb[1]*power, rgb[2]*power );
+}
+
 static void CG_DoSaberLight( saberInfo_t *saber )
 {
 	int firstBlade = 0;
@@ -6462,7 +6489,7 @@ static void CG_DoSaberLight( saberInfo_t *saber )
 			}
 		}
 
-		cgi_R_AddLightToScene( mid, diameter + (Q_flrand(0.0f, 1.0f)*8.0f), rgb[0], rgb[1], rgb[2] );
+		CG_AddSaberLight( mid, diameter, rgb );
 	}
 }
 
@@ -6659,7 +6686,7 @@ void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t
 			vec3_t rgb={1,1,1};
 			CG_RGBForSaberColor( color, rgb );
 			VectorScale( rgb, 0.66f, rgb );
-			cgi_R_AddLightToScene( mid, (blade_len*2.0f) + (Q_flrand(0.0f, 1.0f)*10.0f), rgb[0], rgb[1], rgb[2] );
+			CG_AddSaberLight( mid, blade_len*2.0f, rgb );
 		}
 	}
 	
@@ -7090,7 +7117,7 @@ static void CG_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax
 		{
 			vec3_t rgb={1,1,1};
 			CG_RGBForSaberColor( color, rgb );
-			cgi_R_AddLightToScene( mid, (length*1.4f) + (Q_flrand(0.0f, 1.0f)*3.0f), rgb[0], rgb[1], rgb[2] );
+			CG_AddSaberLight( mid, length*2.0f, rgb );
 		}
 	}
 
