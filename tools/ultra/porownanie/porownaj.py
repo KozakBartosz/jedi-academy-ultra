@@ -4,6 +4,7 @@
 porownaj.py                  Ultra od nowa, oryginal tylko gdy brakuje zdjec, potem strona
 porownaj.py --oryginal       oryginal tez od nowa
 porownaj.py --instalowana    Ultra z /Applications, bez tego z build/
+porownaj.py --pbr            zdjecia z sama paczka PBR od nowa (tylko sceny z pbr=True)
 porownaj.py miasto reaktor   tylko te sceny
 porownaj.py --strona         sama strona, z tego co juz jest
 porownaj.py --github         sama strona i kopia zdjec do docs/images (README i strona na GitHubie)
@@ -23,6 +24,7 @@ GAME = os.environ.get('GRA', os.path.expanduser('~/Library/Application Support/J
 OUT = ROOT + '/build/porownanie'
 ULTRA_APP = '/Applications/Jedi Academy Ultra.app'
 ORIG_APP = '/Applications/Jedi Academy Enhanced.app'
+PBR_APP = '/Applications/Jedi Academy Rend2.app'   # Rend2 bez naszych zmian
 SIZE = os.environ.get('ROZMIAR', '2560x1440').split('x')
 BURST = 8   # zdjec na scene, zostaje to z najwieksza iloscia swiatla mieczy i strzalow
 
@@ -56,14 +58,20 @@ SCENES = [
     dict(id='posag', name='Vjun, powalony posąg Vadera', map='vjun3', miecz=True, wait=200, serie=4,
          cam=(-11080, 40, 3540, 210, 0),
          actors=[('luke', 190, 12, 45, 30)]),
+    # pbr=True: jeszcze trzecie zdjecie, sama paczka PBR na zwyklym Rend2; wytnij: tylko ten kawalek zdjecia 2560x1440
+    dict(id='posadzka', name='Akademia, płyty z bliska', map='academy1', pbr=True, wytnij=(980, 1080, 1620, 1440),
+         cam=(-1000, -500, 690, -130, 0), actors=[]),
 ]
 
 COMMON = dict(r_fullscreen=0, r_mode=-1, r_customwidth=SIZE[0], r_customheight=SIZE[1], in_mouse=0,
-              com_maxfps=30, cg_fov=80, cg_drawFPS=0, con_notifytime=-1, s_volume=0, s_musicvolume=0,
+              com_maxfps=30, cg_fov=80, cg_fovAspectAdjust=0, cg_drawFPS=0, con_notifytime=-1, s_volume=0, s_musicvolume=0,
               cg_autoswitch=0, r_ext_texture_filter_anisotropic=16, r_picmip=0,
               r_texturebits=32, r_lodbias=0, r_dynamicGlow=1, r_screenshotJpegQuality=95, r_gamma=1)
 # najwyzsze ustawienia oryginalnego menu
 ORIG = dict(cl_renderer='rdcustomsp-vanilla', cg_SFXSabers=0, cg_shadows=1, r_dynamiclight=1, r_subdivisions=4)
+# to, co zwykly Rend2 ma najlepszego
+PBR = dict(cl_renderer='rdcustomsp-rend2', r_normalMapping=1, r_specularMapping=1, r_parallaxMapping=1, r_cubeMapping=1, r_hdr=1,
+           r_ssao=1, cg_shadows=4, r_dlightMode=2, r_subdivisions=1)
 # suwaki wygladu zostaja takie, jak ma gracz, jakosc na maksimum
 ULTRA = dict(cl_renderer='rdcustomsp-rend2', r_renderScale=1, r_ssr=1, r_ssrScale=1, r_ao=1, r_ssao=1, r_aoScale=1,
              r_dlightMode=2, r_dlightShadows=32, cg_shadows=4, r_shadowMapSize=4096, r_shadowFilter=2,
@@ -129,7 +137,7 @@ def run(kind, scenes, installed):
     shutil.rmtree(T, ignore_errors=True)
     os.makedirs(H + '/base'); os.makedirs(H + '/jaenhanced/screenshots')
     app = T + '/Gra.app'
-    subprocess.run(['cp', '-Rc', ULTRA_APP if kind == 'ultra' else ORIG_APP, app], check=True)
+    subprocess.run(['cp', '-Rc', dict(ultra=ULTRA_APP, pbr=PBR_APP).get(kind, ORIG_APP), app], check=True)
     for k, v in (('CFBundleIdentifier', 'local.jaenhanced.porownanie'), ('CFBundleName', 'Porownanie'), ('CFBundleDisplayName', 'Porownanie')):
         subprocess.run(['plutil', '-replace', k, '-string', v, app + '/Contents/Info.plist'], check=True)
     if kind == 'ultra':
@@ -143,6 +151,9 @@ def run(kind, scenes, installed):
             subprocess.run(['zsh', '-c', f'. "$0/tools/ultra/lib.sh"; R="$0"; wgraj "$1"', ROOT, app], check=True)
     else:
         for f in ('assets0.pk3', 'assets1.pk3', 'assets2.pk3', 'assets3.pk3'): link(f'{GAME}/base/{f}', f'{H}/base/{f}')
+        if kind == 'pbr':
+            for f in os.listdir(GAME + '/base'):
+                if re.fullmatch(r'assets8_pbr\d\.pk3', f): link(f'{GAME}/base/{f}', f'{H}/base/{f}')
         # silnik zna wiecej broni niz oryginal i bez ich spisu nie wczyta postaci; same liczby, bez grafiki
         with zipfile.ZipFile(GAME + '/jaenhanced/zZz_ja_enhanced.pk3') as src, zipfile.ZipFile(H + '/jaenhanced/zZz_spis.pk3', 'w') as z:
             for f in ('ext_data/items.dat', 'ext_data/weapons.dat'): z.writestr(f, src.read(f))
@@ -157,7 +168,7 @@ def run(kind, scenes, installed):
     args = [app + '/Contents/MacOS/ja_enhanced.arm64', '+set', 'fs_homepath', H, '+set', 'fs_basepath', H]
     # w pliku, bo silnik czyta najwyzej 32 polecenia z wiersza
     with open(H + '/jaenhanced/autoexec_sp.cfg', 'w') as f:
-        for k, v in {**COMMON, **(ULTRA if kind == 'ultra' else ORIG)}.items(): f.write(f'seta {k} "{v}"\n')
+        for k, v in {**COMMON, **dict(ultra=ULTRA, pbr=PBR).get(kind, ORIG)}.items(): f.write(f'seta {k} "{v}"\n')
     args += ['+devmap', scenes[0]['map'], '+exec', f"por_{scenes[0]['id']}.cfg"]
     wait_free()
     print(kind, 'start', flush=True)
@@ -176,6 +187,7 @@ def run(kind, scenes, installed):
         if not F: print('BRAK ZDJEC', kind, s['id']); continue
         for f in F: shutil.copy(f, f'{OUT}/seria/{kind}/')
         best = max(F, key=lambda f: glow(f, *s.get('kadr', (0, 1)))); shutil.copy(best, f"{dst}/{s['id']}.jpg")
+        if s.get('wytnij'): Image.open(best).crop(s['wytnij']).save(f"{dst}/{s['id']}.jpg", quality=95)
         print(kind, s['id'], os.path.basename(best), Image.open(best).size)
     git = subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%h %s'], capture_output=True, text=True).stdout.strip()
     json.dump(dict(data=time.strftime('%Y-%m-%d %H:%M'), wersja=git), open(dst + '/info.json', 'w'), ensure_ascii=False)
@@ -196,17 +208,19 @@ def page():
         a, b = f"oryginal/{s['id']}.jpg", f"ultra/{s['id']}.jpg"
         if not (os.path.exists(f'{OUT}/{a}') and os.path.exists(f'{OUT}/{b}')): continue
         A, B = Image.open(f'{OUT}/{a}').convert('RGB'), Image.open(f'{OUT}/{b}').convert('RGB')
-        w, h = A.size; P = Image.new('RGB', (w * 2 + 12, h), 'black')
-        P.paste(A, (0, 0)); P.paste(B.resize((w, h)), (w + 12, 0)); d = ImageDraw.Draw(P)
-        for x, t in ((30, 'ORYGINAŁ'), (w + 42, 'ULTRA')):
-            d.text((x, h - 80), t, font=font, fill='white', stroke_width=3, stroke_fill='black')
+        row = [('ORYGINAŁ', A), ('ULTRA', B)]
+        if os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"): row.insert(1, ('SAMO PBR', Image.open(f"{OUT}/pbr/{s['id']}.jpg").convert('RGB')))
+        w, h = A.size; P = Image.new('RGB', ((w + 12) * len(row) - 12, h), 'black'); d = ImageDraw.Draw(P)
+        for i, (t, im) in enumerate(row):
+            P.paste(im.resize((w, h)), (i * (w + 12), 0))
+            d.text((i * (w + 12) + 30, h - 80), t, font=font, fill='white', stroke_width=3, stroke_fill='black')
         P.save(f"{OUT}/pary/{s['id']}.jpg", quality=92)
-        items.append(dict(id=s['id'], name=s['name'],
+        items.append(dict(id=s['id'], name=s['name'], pbr=os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"),
                           old=[x for x in hist if os.path.exists(f"{OUT}/historia/{x}/{s['id']}.jpg")]))
     # zdjecia siedza w samej stronie, zeby dalo sie ja otworzyc i wyslac jako jeden plik
     pics = {}
     for s in items:
-        for p in [f"oryginal/{s['id']}.jpg", f"ultra/{s['id']}.jpg"] + [f"historia/{x}/{s['id']}.jpg" for x in s['old']]:
+        for p in [f"oryginal/{s['id']}.jpg", f"ultra/{s['id']}.jpg"] + [f"pbr/{s['id']}.jpg"] * s['pbr'] + [f"historia/{x}/{s['id']}.jpg" for x in s['old']]:
             b = io.BytesIO(); Image.open(f'{OUT}/{p}').convert('RGB').resize((1920, 1080), Image.LANCZOS).save(b, 'JPEG', quality=86)
             pics[p] = 'data:image/jpeg;base64,' + base64.b64encode(b.getvalue()).decode()
     info = json.load(open(OUT + '/ultra/info.json')) if os.path.exists(OUT + '/ultra/info.json') else {}
@@ -218,7 +232,8 @@ def page():
 def github():
     d = ROOT + '/docs/images'; os.makedirs(d, exist_ok=True)
     for s in SCENES:
-        for a, b in (('oryginal', 'original'), ('ultra', 'ultra')):
+        for a, b in (('oryginal', 'original'), ('pbr', 'pbr'), ('ultra', 'ultra')):
+            if a == 'pbr' and not s.get('pbr'): continue
             im = Image.open(f"{OUT}/{a}/{s['id']}.jpg").convert('RGB').resize((1920, 1080), Image.LANCZOS)
             im.save(f"{d}/{s['id']}-{b}.jpg", quality=86, optimize=True)
     print(d)
@@ -226,14 +241,16 @@ def github():
 
 def main():
     opts = {a for a in sys.argv[1:] if a.startswith('--')}; names = [a for a in sys.argv[1:] if not a.startswith('--')]
-    bad = opts - {'--oryginal', '--instalowana', '--strona', '--tylko-oryginal', '--github'} | set(names) - {s['id'] for s in SCENES}
+    bad = opts - {'--oryginal', '--instalowana', '--strona', '--tylko-oryginal', '--github', '--pbr'} | set(names) - {s['id'] for s in SCENES}
     if bad: sys.exit(f'Nie znam: {" ".join(sorted(bad))}\n' + __doc__)
     scenes = [s for s in SCENES if not names or s['id'] in names]
     if not opts & {'--strona', '--github'}:
         full = opts & {'--oryginal', '--tylko-oryginal'}
         missing = [s for s in scenes if full or not os.path.exists(f"{OUT}/oryginal/{s['id']}.jpg")]
         if missing: run('oryginal', missing, True)
-        if '--tylko-oryginal' not in opts: run('ultra', scenes, '--instalowana' in opts)
+        extra = [s for s in scenes if s.get('pbr') and ('--pbr' in opts or not os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"))]
+        if extra: run('pbr', extra, True)
+        if not opts & {'--tylko-oryginal', '--pbr'}: run('ultra', scenes, '--instalowana' in opts)
     page()
     if '--github' in opts: github()
 

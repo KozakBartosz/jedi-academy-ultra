@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><meta charset="utf-8"><title>Jedi Academy Ultra: before and after</title><meta name="viewport" content="width=device-width">
 <meta name="description" content="Jedi Knight: Jedi Academy (2003) next to Jedi Academy Ultra, same places, same camera.">
-<meta property="og:title" content="Jedi Academy Ultra"><meta property="og:description" content="Jedi Knight: Jedi Academy (2003) before and after."><meta property="og:image" content="https://kozakbartosz.github.io/jedi-academy-ultra/images/grobowiec-ultra.jpg">
+<meta property="og:title" content="Jedi Academy Ultra"><meta property="og:description" content="Jedi Knight: Jedi Academy (2003) before and after."><meta property="og:image" content="https://kozakbartosz.github.io/jedi-academy-ultra/images/hero.jpg"><meta name="twitter:card" content="summary_large_image">
 <style>
 body{margin:0;background:#111;color:#ddd;font:16px/1.5 system-ui,sans-serif;padding:32px 24px}
 main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8px}h2{font-size:18px;margin:40px 0 10px}p{margin:0 0 8px;color:#aaa;max-width:70ch}a{color:#8bf}
@@ -11,11 +11,17 @@ main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8
 .s i:after{content:"";position:absolute;top:50%;left:50%;width:32px;height:32px;margin:-16px;border-radius:50%;background:#fff;box-shadow:0 1px 6px #0008}
 .s b{position:absolute;bottom:12px;left:12px;background:#000a;padding:3px 10px;border-radius:6px;font-size:14px;font-weight:500}.s b+b{left:auto;right:12px}
 .s input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}.s:has(input:focus-visible){outline:2px solid #8bf;outline-offset:2px}
+.hero{display:block;width:100%;height:auto;border-radius:8px;margin:0 0 24px}
+.t{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}.t figure{margin:0}.t img{display:block;width:100%;height:auto;border-radius:8px}.t figcaption{margin-top:6px;font-size:14px}
+@media(max-width:700px){.t{grid-template-columns:1fr}}
 </style>
-<main><h1>Jedi Academy Ultra</h1>
+<main><img class="hero" src="images/hero.jpg" width="1920" height="960" alt="An empty hangar on Vjun with the title Jedi Academy Ultra reflected in the polished floor"><h1>Jedi Academy Ultra</h1>
 <p>Jedi Knight: Jedi Academy from 2003 on the left, Jedi Academy Ultra on the right. Same places, same camera. Drag across a picture to compare.</p>
 <p><a href="https://github.com/KozakBartosz/jedi-academy-ultra">Source code, features and credits on GitHub</a></p>
-<div id="l"></div></main>
+<div id="l"></div>
+<h2>The PBR textures are fixed, not just used</h2>
+<p>Floor slabs in the Jedi Academy, up close. In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ultra traces that depth properly, so the edges stay clean.</p>
+<div class="t"><figure><img src="images/posadzka-original.jpg" alt="Flat floor slabs in the original game"><figcaption>Original</figcaption></figure><figure><img src="images/posadzka-pbr.jpg" alt="Slabs with depth and jagged edges"><figcaption>PBR pack in plain Rend2</figcaption></figure><figure><img src="images/posadzka-ultra.jpg" alt="Slabs with depth and clean edges"><figcaption>Ultra</figcaption></figure></div></main>
 <script>
 for(const [id,name] of [['akademia','Jedi Academy, Yavin 4'],['grobowiec','Tomb on Korriban'],['dzungla','Yavin 4, by the water'],['miasto','Nar Shaddaa rooftop'],['reaktor','Reactor on Vjun'],['energia','Energy column'],['arena','Under fire on Vjun'],['posag',"Vader's fallen statue on Vjun"]]){
   const d=document.createElement('section');

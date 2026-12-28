@@ -4,7 +4,7 @@ A modern-looking, faster-fighting version of the *Star Wars Jedi Knight: Jedi Ac
 
 It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhanced) with a heavily extended Rend2 renderer, a reworked saber fight and new movement. Everything can be tuned in the in-game menus.
 
-![Saber fight in a tomb on Korriban](docs/images/grobowiec-ultra.jpg)
+![An empty hangar on Vjun with the title Jedi Academy Ultra reflected in the polished floor](docs/images/hero.jpg)
 
 ## Before and after
 
@@ -20,6 +20,14 @@ It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhance
 | ![](docs/images/energia-original.jpg) | ![](docs/images/energia-ultra.jpg) |
 | ![](docs/images/arena-original.jpg) | ![](docs/images/arena-ultra.jpg) |
 | ![](docs/images/posag-original.jpg) | ![](docs/images/posag-ultra.jpg) |
+
+### The PBR textures are fixed, not just used
+
+In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ultra traces that depth properly, so the edges stay clean. Floor slabs in the Jedi Academy, up close:
+
+| Original | PBR pack in plain Rend2 | Ultra |
+|---|---|---|
+| ![](docs/images/posadzka-original.jpg) | ![](docs/images/posadzka-pbr.jpg) | ![](docs/images/posadzka-ultra.jpg) |
 
 "Original" is the untouched game data with the classic renderer, running on the Enhanced engine, because the 32-bit Steam build no longer starts on current macOS. "Ultra" runs at 2560x1440 with everything at maximum and the mods listed below. Fights are not scripted, so poses differ.
 
