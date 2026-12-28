@@ -4347,10 +4347,44 @@ static void R_ClassifyShaderForSSR( void )
 	}
 }
 
+/*
+Shafts of light with dust in them: many layers of a white gradient, added up. Seen along
+the layers they became a white wall, twice as bright with materials that draw both sides
+of each. Dimmer, only one side as the maps were made for, and never more than white.
+*/
+static void DimLightShafts( void )
+{
+	if ( Q_stricmpn( shader.name, "textures/common/", 16 ) ||
+		!Q_stricmpn( shader.name + 16, "neon_", 5 ) )
+		return;
+
+	const int additive = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
+	for ( int i = 0; i < MAX_SHADER_STAGES; i++ )
+	{
+		shaderStage_t *stage = &stages[i];
+		if ( !stage->active )
+			continue;
+		const image_t *image = stage->bundle[0].image[0];
+		if ( !image || Q_stricmp( image->imgName, "textures/common/gradient" ) ||
+			stage->rgbGen != CGEN_CONST ||
+			(stage->stateBits & (GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS)) != additive )
+			continue;
+
+		stage->stateBits = (stage->stateBits & ~GLS_DSTBLEND_BITS) | GLS_DSTBLEND_ONE_MINUS_SRC_COLOR;
+		stage->glow = qfalse;
+		for ( int j = 0; j < 3; j++ )
+			stage->constantColor[j] *= 0.4f;
+		if ( Q_stricmp( shader.name + 16, "gradient_twosided" ) )
+			shader.cullType = CT_FRONT_SIDED;
+	}
+}
+
 static shader_t *FinishShader( void ) {
 	int stage;
 	uint32_t shaderStateBits = 0;
 	qboolean hasLightmapStage = qfalse;
+
+	DimLightShafts();
 
 	//
 	// set sky stuff appropriate

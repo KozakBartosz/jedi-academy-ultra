@@ -300,7 +300,9 @@ void main()
 	}
 
 	light = (light + moving * 1.2 * u_Color.x) * u_Color.y;
-	out_Color = vec4(min(light, vec3(4.0)), z);
+	// never a white wall, what is behind stays visible
+	light /= 1.0 + max(light.r, max(light.g, light.b)) * 3.5;
+	out_Color = vec4(light, z);
 }
 
 #elif defined(LIGHT_BLUR) || defined(LIGHT_SPREAD)

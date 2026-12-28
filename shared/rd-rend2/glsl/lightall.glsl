@@ -859,7 +859,9 @@ float CalcLightAttenuation(float normDist, float power)
 	{
 		float d2 = 1.0 / normDist;
 		float window = clamp(1.0 - d2 * d2, 0.0, 1.0);
-		return power * window * window / (1.0 + 40.0 * d2);
+		float light = power * window * window / (1.0 + 40.0 * d2);
+		// the floor under the blade would turn white
+		return light / (1.0 + 0.9 * light);
 	}
 	// zero light at 1.0, approximating q3 style
 	float attenuation = 0.5 * normDist - 0.5;
