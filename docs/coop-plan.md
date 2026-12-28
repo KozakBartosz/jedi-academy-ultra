@@ -110,6 +110,17 @@ Kolejność prac:
 
 Ryzyka: animacje i scenki (podobny mod [Jedi Outcast – Academy](https://www.moddb.com/mods/jedi-outcast-academy) musiał użyć szkieletu Kyle'a z Outcasta, a wygląd gracza nie pokazywał się w scenkach). Głos zostaje Kyle'a. Tekstury PBR są zrobione pod Academy. Plików Outcasta nie rozsyłać w paczce.
 
+### 8. Jeden ciąg: Outcast, potem Academy
+Decyzja użytkownika: obie gry jako jedna długa kampania, tymi samymi postaciami.
+- Kolejność fabularna: Outcast, a po jego ostatniej mapie od razu `yavin1`. Każdą część można też zacząć osobno z menu.
+- Na każdego gracza przechodzi wygląd, imię, miecz i Moc. Zapis postępu gracza (`coop_guid`) wspólny dla obu części.
+- Propozycja do potwierdzenia: Moc się nie zeruje, a wrogowie w Academy są mocniejsi.
+- Miecz i bronie w Outcaście od początku, choć fabularnie Kyle dostaje miecz później. Sprawdzić, czy skrypty map ich nie zabierają i czy nie psuje to scenek.
+- W scenkach bohaterem jest postać hosta, a głos zostaje oryginalny: Kyle w Outcaście, Jaden w Academy.
+- Technicznie: przejście zmienia zestaw plików gry, więc wszyscy trzej muszą przeładować zasoby i wrócić do tej samej sesji. Zapis musi pamiętać, z której części pochodzi.
+
+Kolejność budowania bez zmian: coop w Academy, Outcast solo, Outcast w coopie, na końcu połączenie.
+
 ## Dwa komputery i dwa agenty
 
 - Agent A: host, buduje i scala kod. Agent B: gość na drugim komputerze, pobiera tę samą wersję, dołącza i opisuje, co widzi.
