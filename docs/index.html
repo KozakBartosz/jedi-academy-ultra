@@ -12,17 +12,22 @@ main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8
 .s b{position:absolute;bottom:12px;left:12px;background:#000a;padding:3px 10px;border-radius:6px;font-size:14px;font-weight:500}.s b+b{left:auto;right:12px}
 .s input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}.s:has(input:focus-visible){outline:2px solid #8bf;outline-offset:2px}
 .hero{display:block;width:100%;height:auto;border-radius:8px;margin:0 0 24px}
+.v{display:block;width:100%;height:auto;aspect-ratio:1920/770;border-radius:8px;background:#000}
 .t{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}.t figure{margin:0}.t img{display:block;width:100%;height:auto;border-radius:8px}.t figcaption{margin-top:6px;font-size:14px}
 @media(max-width:700px){.t{grid-template-columns:1fr}}
 </style>
 <main><img class="hero" src="images/hero.jpg" width="1920" height="960" alt="An empty hangar on Vjun with the title Jedi Academy Ultra reflected in the polished floor"><h1>Jedi Academy Ultra</h1>
 <p>Jedi Knight: Jedi Academy from 2003 on the left, Jedi Academy Ultra on the right. Same places, same camera. Drag across a picture to compare.</p>
 <p><a href="https://github.com/KozakBartosz/jedi-academy-ultra">Source code, features and credits on GitHub</a></p>
+<h2>Lightsabers light the room</h2>
+<p>Both blades are real lights: they colour the walls and the floor as they move. Recorded in the game.</p>
+<video class="v" src="images/sabers.mp4" poster="images/sabers.jpg" width="1920" height="770" autoplay muted loop playsinline controls aria-label="A duel in a dark hall, a turquoise and a red lightsaber light the walls and the floor"></video>
 <div id="l"></div>
 <h2>The PBR textures are fixed, not just used</h2>
 <p>Floor slabs in the Jedi Academy, up close. In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ultra traces that depth properly, so the edges stay clean.</p>
 <div class="t"><figure><img src="images/posadzka-original.jpg" alt="Flat floor slabs in the original game"><figcaption>Original</figcaption></figure><figure><img src="images/posadzka-pbr.jpg" alt="Slabs with depth and jagged edges"><figcaption>PBR pack in plain Rend2</figcaption></figure><figure><img src="images/posadzka-ultra.jpg" alt="Slabs with depth and clean edges"><figcaption>Ultra</figcaption></figure></div></main>
 <script>
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){const v=document.querySelector('.v');v.autoplay=false;v.pause()}
 for(const [id,name] of [['akademia','Jedi Academy, Yavin 4'],['grobowiec','Tomb on Korriban'],['dzungla','Yavin 4, by the water'],['miasto','Nar Shaddaa rooftop'],['reaktor','Reactor on Vjun'],['energia','Energy column'],['arena','Under fire on Vjun'],['posag',"Vader's fallen statue on Vjun"]]){
   const d=document.createElement('section');
   d.innerHTML=`<h2>${name}</h2><div class="s"><img src="images/${id}-original.jpg" alt="${name}, original game"><img src="images/${id}-ultra.jpg" alt="${name}, Ultra"><i></i><b>Original</b><b>Ultra</b><input type="range" min="0" max="100" value="50" step="0.1" aria-label="Compare original and Ultra: ${name}"></div>`;
