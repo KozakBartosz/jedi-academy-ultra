@@ -14,7 +14,10 @@ if [ -n "$DODATKI" ]; then for p in "$DODATKI"/*.pk3; do ln -sf "${p:A}" $H/base
 for p in "$GRA"/jaenhanced/*.pk3; do ln -sf "$p" $H/jaenhanced/; done
 cp "$GRA/jaenhanced/jaenhanced_sp.cfg" $H/jaenhanced/
 cp $R/tools/ultra/testy/*.cfg $H/jaenhanced/
-rm -rf "$T/Ultra.app"; cp -Rc "$APP" "$T/Ultra.app"; wgraj "$T/Ultra.app"
+rm -rf "$T/Ultra.app"; cp -Rc "$APP" "$T/Ultra.app"
+# inna nazwa i identyfikator, zeby macOS nie pomylil kopii testowej z prawdziwa gra
+for k v in CFBundleIdentifier local.jaenhanced.ultra.test CFBundleName "Ultra TEST" CFBundleDisplayName "Ultra TEST"; do plutil -replace $k -string "$v" "$T/Ultra.app/Contents/Info.plist"; done
+wgraj "$T/Ultra.app"
 cmd=devmap
 # zapis z gry albo wlasny testowy z build/test/dom/jaenhanced/saves
 if [ -f "$GRA/jaenhanced/saves/$2.sav" ]; then cp "$GRA/jaenhanced/saves/$2.sav" $H/jaenhanced/saves/; fi
