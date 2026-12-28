@@ -24,6 +24,7 @@ ROWS=[ # label, description, kind, cvar, values
 ("Color Strength:","How strong the color style is.","s","r_postfxStrength","1 0 2"),
 ("Dark Edges:","Darkening near the edges of the screen.","s","r_postfxVignette","1 0 2"),
 ("Sharpness:","How sharp the picture is.","s","r_postfxSharpen","1 0 2"),
+("Texture Detail:","Contrast of walls, floors and objects. Zero is the original.","s","r_textureContrast","0.6 0 1.5"),
 ("Show FPS:","Shows the frame counter during the game.","m","cg_drawFPS",OFF)]
 GAME=[
 ("View:","See through the eyes of your character or from behind.","m","cg_thirdPerson",'{ "First Person" 0 "Third Person" 1 }'),

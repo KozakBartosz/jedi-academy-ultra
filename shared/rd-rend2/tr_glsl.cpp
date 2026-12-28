@@ -64,6 +64,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_EnvBrdfMap", GLSL_INT, 1 },
 	{ "u_CubeMapOld", GLSL_INT, 1 },
 	{ "u_SceneMap", GLSL_INT, 1 },
+	{ "u_TextureContrast", GLSL_FLOAT, 1 },
 
 	{ "u_ScreenImageMap", GLSL_INT, 1 },
 	{ "u_ScreenDepthMap", GLSL_INT, 1 },

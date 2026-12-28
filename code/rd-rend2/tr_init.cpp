@@ -177,6 +177,7 @@ cvar_t  *r_aoScale;
 cvar_t  *r_aoScaleInfo;
 cvar_t  *r_ssrScale;
 cvar_t  *r_ssrScaleInfo;
+cvar_t  *r_textureContrast;
 cvar_t  *r_pshadowDist;
 cvar_t  *r_imageUpsample;
 cvar_t  *r_imageUpsampleMaxSize;
@@ -1607,6 +1608,7 @@ void R_Register( void )
 	r_aoScaleInfo = ri.Cvar_Get( "r_aoScaleInfo", "50%", CVAR_TEMP, "" );
 	r_ssrScale = ri.Cvar_Get( "r_ssrScale", "0.25", CVAR_ARCHIVE, "Resolution of reflections, 0.1 to 1 of the 3D view" );
 	r_ssrScaleInfo = ri.Cvar_Get( "r_ssrScaleInfo", "25%", CVAR_TEMP, "" );
+	r_textureContrast = ri.Cvar_Get( "r_textureContrast", "0.6", CVAR_ARCHIVE, "Brings out the detail of walls, floors and objects, 0 is the original" );
 	r_dlightMode = ri.Cvar_Get( "r_dlightMode", "1", CVAR_ARCHIVE | CVAR_LATCH, "" );
 	r_pshadowDist = ri.Cvar_Get( "r_pshadowDist", "128", CVAR_ARCHIVE, "" );
 	r_imageUpsample = ri.Cvar_Get( "r_imageUpsample", "0", CVAR_ARCHIVE | CVAR_LATCH, "" );

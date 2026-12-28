@@ -382,7 +382,7 @@ void main()
 				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
 				RawMask(var_TexCoords).z)) < 0.0)
 			slope = vec3(0.0);
-		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(0.25, wet ? 0.16 : 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
+		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(wet ? 0.35 : 0.25, wet ? 0.26 : 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
 		if (dot(viewDir, normal) > -0.02)
 			normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
 	}
@@ -540,6 +540,25 @@ void main()
 		glint *= 1.0 - smoothstep(0.25, 0.60, flatDir.z);
 		vec3 mirrored = out_Color.rgb / out_Color.a;
 		out_Color.rgb += (mirrored * 4.0 + vec3(0.10, 0.12, 0.13)) * glint * min(u_Color.x * 2.0, 1.0);
+	}
+
+	// The reflections are soft, so let the grain of the stone show through them
+	if (surfaceClass > 1.5 && mask.z > 0.0)
+	{
+		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+		vec2 uv = ToTexture(var_TexCoords);
+		vec2 px = clamp(1500.0 / mask.z, 2.0, 8.0) / vec2(textureSize(u_SceneMap, 0));
+		float around = 0.25 * (
+			dot(textureLod(u_SceneMap, uv + vec2(px.x, 0.0), 0.0).rgb, luma) +
+			dot(textureLod(u_SceneMap, uv - vec2(px.x, 0.0), 0.0).rgb, luma) +
+			dot(textureLod(u_SceneMap, uv + vec2(0.0, px.y), 0.0).rgb, luma) +
+			dot(textureLod(u_SceneMap, uv - vec2(0.0, px.y), 0.0).rgb, luma));
+		// not around scorch marks, that would draw a ring
+		vec2 reach = px / u_NormalScale.xy;
+		if (min(min(RawMask(var_TexCoords + vec2(reach.x, 0.0)).z, RawMask(var_TexCoords - vec2(reach.x, 0.0)).z),
+				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
+				RawMask(var_TexCoords).z)) >= 0.0)
+			out_Color.rgb *= clamp((dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.002) / (around + 0.002), 0.3, 1.8);
 	}
 
 	// It covers the surface, not the flashes and sparks in front, so take away only from the

@@ -1474,6 +1474,7 @@ typedef enum
 	UNIFORM_ENVBRDFMAP,
 	UNIFORM_CUBEMAPOLD,
 	UNIFORM_SCENEMAP,
+	UNIFORM_TEXTURECONTRAST,
 
 	UNIFORM_SCREENIMAGEMAP,
 	UNIFORM_SCREENDEPTHMAP,
@@ -2992,6 +2993,7 @@ extern  cvar_t  *r_aoScale;
 extern  cvar_t  *r_aoScaleInfo;
 extern  cvar_t  *r_ssrScale;
 extern  cvar_t  *r_ssrScaleInfo;
+extern  cvar_t  *r_textureContrast;
 extern  cvar_t  *r_pshadowDist;
 extern  cvar_t  *r_recalcMD3Normals;
 extern  cvar_t  *r_imageUpsample;

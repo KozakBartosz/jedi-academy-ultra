@@ -413,6 +413,7 @@ layout(std140) uniform Lights
 
 uniform int u_LightMask;
 uniform sampler2D u_DiffuseMap;
+uniform float u_TextureContrast;
 
 #if defined(USE_LIGHTMAP)
 uniform sampler2D u_LightMap;
@@ -1084,6 +1085,20 @@ void main()
 #endif
 
 	vec4 diffuse = texture(u_DiffuseMap, texCoords);
+#if !defined(USE_SKELETAL_ANIMATION)
+	// The old textures are small and soft: push every texel away from the average around it.
+	// Faces would only get wrinkles, so not on characters.
+	if (u_TextureContrast > 0.0)
+	{
+		vec2 size = vec2(textureSize(u_DiffuseMap, 0));
+		vec2 dx = dFdx(texCoords) * size;
+		vec2 dy = dFdy(texCoords) * size;
+		float lod = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0);
+		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+		float around = dot(textureLod(u_DiffuseMap, texCoords, lod + 3.0).rgb, luma);
+		diffuse.rgb *= pow(clamp((dot(diffuse.rgb, luma) + 0.02) / (around + 0.02), 0.4, 2.5), u_TextureContrast);
+	}
+#endif
 	diffuse.a *= var_Color.a;
 #if defined(USE_ALPHA_TEST)
 	if (u_AlphaTestType == ALPHA_TEST_GT0)
