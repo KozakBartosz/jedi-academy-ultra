@@ -433,6 +433,7 @@ typedef struct {
 
 	const char	*onESC;						// run when the menu is closed
 	const char	*soundName;					// background loop sound for menu
+	const char	*worldFlight;				// camera flight through a map, drawn instead of the background
 
 	vec4_t		focusColor;					// focus color for items
 	vec4_t		disableColor;				// focus color for items

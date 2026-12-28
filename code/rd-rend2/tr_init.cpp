@@ -2491,6 +2491,7 @@ Q_EXPORT refexport_t* QDECL GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 	re.GetAnimationCFG = RE_GetAnimationCFG;
 	re.RegisterShader = RE_RegisterShader;
 	re.RegisterShaderNoMip = RE_RegisterShaderNoMip;
+	re.RegisterShaderLit = RE_RegisterShaderLit;
 	re.LoadWorld = RE_LoadWorldMap;
 	re.R_LoadImage = R_LoadImage;
 

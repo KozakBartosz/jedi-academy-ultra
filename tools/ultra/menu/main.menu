@@ -1,0 +1,291 @@
+//----------------------------------------------------------------------------------------------
+//
+// MAIN MENU of Ultra: Luke and the students in the temple instead of the blue picture.
+// gen.py puts the assetGlobalDef of the original main.menu in front of this menuDef.
+//
+//----------------------------------------------------------------------------------------------
+	menuDef
+	{
+		name				"mainMenu"
+		fullScreen			1
+		worldFlight			"ui/ultra_flight.txt"
+		background			"gfx/menus/ultra_start"
+		backcolor			1 1 1 1
+		rect				0 0 640 480
+		visible				1
+		focusColor			1 1 1 1
+		descX				320
+		descY				446
+		descScale			.9
+		descColor			.8 .86 .95 .9
+		descAlignment		ITEM_ALIGN_CENTER
+		onOpen
+		{
+			setfocus		newgamebutton ;
+			exec			"music music/yavin2_old/yavtemp_explore" ;
+		}
+		onESC
+		{
+			play			"sound/interface/menuroam.wav" ;
+			close			mainMenu ;
+			open			quitMenu ;
+		}
+
+		// darkens the top and the bottom so the text is easy to read
+		itemDef
+		{
+			name			shade
+			group			none
+			style			WINDOW_STYLE_SHADER
+			rect			0 0 640 480
+			background		"gfx/menus/ultra_shade"
+			forecolor		1 1 1 1
+			visible			1
+			decoration
+		}
+
+		// the sides of the screen, letters floating up like in the other menus
+		itemDef
+		{
+			name			side_l
+			group			none
+			style			WINDOW_STYLE_SHADER
+			rect			0 0 100 480
+			background		"gfx/menus/ultra_side_l"
+			forecolor		1 1 1 1
+			visible			1
+			decoration
+		}
+
+		itemDef
+		{
+			name			side_r
+			group			none
+			style			WINDOW_STYLE_SHADER
+			rect			540 0 100 480
+			background		"gfx/menus/ultra_side_r"
+			forecolor		1 1 1 1
+			visible			1
+			decoration
+		}
+
+		itemDef
+		{
+			name			text_l
+			group			none
+			style			WINDOW_STYLE_SHADER
+			rect			4 0 160 480
+			background		"gfx/menus/ultra_text_l"
+			forecolor		1 1 1 .55
+			visible			1
+			decoration
+		}
+
+		itemDef
+		{
+			name			text_r
+			group			none
+			style			WINDOW_STYLE_SHADER
+			rect			476 0 160 480
+			background		"gfx/menus/ultra_text_r"
+			forecolor		1 1 1 .55
+			visible			1
+			decoration
+		}
+
+		itemDef
+		{
+			name			title
+			group			none
+			style			WINDOW_STYLE_SHADER
+			rect			@TITLE@
+			background		"gfx/menus/ultra_title"
+			forecolor		1 1 1 1
+			visible			1
+			decoration
+		}
+
+		// marks the button under the mouse
+		itemDef
+		{
+			name			marker
+			group			none
+			style			WINDOW_STYLE_FILLED
+			rect			0 0 0 0
+			backcolor		1 .84 .04 1
+			visible			0
+			decoration
+		}
+
+		itemDef
+		{
+			name			newgamebutton
+			group			toprow
+			type			ITEM_TYPE_BUTTON
+			style			WINDOW_STYLE_EMPTY
+			text			@MENUS_NEW
+			descText		@MENUS_START_A_NEW_GAME
+			rect			88 412 96 28
+			font			3
+			textscale		1
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		48
+			textaligny		2
+			textstyle		1
+			forecolor		1 .84 .04 1
+			visible			1
+			mouseEnter
+			{
+				show		marker
+				setitemrect	marker 118 437 36 2
+			}
+			mouseExit
+			{
+				hide		marker
+			}
+			action
+			{
+				play		"sound/interface/button1.wav" ;
+				close		all ;
+				open		newgamefirstMenu
+			}
+		}
+
+		itemDef
+		{
+			name			loadgamebutton
+			group			toprow
+			type			ITEM_TYPE_BUTTON
+			style			WINDOW_STYLE_EMPTY
+			text			@MENUS_LOAD
+			descText		@MENUS_LOAD_A_SAVED_GAME
+			rect			174 412 96 28
+			font			3
+			textscale		1
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		48
+			textaligny		2
+			textstyle		1
+			forecolor		1 .84 .04 1
+			visible			1
+			mouseEnter
+			{
+				show		marker
+				setitemrect	marker 201 437 42 2
+			}
+			mouseExit
+			{
+				hide		marker
+			}
+			action
+			{
+				play		"sound/interface/button1.wav" ;
+				close		all ;
+				open		loadgameMenu
+			}
+		}
+
+		itemDef
+		{
+			name			controlsbutton
+			group			toprow
+			type			ITEM_TYPE_BUTTON
+			style			WINDOW_STYLE_EMPTY
+			text			@MENUS_CONTROLS
+			descText		@MENUS_CONFIGURE_GAME_CONTROLS
+			rect			272 412 96 28
+			font			3
+			textscale		1
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		48
+			textaligny		2
+			textstyle		1
+			forecolor		1 .84 .04 1
+			visible			1
+			mouseEnter
+			{
+				show		marker
+				setitemrect	marker 276 437 88 2
+			}
+			mouseExit
+			{
+				hide		marker
+			}
+			action
+			{
+				play		"sound/interface/button1.wav" ;
+				close		all ;
+				open		controlsMenu
+			}
+		}
+
+		itemDef
+		{
+			name			setupbutton
+			group			toprow
+			type			ITEM_TYPE_BUTTON
+			style			WINDOW_STYLE_EMPTY
+			text			@MENUS_SETUP
+			descText		@MENUS_CONFIGURE_GAME_SETTINGS
+			rect			370 412 96 28
+			font			3
+			textscale		1
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		48
+			textaligny		2
+			textstyle		1
+			forecolor		1 .84 .04 1
+			visible			1
+			mouseEnter
+			{
+				show		marker
+				setitemrect	marker 390 437 56 2
+			}
+			mouseExit
+			{
+				hide		marker
+			}
+			action
+			{
+				play		"sound/interface/button1.wav" ;
+				close		all ;
+				open		setupMenu
+			}
+		}
+
+		itemDef
+		{
+			name			exitgamebutton
+			group			toprow
+			type			ITEM_TYPE_BUTTON
+			style			WINDOW_STYLE_EMPTY
+			text			@MENUS_EXIT
+			descText		@MENUS_JEDI_KNIGHT_II
+			rect			456 412 96 28
+			font			3
+			textscale		1
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		48
+			textaligny		2
+			textstyle		1
+			forecolor		1 .84 .04 1
+			visible			1
+			mouseEnter
+			{
+				show		marker
+				setitemrect	marker 486 437 36 2
+			}
+			mouseExit
+			{
+				hide		marker
+			}
+			action
+			{
+				play		"sound/weapons/saber/saberoff.mp3" ;
+				close		all ;
+				open		quitMenu
+			}
+		}
+
+	}
+}

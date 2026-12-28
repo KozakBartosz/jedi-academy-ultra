@@ -958,6 +958,11 @@ int SV_PointContents( const vec3_t p, int passEntityNum ) {
 	int			contents, c2;
 	clipHandle_t	clipHandle;
 
+	// the renderer also asks about the map behind the main menu, which has no server
+	if ( sv.state == SS_DEAD ) {
+		return 0;
+	}
+
 	// get base contents from world
 	contents = CM_PointContents( p, 0 );
 

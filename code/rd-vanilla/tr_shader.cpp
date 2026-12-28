@@ -3648,6 +3648,10 @@ qhandle_t RE_RegisterShader( const char *name ) {
 }
 
 
+qhandle_t RE_RegisterShaderLit( const char *name ) {
+	return RE_RegisterShaderLightMap( name, lightmapsVertex, stylesDefault );
+}
+
 /*
 ====================
 RE_RegisterShaderNoMip

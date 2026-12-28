@@ -151,6 +151,7 @@ void CL_FlushMemory( void ) {
 
 	CL_ShutdownUI();
 
+	CL_MenuMap_Forget();
 	if ( re.Shutdown ) {
 		re.Shutdown( qfalse, qfalse );		// don't destroy window or context
 	}
@@ -893,6 +894,7 @@ CL_ShutdownRef
 ============
 */
 static void CL_ShutdownRef( qboolean restarting ) {
+	CL_MenuMap_Forget();
 	if ( re.Shutdown ) {
 		re.Shutdown( qtrue, restarting );
 	}

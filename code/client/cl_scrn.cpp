@@ -494,6 +494,8 @@ void SCR_UpdateScreen( void ) {
 	}
 	recursive = qtrue;
 
+	CL_MenuMap_Load();
+
 	// If there is no VM, there are also no rendering commands issued. Stop the renderer in
 	// that case.
 	if ( cls.uiStarted )

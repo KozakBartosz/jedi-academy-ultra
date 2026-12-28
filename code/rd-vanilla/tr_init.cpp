@@ -2025,6 +2025,7 @@ extern "C" Q_EXPORT refexport_t* QDECL GetRefAPI ( int apiVersion, refimport_t *
 	REX(GetAnimationCFG);
 	REX(RegisterShader);
 	REX(RegisterShaderNoMip);
+	REX(RegisterShaderLit);
 	re.LoadWorld = RE_LoadWorldMap;
 	re.R_LoadImage = R_LoadImage;
 

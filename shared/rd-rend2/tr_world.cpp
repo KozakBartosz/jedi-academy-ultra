@@ -761,7 +761,8 @@ qboolean R_inPVS( const vec3_t p1, const vec3_t p2, byte *mask ) {
 	mnode_t* leaf = R_PointInLeaf(p1);
 
 	//agh, the damn snapshot mask doesn't work for this
-	mask = (byte *) ri.CM_ClusterPVS (leaf->cluster);
+	// (from our own copy, behind the main menu there is a world without a collision map)
+	mask = (byte *) R_ClusterPVS (leaf->cluster);
 
 	leaf = R_PointInLeaf(p2); 
 	if ( !(mask[leaf->cluster>>3] & (1<<(leaf->cluster&7))) )

@@ -1,0 +1,23 @@
+// Luke and the students in the temple, the camera behind the main menu, see code/client/cl_menumap.cpp
+map		academy4
+center	-1408 -1304 712
+radius	600
+start	90
+turn	40
+swing	4
+pitch	-6
+fov		64
+light	-1408 -1190 810 260 1 .95 .85
+actor	luke default -1408 -1304 744 90 BOTH_STAND4
+actor	jedi_hf head_b1|torso_c1|lower_d1 -1469 -985 672 281 BOTH_STAND1 176 70 40
+actor	jedi_hm head_a1|torso_a1|lower_b1 -1347 -985 672 259 BOTH_CIN_4 112 153 161
+actor	jedi_tf head_a1|torso_a1|lower_d1 -1517 -1010 672 290 BOTH_CIN_2 120 150 190
+actor	jedi_kdm head_b1|torso_d1|lower_c1 -1299 -1010 672 250 BOTH_STAND4 150 120 80
+actor	jedi_rm head_a1|torso_a1|lower_a1 -1564 -1045 672 301 BOTH_CIN_12 163 79 17
+actor	jedi_zf head_b1|torso_a1|lower_d1 -1252 -1045 672 239 BOTH_CIN_4 190 130 70
+actor	jedi_hm head_b1|torso_c1|lower_a1 -1495 -925 672 283 BOTH_CIN_4 90 110 90
+actor	jedi_hf head_c1|torso_a1|lower_b1 -1321 -925 672 257 BOTH_CIN_2 130 60 60
+actor	jedi_zf head_c1|torso_c1|lower_b1 -1545 -955 672 291 BOTH_CIN_10 150 90 60
+actor	jedi_rm head_b1|torso_b1|lower_c1 -1271 -955 672 249 BOTH_STAND1 80 110 130
+actor	jedi_kdm head_c1|torso_b1|lower_b1 -1595 -985 672 300 BOTH_CIN_2 110 100 140
+actor	jedi_tf head_b2|torso_c1|lower_c1 -1221 -985 672 240 BOTH_CIN_4 90 160 170

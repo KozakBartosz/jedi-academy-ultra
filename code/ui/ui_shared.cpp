@@ -33,6 +33,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 //rww - added for ui ghoul2 models
 #define UI_SHARED_CPP
 
+#include "../client/client_ui.h"
 #include "../game/anims.h"
 #include "../cgame/animtable.h"
 
@@ -911,6 +912,22 @@ qboolean MenuParse_background( itemDef_t *item)
 
 /*
 =================
+MenuParse_worldFlight
+=================
+*/
+qboolean MenuParse_worldFlight( itemDef_t *item)
+{
+	menuDef_t *menu = (menuDef_t*)item;
+
+	if (!PC_ParseStringMem(&menu->worldFlight))
+	{
+		return qfalse;
+	}
+	return qtrue;
+}
+
+/*
+=================
 MenuParse_cinematic
 =================
 */
@@ -1232,6 +1249,7 @@ keywordHash_t menuParseKeywords[] = {
 	{"style",				MenuParse_style,		},
 	{"visible",				MenuParse_visible,		},
 	{"ignoreescape",		MenuParse_ignoreescape,	},
+	{"worldFlight",			MenuParse_worldFlight,	},
 	{NULL,					NULL,					}
 };
 
@@ -6237,7 +6255,11 @@ void Menu_Paint(menuDef_t *menu, qboolean forcePaint)
 	}
 
 	// draw the background if necessary
-	if (menu->fullScreen)
+	if (menu->fullScreen && menu->worldFlight && CL_MenuMap_Draw(menu->worldFlight, menu->window.background))
+	{
+		// the map covers the whole screen
+	}
+	else if (menu->fullScreen)
 	{
 
 		vec4_t	color;

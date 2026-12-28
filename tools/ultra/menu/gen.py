@@ -1,13 +1,16 @@
-"""Robi zZz_ultra_menu.pk3 (zakladki Ultra, Gameplay i Combat) z menu JAEnhanced w folderze gry.
+"""Robi zZz_ultra_menu.pk3 (ekran glowny z mapa w tle, reszta menu na blekitno, zakladki Ultra, Gameplay i Combat) z menu w folderze gry.
 
 gen.py            -> build/ultra/zZz_ultra_menu.pk3
 gen.py test [nr]  -> build/ultra/test.pk3, otwiera od razu zakladke o tym numerze
+gen.py puste      -> build/ultra/zZz_ultra_menu.pk3 z ekranem glownym bez napisow, dla start.sh
 """
-import re,sys,zipfile,os
+import re,sys,zipfile,os,io
+from PIL import Image,ImageChops,ImageFilter
+import blekit
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
 GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 ORIG=zipfile.ZipFile(GAME_DIR+"/jaenhanced/zZz_ja_enhanced.pk3")
-B=ROOT+"/build/ultra"; os.makedirs(B,exist_ok=True); TEST=len(sys.argv)>1
+B=ROOT+"/build/ultra"; os.makedirs(B,exist_ok=True); EMPTY=sys.argv[1:]==["puste"]; TEST=len(sys.argv)>1 and not EMPTY
 LIMIT=int(re.search(r"#define\s+MAX_MENUITEMS\s+(\d+)",open(ROOT+"/code/ui/ui_shared.h").read())[1])
 def orig(n): return ORIG.read("ui/"+n).decode("latin1").replace("\r\n","\n")
 OFF="{ @MENUS_OFF 0 @MENUS_ON 1 }"
@@ -168,8 +171,78 @@ for f,last,y,warn in (("ingamesetup","cheatsmenubutton",374,1),("setup","jkenhan
         i=s.index("{",s.index("onOpen")); j=s.index("}",i); s=s[:j]+act+s[j:]
     n=len(re.findall(r"^\s*itemDef",s,re.M|re.I)); print(f,n,"items", s.count("{")-s.count("}"),"brace diff"); out[f]=s
     if n>LIMIT: sys.exit(f"{f}: {n} elementow, a gra przyjmuje {LIMIT} (MAX_MENUITEMS w code/ui/ui_shared.h) i nie otworzy tego menu")
+def splash(start,title,YELLOW):
+    """The picture shown while the game starts: the first frame of the main menu with the title over it."""
+    W,H=1920,1080; im=Image.open(start).convert("RGB").resize((W,H),Image.LANCZOS); black=Image.new("RGB",(W,H))
+    v=Image.radial_gradient("L").resize((W,H)).point(lambda v:max(0,min(255,v*.9-45))); im=Image.composite(black,im.point(lambda v:min(255,255*(v/255)**.8)),v)
+    m=title(1060); F=Image.new("L",(W,H)); F.paste(m,((W-m.width)//2,150))
+    im=Image.composite(black,im,F.filter(ImageFilter.GaussianBlur(26)).point(lambda v:v*.6))
+    im=ImageChops.screen(im,Image.composite(Image.new("RGB",(W,H),(255,180,0)),black,F.filter(ImageFilter.GaussianBlur(30)).point(lambda v:v*.38)))
+    im=Image.composite(Image.new("RGB",(W,H),YELLOW),im,F)
+    # the legal text at the bottom of the original one
+    o=Image.open(io.BytesIO(ORIG.read("menu/splash.jpg"))).convert("L"); w,h=o.size; o=o.crop((int(w*.385),int(h*.948),int(w*.615),int(h*.992))).resize((round(W*.23),round(H*.044)),Image.LANCZOS)
+    L=Image.new("L",(W,H)); L.paste(o.point(lambda v:max(0,min(255,(v-90)*2))),(round(W*.385),round(H*.948))); im=Image.composite(Image.new("RGB",(W,H),(150,190,198)),im,L)
+    f=io.BytesIO(); im.resize((2048,1024),Image.LANCZOS).save(f,"JPEG",quality=92,subsampling=0); return f.getvalue()
+def main_menu():
+    """Our main menu and its pictures: the title from the web page and a shade behind the text."""
+    sys.path.insert(0,ROOT+"/tools/ultra/porownanie"); from napis import title,YELLOW
+    def png(im): f=io.BytesIO(); im.save(f,"PNG"); return f.getvalue()
+    m=title(960); P=32; T=Image.new("L",(m.width+2*P,m.height+2*P)); T.paste(m,(P,P))
+    glow=T.filter(ImageFilter.GaussianBlur(14)).point(lambda v:v*.45)
+    im=Image.merge("RGBA",[Image.new("L",T.size,c) for c in YELLOW]+[Image.composite(T,glow,T)])
+    W=300; H=round(W*(16/9)/(4/3)*T.height/T.width)   # menus are 640x480 stretched over the screen
+    im=im.resize((1024,256),Image.LANCZOS)   # the game only reads PNGs whose sides are powers of two
+    shade=Image.new("RGBA",(4,512)); shade.putdata([(0,4,6,round(255*max(.8*max(0,1-y/235)**.8,.86*max(0,(y-370)/141)**.7))) for y in range(512) for x in range(4)])
+    s=open(os.path.dirname(os.path.abspath(__file__))+"/main.menu").read().replace("@TITLE@",f"{320-W//2} 24 {W} {H}")
+    o=orig("main.menu"); head=o[o.index("{"):o.index("menuDef")].rstrip()
+    if EMPTY: s=s[:s.index("\n\t\t// darkens the top")]+"\n\t}\n}\n"; head=re.sub(r"(?m)^(\s*cursor\s+).*$",r'\1"gfx/menus/ultra_none"',head)
+    c,m=s.split("\tmenuDef\n",1)
+    here=os.path.dirname(os.path.abspath(__file__)); more={"gfx/menus/ultra_start.jpg":open(here+"/start.jpg","rb").read()} if os.path.exists(here+"/start.jpg") else {}
+    side=blekit.side(); more|={"gfx/menus/ultra_side_l.png":png(side),"gfx/menus/ultra_side_r.png":png(side.transpose(Image.FLIP_LEFT_RIGHT))}
+    if "gfx/menus/ultra_start.jpg" in more: more["menu/splash.jpg"]=splash(here+"/start.jpg",title,YELLOW)
+    if EMPTY: more["gfx/menus/ultra_none.png"]=png(Image.new("RGBA",(8,8)))
+    return more|{"ui/main.menu":(c+head+"\n\n\tmenuDef\n"+m).replace("\n","\r\n").encode("latin1"),"gfx/menus/ultra_title.png":png(im),"gfx/menus/ultra_shade.png":png(shade),
+        "ui/ultra_flight.txt":open(here+"/flight.txt","rb").read()}
+def blue_menus():
+    """The rest of the menus and their pictures, navy turned into light blue. Files come from the newest pack that has them, like in the game."""
+    packs=[GAME_DIR+f"/base/assets{i}.pk3" for i in range(4)]+[GAME_DIR+"/jaenhanced/"+f for f in sorted(os.listdir(GAME_DIR+"/jaenhanced"),key=str.lower) if f.endswith(".pk3") and "ultra_menu" not in f]
+    files={}
+    for f in packs:
+        z=zipfile.ZipFile(f)
+        for n in z.namelist(): files[n.lower()]=(z,n)
+    def read(n): z,m=files[n.lower()]; return z.read(m)
+    r={}
+    for t in ("ui/menus.txt","ui/ingame.txt"):
+        for n in re.findall(r'loadMenu\s*\{\s*"([^"]+)"',read(t).decode("latin1")):
+            k=os.path.basename(n)[:-5].lower()
+            if k!="main" and k not in out: r["ui/"+k+".menu"]=blekit.add_letters(blekit.menu(read(n).decode("latin1"))).encode("latin1")
+    for k in out: out[k]=blekit.menu(out[k])
+    for k in blekit.BACK+blekit.OTHER:
+        e=next(e for e in (".jpg",".tga",".png") if f"gfx/menus/{k}{e}" in files)
+        im=blekit.picture(Image.open(io.BytesIO(read(f"gfx/menus/{k}{e}"))),k); f=io.BytesIO()
+        im.save(f,"JPEG",quality=95,subsampling=0) if e==".jpg" else im.save(f,"TGA")
+        r[f"gfx/menus/{k}{e}"]=f.getvalue()
+    # the gauges in the corners of the game
+    r["ui/hud.menu"]=blekit.hud_menu(read("ui/hud.menu").decode("latin1")).encode("latin1")
+    for k in blekit.HUD_BLUE+blekit.HUD_TINT:
+        e=next(e for e in (".jpg",".tga",".png") if f"gfx/hud/{k}{e}" in files)
+        im=blekit.hud(Image.open(io.BytesIO(read(f"gfx/hud/{k}{e}"))),k); f=io.BytesIO()
+        im.convert("RGB").save(f,"JPEG",quality=95,subsampling=0) if e==".jpg" else im.save(f,"TGA"); r[f"gfx/hud/{k}{e}"]=f.getvalue()
+    for n in [n for n in files if re.match(r"gfx/mp/(new_)?f_icon_lt_\w+\.tga$",n)]:
+        f=io.BytesIO(); blekit.picture(Image.open(io.BytesIO(read(n))),n).save(f,"TGA"); r[n]=f.getvalue()
+    for k,n in ("l","menu_side_text"),("r","menu_side_text_right"):
+        f=io.BytesIO(); blekit.letters(Image.open(io.BytesIO(read(f"gfx/menus/{n}.tga"))),k=="r").save(f,"TGA"); r[f"gfx/menus/ultra_letters_{k}.tga"]=f.getvalue()
+    r["shaders/ultra_menu.shader"]="".join(blekit.SHADER%(k,k) for k in "lr").encode()
+    # the title above the tabs, 428x112 in a 640x480 menu stretched over a 16:9 screen
+    from napis import title,YELLOW
+    m=title(960); h=224; w=round(h*m.width/m.height*1024/256/((428/640*16)/(112/480*9))); T=Image.new("L",(1024,256)); T.paste(m.resize((w,h),Image.LANCZOS),((1024-w)//2,16))
+    glow=T.filter(ImageFilter.GaussianBlur(7)).point(lambda v:v*.45); f=io.BytesIO()
+    Image.merge("RGBA",[Image.new("L",T.size,c) for c in YELLOW]+[Image.composite(T,glow,T)]).save(f,"TGA"); r["gfx/menus/jediacademy.tga"]=f.getvalue()
+    return r
 p=B+("/test.pk3" if TEST else "/zZz_ultra_menu.pk3")
 with zipfile.ZipFile(p,"w",zipfile.ZIP_DEFLATED) as z:
     if TEST: z.writestr('ui/menus.txt',orig('menus.txt').replace('loadMenu { "ui/main.menu"','loadMenu { "ui/setup.menu"',1))
+    if not TEST:
+        for f,d in (main_menu()|blue_menus()).items(): z.writestr(f,d)
     for f,s in out.items(): z.writestr(f"ui/{f}.menu",s.replace("\n","\r\n").encode("latin1")); open(f"{B}/{'t_' if TEST else ''}{f}.menu","w").write(s)
 print(p)

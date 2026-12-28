@@ -33,4 +33,9 @@ void UI_UpdateConnectionMessageString( char *string );
 qboolean UI_ConsoleCommand( void ) ;
 qboolean _UI_IsFullscreen( void );
 
+// cl_menumap.cpp, a camera flying through a real map behind a menu
+void CL_MenuMap_Load( void );
+void CL_MenuMap_Forget( void );
+qboolean CL_MenuMap_Draw( const char *file, qhandle_t picture );
+
 #endif //__CLIENTUI_H__
