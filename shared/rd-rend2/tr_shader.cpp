@@ -3689,8 +3689,12 @@ static qboolean CollapseStagesToGLSL(void)
 				|| pStage->rgbGen == CGEN_VERTEX
 				|| pStage->rgbGen == CGEN_EXACT_VERTEX)
 			{
+				// a collapsed stage keeps its parallax, spec gloss and cloth
+				if (pStage->glslShaderGroup != tr.lightallShader)
+					pStage->glslShaderIndex = 0;
+
 				pStage->glslShaderGroup = tr.lightallShader;
-				pStage->glslShaderIndex = LIGHTDEF_USE_LIGHT_VERTEX;
+				pStage->glslShaderIndex |= LIGHTDEF_USE_LIGHT_VERTEX; // covers the other light types
 
 				if (pStage->bundle[0].tcGen != TCGEN_TEXTURE || pStage->bundle[0].numTexMods != 0)
 					pStage->glslShaderIndex |= LIGHTDEF_USE_TCGEN_AND_TCMOD;

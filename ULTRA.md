@@ -51,9 +51,12 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 | `code/ui`, `tools/ultra/menu/gen.py` | menu, zakładki są opisane na górze `gen.py` |
 | `tools/ultra/woda/woda.py` | przerabia tekstury wody |
 | `tools/ultra/iskry/iskry.py` | tworzy efekty iskier od miecza |
+| `tools/ultra/tekstury/tekstury.py` | wybiera z Texture Overhaul tekstury HD tam, gdzie nie ma PBR |
+| `tools/ultra/tekstury/pbr.py` | liczy modelem AI mapy wypukłości i szorstkości dla tekstur bez PBR |
+| `tools/ultra/tekstury/ziemia.py` | parallax na ziemi z liśćmi na Yavin (w paczce PBR wysokość jest w złej skali) |
 | `tools/ultra/launcher` | mały program startowy, wybiera zewnętrzny monitor |
 | `tools/ultra/testy` | skrypty testowe i klawisze `M`/`O` (`autoexec_sp.cfg`) |
-| `tools/ultra/porownanie/porownaj.py` | zdjęcia tych samych miejsc w oryginale i w Ultra, wynik w `build/porownanie/porownanie.html` |
+| `tools/ultra/porownanie/porownaj.py` | zdjęcia tych samych miejsc w oryginale i w Ultra, wynik w `build/porownanie/porownanie.html`; `--github` odświeża zdjęcia w README i na stronie z `docs/` |
 
 ## Budowanie
 
@@ -64,6 +67,9 @@ tools/ultra/buduj.sh              # gra i renderery, wynik w build/
 python3 tools/ultra/menu/gen.py   # menu, tylko po zmianie gen.py
 python3 tools/ultra/woda/woda.py  # woda, tylko po zmianie woda.py
 python3 tools/ultra/iskry/iskry.py # iskry, tylko po zmianie iskry.py
+python3 tools/ultra/tekstury/tekstury.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip # tekstury HD, raz; pip install pillow numpy
+python3 tools/ultra/tekstury/pbr.py # mapy dla tekstur bez PBR, po tekstury.py, ok. 5 min; pip install torch torchvision spandrel packaging
+python3 tools/ultra/tekstury/ziemia.py # ziemia z liśćmi, tylko po zmianie ziemia.py
 ```
 
 Menu i woda powstają z plików gry w `~/Library/Application Support/JAEnhanced-Rend2`. Inny folder podaje się przez `GRA=/sciezka`.
