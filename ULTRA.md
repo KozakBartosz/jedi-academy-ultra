@@ -53,6 +53,7 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 | `tools/ultra/iskry/iskry.py` | tworzy efekty iskier od miecza |
 | `tools/ultra/launcher` | mały program startowy, wybiera zewnętrzny monitor |
 | `tools/ultra/testy` | skrypty testowe i klawisze `M`/`O` (`autoexec_sp.cfg`) |
+| `tools/ultra/porownanie/porownaj.py` | zdjęcia tych samych miejsc w oryginale i w Ultra, wynik w `build/porownanie/porownanie.html` |
 
 ## Budowanie
 
