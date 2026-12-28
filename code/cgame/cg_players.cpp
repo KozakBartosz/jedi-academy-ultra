@@ -2070,6 +2070,7 @@ extern qboolean PM_SpinningSaberAnim( int anim );
 static CGhoul2Info_v	dummyGhoul2;
 static int				dummyRootBone;
 static int				dummyHipsBolt;
+static float			throwLegsYaw;	// the player stands sideways to throw the saber
 static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const vec3_t angles, vec3_t thoracicAngles, vec3_t ulAngles, vec3_t llAngles )
 {
 	vec3_t	motionBoneCorrectAngles = {0};
@@ -2226,24 +2227,49 @@ static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const ve
 		static float turnYaw, turnPitch;
 		static int turnTime;
 		float yaw, pitch;
-		const qboolean turning = WP_ManualBlockTurn( cent->gent, &yaw, &pitch );
+		qboolean turning = WP_ManualBlockTurn( cent->gent, &yaw, &pitch );
+		float hipsYaw, bodyYaw, legsYaw = 0.0f, follow = 45.0f;
+
+		if ( cent->gent->crotchBolt >= 0 && WP_PlayerThrowHips( cent->gent, cg.time, &hipsYaw, &bodyYaw ) )
+		{//the arm swings as if the hips were turned like in the animation
+			mdxaBone_t	hipsMatrix;
+			vec3_t		hipsFwd;
+
+			gi.G2API_GetBoltMatrix( cent->gent->ghoul2, cent->gent->playerModel, cent->gent->crotchBolt, &hipsMatrix, vec3_origin, vec3_origin, cg.time, cgs.model_draw, cent->currentState.modelScale );
+			gi.G2API_GiveMeVectorFromMatrix( hipsMatrix, NEGATIVE_Z, hipsFwd );
+			yaw = bodyYaw + AngleNormalize180( hipsYaw - vectoyaw( hipsFwd ) );
+			if ( cent->gent->client->ps.legsAnim == cent->gent->client->ps.torsoAnim )
+			{
+				legsYaw = bodyYaw;
+			}
+			pitch = 0.0f;
+			follow = 25.0f;
+			turning = qtrue;
+			if ( gi.Cvar_VariableIntegerValue( "g_saberBlockDebug" ) > 1 )
+			{
+				gi.Printf( "hips %d: wanted %.0f have %.0f turn %.0f legs %.0f\n", cg.time, bodyYaw + hipsYaw, AngleNormalize180( vectoyaw( hipsFwd ) ), turnYaw, throwLegsYaw );
+			}
+		}
 		const int passed = cg.time - turnTime;
 
 		if ( passed < 0 || passed > 500 )
 		{
-			turnYaw = turnPitch = 0.0f;
+			turnYaw = turnPitch = throwLegsYaw = 0.0f;
 			turnTime = cg.time;
 		}
 		else if ( passed > 0 )
 		{
-			const float part = 1.0f - exp( -passed / ( turning ? 45.0f : 130.0f ) );
+			const float part = 1.0f - exp( -passed / ( turning ? follow : 130.0f ) );
 			turnYaw += ( yaw - turnYaw ) * part;
 			turnPitch += ( pitch - turnPitch ) * part;
+			throwLegsYaw += ( legsYaw - throwLegsYaw ) * part;
 			turnTime = cg.time;
 		}
-		llAngles[YAW] += turnYaw * 0.45f;
-		ulAngles[YAW] += turnYaw * 0.35f;
-		thoracicAngles[YAW] += turnYaw * 0.2f;
+		//the legs are turned later, together with the body on them
+		const float spineYaw = Com_Clamp( -75.0f, 75.0f, turnYaw - throwLegsYaw );
+		llAngles[YAW] += spineYaw * 0.45f;
+		ulAngles[YAW] += spineYaw * 0.35f;
+		thoracicAngles[YAW] += spineYaw * 0.2f;
 		llAngles[PITCH] += turnPitch * 0.4f;
 		ulAngles[PITCH] += turnPitch * 0.4f;
 	}
@@ -2915,6 +2941,10 @@ static void CG_G2PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t angles )
 			if ( cent->gent->client )
 			{
 				cent->gent->client->renderInfo.legsYaw = angles[YAW];
+			}
+			if ( !cent->currentState.number )
+			{
+				angles[YAW] = AngleNormalize360( angles[YAW] + throwLegsYaw );
 			}
 			if ( ((cent->gent->client->ps.eFlags&EF_FORCE_GRIPPED)||((cent->gent->client->NPC_class == CLASS_BOBAFETT||cent->gent->client->NPC_class == CLASS_ROCKETTROOPER)&&cent->gent->client->moveType==MT_FLYSWIM))
 				&& cent->gent->client->ps.groundEntityNum == ENTITYNUM_NONE )

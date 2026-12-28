@@ -147,6 +147,10 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 		}
 		if ( !hitDodged )
 		{
+			hitDodged = WP_RollEvades( traceEnt );
+		}
+		if ( !hitDodged )
+		{
 			if ( render_impact )
 			{
 				if (( tr.entityNum < ENTITYNUM_WORLD && traceEnt->takedamage )

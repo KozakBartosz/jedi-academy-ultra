@@ -203,8 +203,12 @@ cvar_t	*g_saberBlockReach;
 cvar_t	*g_saberBlockDamage;
 cvar_t	*g_laserDamage;
 cvar_t	*g_playerSpeed;
+cvar_t	*g_rollEvade;
 cvar_t	*g_saberBlockLightning;
 cvar_t	*g_saberThrowStaff;
+cvar_t	*g_saberThrowWindup;
+cvar_t	*g_saberBlockAim;
+cvar_t	*g_saberBlockSpread;
 cvar_t	*g_saberBlockTap;
 cvar_t	*g_saberBlockPose;
 cvar_t	*g_saberBlockFade;
@@ -749,9 +753,13 @@ void G_InitCvars( void ) {
 	g_saberBlockReach = gi.cvar( "g_saberBlockReach", "80", 0, "" );//how far from the body a perfect block still catches a shot that would miss
 	g_saberBlockDamage = gi.cvar( "g_saberBlockDamage", "2", 0, "" );//how many times stronger a shot returned by a perfect block is
 	g_playerSpeed = gi.cvar( "g_playerSpeed", "0.85", CVAR_ARCHIVE, "" );//how fast the player runs, 1 = original
+	g_rollEvade = gi.cvar( "g_rollEvade", "0.3", CVAR_ARCHIVE, "" );//chance that a shot goes through the player during a roll, 0 = original
 	g_laserDamage = gi.cvar( "g_laserDamage", "1.5", CVAR_ARCHIVE, "" );//damage of all blaster shots, not sniper or explosive ones, 1 = original
 	g_saberBlockLightning = gi.cvar( "g_saberBlockLightning", "60", 0, "" );//% of the Force lightning damage stopped by holding the block
+	g_saberThrowWindup = gi.cvar( "g_saberThrowWindup", "300", 0, "" );//ms the player swings the arm before the saber leaves the hand, 0 = original
 	g_saberThrowStaff = gi.cvar( "g_saberThrowStaff", "1", 0, "" );//the player can throw a saber staff with both blades on
+	g_saberBlockAim = gi.cvar( "g_saberBlockAim", "100", 0, "" );//ms after the press that a shot goes back exactly at the enemy
+	g_saberBlockSpread = gi.cvar( "g_saberBlockSpread", "25", 0, "" );//degrees it can be off at the end of the fade, growing evenly from 0
 	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
 	g_saberBlockPose = gi.cvar( "g_saberBlockPose", "100", 0, "" );//ms of holding before the guard pose and the walking start, so a click does not slow the player down
 	g_saberBlockFade = gi.cvar( "g_saberBlockFade", "1000", 0, "" );//ms after the press when the block is at its weakest

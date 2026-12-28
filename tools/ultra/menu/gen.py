@@ -56,6 +56,7 @@ COMBAT=[
 ("Pistol with Saber:","Key that draws a pistol in your other hand and fires it. Hold it to keep shooting.","b","+saber_pistol",""),
 ("Lightsaber Damage:","Realistic and Deadly make every hit count, for you and for enemies.","m","g_saberMoreRealistic",'{ "Normal" 0 "Realistic" 1 "Deadly" 2 }'),
 ("Laser Damage:","How much blaster shots hurt you and enemies. Not sniper rifles or explosions. 1 is the original.","s","g_laserDamage","1.5 .5 3"),
+("Roll Dodge:","Chance that shots go right through you while you roll. Zero is the original.","s","g_rollEvade","0.3 0 1"),
 ("Realistic Cuts:","Lightsaber cuts limbs off where it hits.","m","g_dismemberRealistic",'{ @MENUS_OFF 0 "Killing Hits" 1 "Also Bodies" 2 }'),
 ("Saber Locks:","How often lightsabers lock in a duel.","m","g_saberLockRandomNess",'{ "Often" 0 "Normal" 2 "Rare" 8 }'),
 ("Force Recharge:","How fast the Force comes back.","m","g_forceRegenTime",'{ "Slow" 200 "Normal" 100 "Fast" 50 "Very Fast" 20 }'),
@@ -101,7 +102,7 @@ def items(GLOW,tab,ROWS):
 '''
     for i,r in enumerate(ROWS):
         c=r[3]
-        info='ui_fovInfo' if c=='cg_fov' else 'ui_laserInfo' if c=='g_laserDamage' else 'ui_speedInfo' if c=='g_playerSpeed' else c+'Info' if c.endswith('Scale') else ''
+        info='ui_fovInfo' if c=='cg_fov' else 'ui_laserInfo' if c=='g_laserDamage' else 'ui_speedInfo' if c=='g_playerSpeed' else 'ui_rollInfo' if c=='g_rollEvade' else c+'Info' if c.endswith('Scale') else ''
         if not info: continue
         o+=f'''		itemDef
 		{{

@@ -588,6 +588,17 @@ static const size_t cvarTableSize = ARRAY_LEN( cvarTable );
 void Text_Paint(float x, float y, float scale, vec4_t color, const char *text, int iMaxPixelWidth, int style, int iFontIndex);
 int Key_GetCatcher( void );
 
+// Shows a slider that goes from 0 to 1 as a percentage next to it.
+static void UI_UpdatePercent( const char *name, const char *value, const char *info )
+{
+	const cvar_t *shown = Cvar_Get( info, "", 0 );
+	const char *text = va( "%d%%", (int)( Cvar_Get( name, value, CVAR_ARCHIVE )->value * 100.0f + 0.5f ) );
+	if ( strcmp( text, shown->string ) )
+	{
+		Cvar_Set( info, text );
+	}
+}
+
 // The camera styles of the Gameplay tab. Picking one sets the sliders below it, moving a
 // slider turns the style into Custom.
 static void UI_UpdateCameraStyle( void )
@@ -653,13 +664,8 @@ static void UI_UpdateCameraStyle( void )
 		Cvar_Set( "ui_laserInfo", laserText );
 	}
 
-	const cvar_t *speed = Cvar_Get( "g_playerSpeed", "0.85", CVAR_ARCHIVE );
-	const cvar_t *speedInfo = Cvar_Get( "ui_speedInfo", "", 0 );
-	const char *speedText = va( "%d%%", (int)( speed->value * 100.0f + 0.5f ) );
-	if ( strcmp( speedText, speedInfo->string ) )
-	{
-		Cvar_Set( "ui_speedInfo", speedText );
-	}
+	UI_UpdatePercent( "g_playerSpeed", "0.85", "ui_speedInfo" );
+	UI_UpdatePercent( "g_rollEvade", "0.3", "ui_rollInfo" );
 }
 
 #define	UI_FPS_FRAMES	4

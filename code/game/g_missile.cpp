@@ -685,7 +685,7 @@ static void G_MissileAddAlerts( gentity_t *ent )
 	}
 }
 
-// Player's manual block: a perfect one goes straight back at the shooter, others fly off roughly that way
+// Player's manual block: the better the timing, the closer to the shooter it goes back
 static void G_ManualBlockReflect( gentity_t *player, gentity_t *missile, qboolean perfect )
 {
 	const float speed = VectorNormalize( missile->s.pos.trDelta );
@@ -720,13 +720,21 @@ static void G_ManualBlockReflect( gentity_t *player, gentity_t *missile, qboolea
 	{
 		VectorScale( missile->s.pos.trDelta, -1.0f, dir );
 	}
-	if ( !perfect )
+	const float spread = WP_ManualBlockSpread();
+	const float off = DEG2RAD( Q_flrand( 0.0f, spread ) );
+	if ( off > 0.0f )
 	{
-		for ( int i = 0; i < 3; i++ )
-		{
-			dir[i] += Q_flrand( -0.4f, 0.4f );
-		}
+		vec3_t side, aside;
+
+		PerpendicularVector( side, dir );
+		RotatePointAroundVector( aside, dir, side, Q_flrand( 0.0f, 360.0f ) );
+		VectorScale( dir, cos( off ), dir );
+		VectorMA( dir, sin( off ), aside, dir );
 		VectorNormalize( dir );
+	}
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "reflect %d: %.1f of max %.1f degrees off%s\n", level.time, RAD2DEG( off ), spread, perfect ? ", perfect" : "" );
 	}
 
 	VectorScale( dir, speed, missile->s.pos.trDelta );
@@ -1422,6 +1430,16 @@ G_RunMissile
 ================
 */
 void G_MoverTouchPushTriggers( gentity_t *ent, vec3_t oldOrg );
+// the way of a shot that goes through the rolling player, and so through their saber
+static void G_TraceThroughPlayer( trace_t *tr, gentity_t *ent, const vec3_t start, const vec3_t end )
+{
+	const int contents = ent->contents;
+
+	ent->contents = 0;// it would hit itself, only its owner is left out on its own
+	gi.trace( tr, start, ent->mins, ent->maxs, end, 0, ent->clipmask, G2_COLLIDE, 10 );
+	ent->contents = contents;
+}
+
 void G_RunMissile( gentity_t *ent )
 {
 	vec3_t		oldOrg;
@@ -1496,8 +1514,26 @@ void G_RunMissile( gentity_t *ent )
 		EvaluateTrajectory( &ent->s.pos, level.time, origin );
 		// trace a line from the previous position to the current position,
 		// ignoring interactions with the missile owner
-		gi.trace( &tr, ent->currentOrigin, ent->mins, ent->maxs, origin,
-			ent->owner ? ent->owner->s.number : ent->s.number, ent->clipmask, G2_COLLIDE, 10 );
+		qboolean evaded = WP_RollEvadedMissile( ent );
+		if ( evaded )
+		{
+			G_TraceThroughPlayer( &tr, ent, ent->currentOrigin, origin );
+		}
+		else
+		{
+			gi.trace( &tr, ent->currentOrigin, ent->mins, ent->maxs, origin,
+				ent->owner ? ent->owner->s.number : ent->s.number, ent->clipmask, G2_COLLIDE, 10 );
+			if ( ent->s.pos.trType != TR_STATIONARY
+				&& ( tr.entityNum == 0
+					|| ( tr.entityNum < ENTITYNUM_WORLD && (g_entities[tr.entityNum].contents&CONTENTS_LIGHTSABER) && g_entities[tr.entityNum].owner == &g_entities[0] ) )
+				&& WP_RollEvadesMissile( &g_entities[0], ent ) )
+			{
+				vec3_t	from;
+				VectorCopy( tr.endpos, from );
+				G_TraceThroughPlayer( &tr, ent, from, origin );
+				evaded = qtrue;
+			}
+		}
 
 		if ( tr.entityNum != ENTITYNUM_NONE )
 		{
@@ -1537,7 +1573,8 @@ void G_RunMissile( gentity_t *ent )
 		}
 
 		vec3_t	nearContact;
-		if ( WP_ManualBlockMissileResult( ent ) == MANUALBLOCK_NOT_USED
+		if ( !evaded
+			&& WP_ManualBlockMissileResult( ent ) == MANUALBLOCK_NOT_USED
 			&& g_entities[0].inuse && g_entities[0].client
 			&& g_entities[0].client->ps.saberEntityNum > 0 && g_entities[0].client->ps.saberEntityNum < ENTITYNUM_WORLD
 			&& WP_ManualBlockNearShot( &g_entities[0], ent, ent->currentOrigin, tr.endpos, nearContact ) )

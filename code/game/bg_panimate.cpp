@@ -4717,6 +4717,7 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 	// Lower Offensive Skill Slows Down The Saber Start Attack Animations
 	//--------------------------------------------------------------------
 	PM_SaberStartTransAnim( gent->client->ps.saberAnimLevel, anim, &timeScaleMod, gent );
+	timeScaleMod *= WP_PlayerThrowAnimSpeed( gent, anim );
 
 
 

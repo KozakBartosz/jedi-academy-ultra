@@ -2893,6 +2893,9 @@ extern cvar_t	*g_saberBlockPerfect;
 extern cvar_t	*g_saberBlockReach;
 extern cvar_t	*g_saberBlockLightning;
 extern cvar_t	*g_saberThrowStaff;
+extern cvar_t	*g_saberThrowWindup;
+extern cvar_t	*g_saberBlockAim;
+extern cvar_t	*g_saberBlockSpread;
 extern cvar_t	*g_saberBlockTap;
 extern cvar_t	*g_saberBlockPose;
 extern cvar_t	*g_saberBlockFade;
@@ -2902,6 +2905,7 @@ extern cvar_t	*g_saberBlockHold;
 extern cvar_t	*g_saberBlockAuto;
 extern cvar_t	*g_saberBlockPause;
 extern cvar_t	*g_saberBlockDebug;
+extern cvar_t	*g_rollEvade;
 extern cvar_t	*g_dash;
 extern cvar_t	*g_dashSpeed;
 extern cvar_t	*g_dashForce;
@@ -2930,6 +2934,10 @@ extern qboolean PM_KickingAnim( int anim );
 #define DASH_AIR_LIFT				100.0f	// just enough to fly level for that long
 #define PLAYERKICK_BUFFER			400
 #define PLAYERSPECIAL_BUFFER		400
+#define PLAYERTHROW_BUFFER			800		// a throw waits this long for the end of a swing
+#define PLAYERTHROW_RELEASE			380		// when the hand lets go in the animation at its normal speed
+#define PLAYERTHROW_BODY_YAW		-85.0f	// the arm in the animation throws to the left, so the whole body stands sideways
+#define PLAYERTHROW_FOLLOW			150		// the arm goes on this long after the saber has left it
 #define PLAYERPISTOL_BUFFER			500
 #define PLAYERPISTOL_DRAW			120		// the arm goes up before the first shot
 #define PLAYERPISTOL_AWAY			900		// after the last shot the pistol disappears
@@ -2963,10 +2971,13 @@ static struct
 	qboolean	pressFrame;
 	int			kickUntil;
 	int			specialUntil;
+	int			throwUntil;
+	int			throwTime;		// the saber leaves the hand then
 	qboolean	pistolHeld;
 	int			pistolUntil;
 	int			pistolTime;		// last time the pistol was drawn or fired
 	qboolean	pistolWanted;	// the pistol key works in this frame
+	int			throwStart;			// when the arm started to swing
 } playerAction;
 
 typedef struct
@@ -3130,6 +3141,7 @@ qboolean WP_SaberGuardPose( gentity_t *self )
 {
 	return (qboolean)( self && self->client
 		&& self->client->ps.saberBlockingTime > level.time
+		&& ( self->s.number || !playerAction.throwTime )
 		&& ( !WP_ManualBlockEnabled( self ) || WP_ManualBlockHolding() ) );
 }
 
@@ -3156,6 +3168,40 @@ qboolean WP_ManualBlockTurn( const gentity_t *self, float *yaw, float *pitch )
 	}
 	*yaw = Com_Clamp( -MANUALBLOCK_MAX_YAW, MANUALBLOCK_MAX_YAW, AngleNormalize180( playerAction.turnYaw - self->client->ps.viewangles[YAW] ) );
 	*pitch = playerAction.turnPitch;
+	return qtrue;
+}
+
+// The animation is stretched so that the hand lets go when the saber leaves it
+float WP_PlayerThrowAnimSpeed( const gentity_t *self, int anim )
+{
+	if ( anim != BOTH_SABERTHROW2START || !self || self->s.number
+		|| playerAction.throwStart != level.time || g_saberThrowWindup->integer <= 0 )
+	{
+		return 1.0f;
+	}
+	return Com_Clamp( 0.2f, 3.0f, PLAYERTHROW_RELEASE / (float)g_saberThrowWindup->integer );
+}
+
+// hipsYaw is how far to the left the hips are turned in the throwing animation,
+// bodyYaw how the whole body has to stand to throw forward. False when the player is not throwing.
+qboolean WP_PlayerThrowHips( const gentity_t *self, int time, float *hipsYaw, float *bodyYaw )
+{
+	static const float hips[] = { 0, 2, 7, 13, 20, 29, 37, 45, 47 };//every 50 ms at the normal speed
+	const int last = (int)ARRAY_LEN( hips ) - 1;
+
+	if ( !self || self->s.number || !self->client || self->health <= 0
+		|| !playerAction.throwStart
+		|| self->client->ps.torsoAnim != BOTH_SABERTHROW2START
+		|| self->client->ps.torsoAnimTimer <= 0 )
+	{
+		return qfalse;
+	}
+	const float at = Com_Clamp( 0.0f, last, ( time - playerAction.throwStart ) * PLAYERTHROW_RELEASE / ( 50.0f * Q_max( 1, g_saberThrowWindup->integer ) ) );
+	const int i = Q_min( (int)at, last - 1 );
+	*hipsYaw = hips[i] + ( hips[i+1] - hips[i] ) * ( at - i );
+
+	const float turned = Q_min( 1.0f, at / 4.5f );
+	*bodyYaw = PLAYERTHROW_BODY_YAW * turned * turned * ( 3.0f - 2.0f * turned );
 	return qtrue;
 }
 
@@ -3298,6 +3344,7 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect )
 
 	*perfect = qfalse;
 	if ( self->health <= 0
+		|| playerAction.throwTime
 		|| !ps->SaberActive()
 		|| ps->saberInFlight
 		|| ps->forcePowerLevel[FP_SABER_DEFENSE] < FORCE_LEVEL_1
@@ -3552,6 +3599,68 @@ manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile )
 	const manualBlockRoll_t *entry = &manualBlockRolls[missile->s.number];
 
 	return ( entry->resultTime == level.time ) ? entry->result : MANUALBLOCK_NOT_USED;
+}
+
+// How many degrees off the enemy a shot blocked right now can go. The better the timing, the less.
+float WP_ManualBlockSpread( void )
+{
+	const int time = level.time - playerAction.pressTime;
+
+	if ( !playerAction.pressTime || playerAction.early || time >= g_saberBlockFade->integer )
+	{//lucky, spammed or just held
+		return g_saberBlockSpread->value;
+	}
+	if ( time <= g_saberBlockAim->integer )
+	{
+		return 0.0f;
+	}
+	return g_saberBlockSpread->value * ( time - g_saberBlockAim->integer ) / ( g_saberBlockFade->integer - g_saberBlockAim->integer );
+}
+
+static struct
+{
+	int			time;
+	qboolean	evaded;
+} rollEvades[MAX_GENTITIES];
+
+// Does this shot go right through the rolling player? Every call is a new throw of the dice.
+qboolean WP_RollEvades( gentity_t *self )
+{
+	if ( !self || !self->client || self->s.number != 0 || self->health <= 0 || !PM_InRoll( &self->client->ps ) )
+	{
+		return qfalse;
+	}
+	const qboolean evaded = (qboolean)( Q_flrand( 0.0f, 1.0f ) < g_rollEvade->value );
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "roll: shot %s\n", evaded ? "goes through" : "hits" );
+	}
+	return evaded;
+}
+
+// already on its way through the player
+qboolean WP_RollEvadedMissile( const gentity_t *missile )
+{
+	const int time = rollEvades[missile->s.number].time;
+
+	return (qboolean)( rollEvades[missile->s.number].evaded && time <= level.time && level.time - time <= MANUALBLOCK_REMEMBER );
+}
+
+// The same for a flying shot, which gets just one throw although it touches the saber and the body.
+qboolean WP_RollEvadesMissile( gentity_t *self, const gentity_t *missile )
+{
+	const int time = rollEvades[missile->s.number].time;
+
+	if ( !time || time > level.time || level.time - time > MANUALBLOCK_REMEMBER )
+	{
+		if ( !self || !self->client || !PM_InRoll( &self->client->ps ) )
+		{
+			return qfalse;
+		}
+		rollEvades[missile->s.number].time = level.time;
+		rollEvades[missile->s.number].evaded = WP_RollEvades( self );
+	}
+	return rollEvades[missile->s.number].evaded;
 }
 
 static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
@@ -3918,8 +4027,14 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		}
 	}
 
+	if ( playerAction.throwTime || playerAction.throwUntil > level.time )
+	{//no more swings before the throw
+		ucmd->buttons &= ~BUTTON_ATTACK;
+	}
+
 	if ( ( playerAction.pistolHeld || playerAction.pistolUntil > level.time )
 		&& !playerAction.held
+		&& !playerAction.throwTime
 		&& playerAction.kickUntil <= level.time
 		&& !PM_InKnockDown( ps )
 		&& !PM_InRoll( ps )
@@ -8551,6 +8666,103 @@ const char *saberColorStringForColor[SABER_PURPLE+1] =
 };
 
 // Check if we are throwing it, launch it if needed, update position if needed.
+// The player has to swing the arm before the saber flies. True when it should leave the hand.
+static qboolean WP_PlayerThrowWindup( gentity_t *self, qboolean wanted )
+{
+	playerState_t *ps = &self->client->ps;
+	const qboolean standing = (qboolean)( ps->groundEntityNum != ENTITYNUM_NONE
+		&& !(ps->pm_flags&PMF_DUCKED)
+		&& !self->client->usercmd.forwardmove
+		&& !self->client->usercmd.rightmove
+		&& self->client->usercmd.upmove <= 0
+		&& VectorLengthSquared( ps->velocity ) < 40*40 );
+
+	if ( !standing && ps->legsAnim == BOTH_SABERTHROW2START )
+	{//only the arm goes on
+		ps->legsAnimTimer = 0;
+	}
+	if ( playerAction.throwTime )
+	{
+		const qboolean swinging = (qboolean)( ps->torsoAnim == BOTH_SABERTHROW2START );
+
+		if ( swinging && !playerAction.pressFrame && level.time < playerAction.throwTime )
+		{
+			return qfalse;
+		}
+		const qboolean thrown = (qboolean)( swinging && !playerAction.pressFrame );
+		playerAction.throwTime = 0;
+		if ( swinging )
+		{
+			ps->weaponTime = 0;
+			if ( !thrown )
+			{
+				ps->torsoAnimTimer = 0;
+				if ( ps->legsAnim == BOTH_SABERTHROW2START )
+				{
+					ps->legsAnimTimer = 0;
+				}
+			}
+		}
+		if ( g_saberBlockDebug->integer )
+		{
+			gi.Printf( "throw %d: %s\n", level.time, thrown ? "leaves the hand" : swinging ? "changed into a block" : "interrupted" );
+		}
+		return thrown;
+	}
+
+	if ( wanted )
+	{
+		playerAction.throwUntil = level.time + PLAYERTHROW_BUFFER;
+	}
+	if ( playerAction.throwUntil <= level.time )
+	{
+		return qfalse;
+	}
+	if ( ps->saberLockTime > level.time
+		|| PM_SaberInStart( ps->saberMove )
+		|| PM_SaberInAttack( ps->saberMove )
+		|| PM_SaberInTransition( ps->saberMove )
+		|| PM_SaberInBrokenParry( ps->saberMove )
+		|| PM_SaberInSpecialAttack( ps->torsoAnim )
+		|| PM_InKnockDown( ps )
+		|| PM_InRoll( ps )
+		|| ( PM_KickingAnim( ps->legsAnim ) && ps->legsAnimTimer ) )
+	{//as soon as this ends
+		return qfalse;
+	}
+	playerAction.throwUntil = 0;
+	if ( (ps->saberEventFlags&SEF_INWATER)
+		|| cg.zoomMode
+		|| in_camera
+		|| !WP_ForcePowerUsable( self, FP_SABERTHROW, ps->forcePowerLevel[FP_SABERTHROW] > FORCE_LEVEL_2 ? 20 : 0 ) )
+	{
+		return qfalse;
+	}
+
+	playerAction.throwStart = level.time;
+	NPC_SetAnim( self, standing ? SETANIM_BOTH : SETANIM_TORSO, BOTH_SABERTHROW2START, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART );
+	if ( ps->torsoAnim != BOTH_SABERTHROW2START )
+	{//this model cannot do it
+		return qtrue;
+	}
+	ps->torsoAnimTimer = g_saberThrowWindup->integer + PLAYERTHROW_FOLLOW;
+	if ( ps->legsAnim == BOTH_SABERTHROW2START )
+	{
+		ps->legsAnimTimer = ps->torsoAnimTimer;
+	}
+	ps->saberMove = LS_READY;
+	ps->saberBlocked = BLOCKED_NONE;
+	ps->weaponstate = WEAPON_FIRING;
+	ps->weaponTime = g_saberThrowWindup->integer;
+	playerAction.throwTime = level.time + g_saberThrowWindup->integer;
+	playerAction.tapUntil = 0;
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "throw %d: starts\n", level.time );
+	}
+	return qfalse;
+}
+
 void WP_SaberThrow( gentity_t *self, usercmd_t *ucmd )
 {
 	vec3_t			saberDiff;
@@ -8599,8 +8811,14 @@ void WP_SaberThrow( gentity_t *self, usercmd_t *ucmd )
 		{//don't even have it out
 			return;
 		}
-		else if ( ((ucmd->buttons&BUTTON_SABERTHROW) && !(self->client->ps.pm_flags&PMF_SABERTHROW_HELD))
-                 || (self->client->ps.saberAnimLevel != SS_KATARN && (ucmd->buttons&BUTTON_ALT_ATTACK) && !(self->client->ps.pm_flags&PMF_ALT_ATTACK_HELD)))
+
+		qboolean throwIt = (qboolean)( ((ucmd->buttons&BUTTON_SABERTHROW) && !(self->client->ps.pm_flags&PMF_SABERTHROW_HELD))
+                 || (self->client->ps.saberAnimLevel != SS_KATARN && (ucmd->buttons&BUTTON_ALT_ATTACK) && !(self->client->ps.pm_flags&PMF_ALT_ATTACK_HELD)));
+		if ( !self->s.number && self->health > 0 && g_saberThrowWindup->integer > 0 )
+		{
+			throwIt = WP_PlayerThrowWindup( self, throwIt );
+		}
+		if ( throwIt )
 		{//still holding it, not still holding attack from a previous throw, so throw it.
 			if ( !(self->client->ps.saberEventFlags&SEF_INWATER) && WP_SaberLaunch( self, saberent, qtrue ) )
 			{

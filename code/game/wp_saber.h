@@ -497,11 +497,17 @@ qboolean WP_ManualBlockEnabled( gentity_t *self );
 int WP_ManualBlockSide( gentity_t *self );
 int WP_ManualBlockPoseSide( gentity_t *self );
 qboolean WP_ManualBlockTurn( const gentity_t *self, float *yaw, float *pitch );
+qboolean WP_PlayerThrowHips( const gentity_t *self, int time, float *hipsYaw, float *bodyYaw );
+float WP_PlayerThrowAnimSpeed( const gentity_t *self, int anim );
 qboolean WP_ManualBlockStrongPose( const gentity_t *self );
 qboolean WP_ManualBlockNewPose( const gentity_t *self );
 qboolean WP_SaberGuardPose( gentity_t *self );
 manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
 qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
 manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile );
+float WP_ManualBlockSpread( void );
+qboolean WP_RollEvades( gentity_t *self );
+qboolean WP_RollEvadesMissile( gentity_t *self, const gentity_t *missile );
+qboolean WP_RollEvadedMissile( const gentity_t *missile );
 
 #endif	// __WP_SABER_H

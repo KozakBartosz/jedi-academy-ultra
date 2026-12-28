@@ -25,7 +25,10 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 - snop iskier i mocny dźwięk przy ciosie w ścianę, a z błyskiem przy trafieniu przeciwnika (`cg_saberSparks`: 0 jak w oryginale, 1, 2 podwójnie),
 - smuga za machającym mieczem ma zaokrągloną krawędź, po łuku (`CG_SaberArc`),
 - bieg gracza zwolniony do 85% oryginału, chodzenie i wrogowie bez zmian (suwak w Gameplay, `g_playerSpeed`),
+- im lepiej trafiony moment bloku, tym celniej strzał wraca do wroga: prosto do 100 ms, potem rozrzut do 25 stopni po 1 s (`g_saberBlockAim`, `g_saberBlockSpread`),
+- przy turlaniu 30% strzałów przelatuje przez gracza i leci dalej (suwak w Combat, `g_rollEvade`),
 - obrażenia od laserów x1,5, dla gracza i wrogów, bez snajperek i wybuchów (suwak, `g_laserDamage`),
+- rzut mieczem z zamachem: miecz wylatuje po 300 ms, blok w tym czasie odwołuje rzut (`g_saberThrowWindup`, 0 jak w oryginale),
 - rzut mieczem o dwóch ostrzach (`g_saberThrowStaff`),
 - kopnięcie z każdą bronią, osobne klawisze na atak specjalny,
 - pistolet w lewej ręce pod osobnym klawiszem (T): działa z każdym mieczem i stylem, sam się wyciąga i chowa.
