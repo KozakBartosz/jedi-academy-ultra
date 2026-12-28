@@ -17,7 +17,7 @@ main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8
 <p><a href="https://github.com/KozakBartosz/jedi-academy-ultra">Source code, features and credits on GitHub</a></p>
 <div id="l"></div></main>
 <script>
-for(const [id,name] of [['akademia','Jedi Academy, Yavin 4'],['grobowiec','Tomb on Korriban'],['dzungla','Yavin 4, by the water'],['miasto','Nar Shaddaa rooftop'],['reaktor','Reactor on Vjun'],['energia','Energy column']]){
+for(const [id,name] of [['akademia','Jedi Academy, Yavin 4'],['grobowiec','Tomb on Korriban'],['dzungla','Yavin 4, by the water'],['miasto','Nar Shaddaa rooftop'],['reaktor','Reactor on Vjun'],['energia','Energy column'],['arena','Under fire on Vjun'],['posag',"Vader's fallen statue on Vjun"]]){
   const d=document.createElement('section');
   d.innerHTML=`<h2>${name}</h2><div class="s"><img src="images/${id}-original.jpg" alt="${name}, original game"><img src="images/${id}-ultra.jpg" alt="${name}, Ultra"><i></i><b>Original</b><b>Ultra</b><input type="range" min="0" max="100" value="50" step="0.1" aria-label="Compare original and Ultra: ${name}"></div>`;
   const s=d.querySelector('.s');d.querySelector('input').oninput=e=>s.style.setProperty('--x',e.target.value+'%');

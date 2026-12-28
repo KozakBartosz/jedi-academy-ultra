@@ -18,6 +18,8 @@ It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhance
 | ![](docs/images/miasto-original.jpg) | ![](docs/images/miasto-ultra.jpg) |
 | ![](docs/images/reaktor-original.jpg) | ![](docs/images/reaktor-ultra.jpg) |
 | ![](docs/images/energia-original.jpg) | ![](docs/images/energia-ultra.jpg) |
+| ![](docs/images/arena-original.jpg) | ![](docs/images/arena-ultra.jpg) |
+| ![](docs/images/posag-original.jpg) | ![](docs/images/posag-ultra.jpg) |
 
 "Original" is the untouched game data with the classic renderer, running on the Enhanced engine, because the 32-bit Steam build no longer starts on current macOS. "Ultra" runs at 2560x1440 with everything at maximum and the mods listed below. Fights are not scripted, so poses differ.
 

@@ -15,7 +15,7 @@ Oryginal to pliki gry bez modow, z rendererem z 2003 roku. Uruchamia go silnik
 z "Jedi Academy Enhanced.app", bo wersja ze Steama jest 32-bitowa i macOS jej nie wlacza.
 Zapisy i ustawienia gry zostaja nietkniete, wszystko dzieje sie na profilach w build/.
 """
-import base64, io, json, math, os, re, shutil, subprocess, sys, time, zipfile
+import base64, io, json, math, os, re, shutil, struct, subprocess, sys, time, zipfile
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../..'))
@@ -47,6 +47,15 @@ SCENES = [
     dict(id='energia', name='Kolumna energii', map='t3_hevil',
          cam=(2960, 2136, 640, 263, 0),
          actors=[('luke', 400, -115, -25), ('tavion_new', 640, -10, 160)]),
+    # cel=True: wrogowie widza gracza i strzelaja prosto w kamere
+    dict(id='arena', name='Vjun, szturmowcy strzelają do nas', map='vjun3', cel=True, wait=130, serie=20, kadr=(0.13, 0.80),
+         cam=(-8448, -500, 3425, 45, 0),
+         actors=[('stormtrooper', 330, -130, 170), ('stormtrooper', 300, 90, 190), ('stormtrooper', 460, -20, 180),
+                 ('stormtrooper', 520, 190, 200), ('stormtrooper', 540, -230, 165)]),
+    # miecz=True: ostatnia postac stoi z wlaczonym mieczem
+    dict(id='posag', name='Vjun, powalony posąg Vadera', map='vjun3', miecz=True, wait=200, serie=4,
+         cam=(-11080, 40, 3540, 210, 0),
+         actors=[('luke', 190, 12, 45, 30)]),
 ]
 
 COMMON = dict(r_fullscreen=0, r_mode=-1, r_customwidth=SIZE[0], r_customheight=SIZE[1], in_mouse=0,
@@ -79,13 +88,15 @@ def write_cfgs(folder, scenes):
         o = ['helpusobi 1', 'wait 300', '+use', 'wait 20', '-use', 'wait 200', 'helpusobi 1', 'god', 'notarget', 'give all', 'wait 20', 'weapon 2', 'wait 60',
              'cg_draw2d 0', 'cg_drawGun 0', 'cg_thirdperson 0', 'cg_drawCrosshair 0', 'noclip', 'wait 20']
         for a in s['actors']:
-            o += [place(cam, *a[1:]), 'wait 10', f'npc spawn {a[0]}', 'wait 16']
+            if a is s['actors'][-1] and s.get('cel'): o += ['notarget']
+            o += [place(cam, *a[1:]), 'wait 10', f'npc spawn {a[0]}' + (' stoi' if s.get('miecz') else ''), 'wait 16']
+        if s.get('miecz'): o += ['wait 24', 'runscript stoi miecz']
         o += [f'setviewpos {cam[0]} {cam[1]} {cam[2]} {cam[3]}', 'wait 10']
         if cam[4]:
             key = '+lookup' if cam[4] > 0 else '+lookdown'
             o += [key, f'wait {abs(cam[4])}', key.replace('+', '-')]
         o += [f"wait {s.get('wait', 60 if s['actors'] else 200)}"]
-        n = BURST if s['actors'] else 1
+        n = s.get('serie', BURST) if s['actors'] else 1
         for k in range(n):
             o += [f"screenshot shot_{s['id']}_{k}", 'wait 24']
         nxt = scenes[i + 1] if i + 1 < len(scenes) else None
@@ -138,6 +149,11 @@ def run(kind, scenes, installed):
     if kind != 'ultra' or installed:
         subprocess.run(['codesign', '--force', '-s', '-', app], check=True, capture_output=True)
     write_cfgs(H + '/jaenhanced', scenes)
+    # skrypt gry: postac stoi w miejscu i wlacza miecz
+    with zipfile.ZipFile(H + '/jaenhanced/zZz_miecz.pk3', 'w') as z:
+        z.writestr('scripts/miecz.ibi', b'IBI\0' + struct.pack('<f', 1.57) + b''.join(
+            struct.pack('<iiB', 0x1a, 2, 0) + b''.join(struct.pack('<ii', 4, len(x) + 1) + x + b'\0' for x in p)
+            for p in ((b'SET_BEHAVIOR_STATE', b'BS_CINEMATIC'), (b'SET_SABERACTIVE', b'true'))))
     args = [app + '/Contents/MacOS/ja_enhanced.arm64', '+set', 'fs_homepath', H, '+set', 'fs_basepath', H]
     # w pliku, bo silnik czyta najwyzej 32 polecenia z wiersza
     with open(H + '/jaenhanced/autoexec_sp.cfg', 'w') as f:
@@ -159,15 +175,15 @@ def run(kind, scenes, installed):
         F = [f'{shots}/{f}' for f in sorted(os.listdir(shots)) if f.startswith(f"shot_{s['id']}_")]
         if not F: print('BRAK ZDJEC', kind, s['id']); continue
         for f in F: shutil.copy(f, f'{OUT}/seria/{kind}/')
-        best = max(F, key=glow); shutil.copy(best, f"{dst}/{s['id']}.jpg")
+        best = max(F, key=lambda f: glow(f, *s.get('kadr', (0, 1)))); shutil.copy(best, f"{dst}/{s['id']}.jpg")
         print(kind, s['id'], os.path.basename(best), Image.open(best).size)
     git = subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%h %s'], capture_output=True, text=True).stdout.strip()
     json.dump(dict(data=time.strftime('%Y-%m-%d %H:%M'), wersja=git), open(dst + '/info.json', 'w'), ensure_ascii=False)
 
 
-def glow(path):
-    """Ile w kadrze jasnych, mocno kolorowych punktow: miecze, strzaly, iskry."""
-    im = Image.open(path).convert('HSV').resize((640, 360))
+def glow(path, left=0, right=1):
+    """Ile w kadrze jasnych, mocno kolorowych punktow: miecze, strzaly, iskry. left i right odcinaja boki, gdzie cos miga."""
+    im = Image.open(path).convert('HSV').resize((640, 360)).crop((int(640 * left), 0, int(640 * right), 360))
     return sum(1 for h, s, v in im.getdata() if v > 215 and s > 90)
 
 
