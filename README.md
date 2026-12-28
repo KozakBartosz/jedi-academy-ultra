@@ -1,155 +1,83 @@
-# JAEnhanced
+# Jedi Academy Ultra
 
-> To jest **Jedi Academy Ultra**, zmieniona wersja na Maca. Opis po polsku: [ULTRA.md](ULTRA.md).
+A modern-looking, faster-fighting version of the *Star Wars Jedi Knight: Jedi Academy* (2003) single player campaign, built for Apple Silicon Macs.
 
-### [Visit the JKHub Page to download](https://jkhub.org/files/file/2550-jedi-academy-enhanced)
+It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhanced) with a heavily extended Rend2 renderer, a reworked saber fight and new movement. Everything can be tuned in the in-game menus.
 
-NOTE: If you don't already have it and you're on Windows, you'll need the [Visual C++ 2015 redistributable](https://www.microsoft.com/en-gb/download/details.aspx?id=48145).
+![Saber fight in a tomb on Korriban](docs/images/grobowiec-ultra.jpg)
 
-**Jedi Academy: Enhanced** is a mod for Jedi Academy Single Payer which adds RGB sabers, saber customization, holstering, new force powers, some extra character customization options using "head swapping" and optionally allows you to use AJL's SFX Sabers, and many more. Full feature list below.
+## Before and after
 
-It's based on OpenJK (so the code is released under the GPL and available at <https://github.com/redsaurus/OpenJK/tree/custom>) and a slightly modified version (for SP) of AJL's SFX Saber code. It also uses Open Jedi Project code for TrueView.
+**[Drag-to-compare page](https://kozakbartosz.github.io/jedi-academy-ultra/)**
 
-**Features and Commands**
+| Original | Ultra |
+|---|---|
+| ![](docs/images/akademia-original.jpg) | ![](docs/images/akademia-ultra.jpg) |
+| ![](docs/images/grobowiec-original.jpg) | ![](docs/images/grobowiec-ultra.jpg) |
+| ![](docs/images/dzungla-original.jpg) | ![](docs/images/dzungla-ultra.jpg) |
+| ![](docs/images/miasto-original.jpg) | ![](docs/images/miasto-ultra.jpg) |
+| ![](docs/images/reaktor-original.jpg) | ![](docs/images/reaktor-ultra.jpg) |
+| ![](docs/images/energia-original.jpg) | ![](docs/images/energia-ultra.jpg) |
 
--   **All OpenJK features and fixes**.
--   **RGB Sabers -** These can be set in the menus or by setting the sabercolor to a hex code in the console - for example "**sabercolor 1 xff0000**" will set the first lightsaber blade to be red. It is possible to set the sabercolors of NPCs by setting their sabercolor to a hex code in the .npc file. If you want to set one sabercolor for base and one for this mod, you can set the sabercolor of the NPC or lightsaber to the base value, and sabercolorRGB to the RGB value for this mod. Higher blade numbers are set with saberColorRGB2, saber2ColorRGB3, etc.
--   **SFX Sabers -** SFX Sabers can be enabled in the console by setting cg_SFXSabers to 1. This is on by default, allows for more vibrant and high quality saber blades.
--   **Ignition Flare -** A lightsaber ignition flare can be enabled in the console by setting **cg_ignitionFlare** to 1. A custom ignition flare can be specified for a lightsaber with "ignitionFlare <shader>" in the .sab file.
--   **Ignition twirl animation disable -** If that little twirl of the saber that you do in SP when activating it bothered you, you can now disable it to be more like MP with **g_noIgniteTwirl 1**.
--   **Disable idle animations** - Use the command **g_UseIdleAnims 0** to disable them. Very helpful when taking screenshots.
--   **Saber Holsters -** Lightsabers are now holstered on the belt when not in use. Hilts go on the left hip by default (dual sabers go one on each hip), and hang from the belt by their top end based on the hilt's size. A *holsterorigin tag can be added to a hilt for exact placement on the hips. Adding "holsterPlace <none/lhip/rhip/back/lback/rback>" in the .sab file specifies where a hilt will be holstered ("hips" still works as the old name for rhip; lback and rback hang the hilt diagonally across the back, over the left or right shoulder). The Holster Position option (g_saberHolster) overrides this for everyone: 0 = saber default, 1 = off, 2 = left hip, 3 = right hip, 4 = back over the left shoulder, 5 = back over the right shoulder.
--   **Headswapping -** Several new heads are available for the human male and human female species. You can add your own heads - see the .headswap files in the sp_custom.pk3 for examples. NPCs can have heads set using the playerHeadModel and customHeadSkin commands in their .npc file.
--   **RGB Character Colors -** Adds an RGB slider option to all player species.
--   **Better Entity Spawning -** The /spawn command now supports entity keys, e.g. "**spawn fx_runner fxFile the/file**".
--   **.eent files -** Maps now load entities from mapentities/mapname.eent in addition to loading them from the .bsp file.
--   **MP Movement** - Not identical to MP but close. Allows for bunny hopping and less "slide" effect when moving. **g_bunnyhopping 1**. Also in the menu.
--   **Extra Player Tints -** (Unused) Playermodels are able to have multiple tints. If you enter "newPlayerTint 0 R G B", any shader stages for the player with "rgbGen lightingDiffuseEntity 0" will be tinted to this color rather than the usual.
--   **Ghoul2 view models** First person view weapon models are now allowed to use .glm models using eezstreet's code.
--   **Detachable E-Web** The player can detach an E-Web from its mount by pressing the Use Force button whilst using it. While the E-Web is equipped, the player moves more slowly.
--   **More usable weapons** The tusken rifle and noghri stick are fully usable by the player. The DC-15A clone rifle (made by Pahricida), DC-15S clone blaster (Made by AshuraDX) and E-5 droid blaster (made by KhorneSyrup) have also been added. Only given via cheats right now.
-    -   give weapon_tusken_rifle
-    -   give weapon_noghri_stick
-    -   give weapon_e5
-    -   give weapon_dc15s
-    -   give weapon_dc15a
--   **Saber throw is now a force power -** This was to be compatible with the katarn saber style (listed below) - this was restored to alt attack to work with all styles like before.
--   **New force powers -** Force Insanity, Destruction, Repulse and Stasis have been added. Force Repulse is gained automatically during the SP campaign. Bind the keys in the Controls menu. NPCs can use Destruction and Stasis. For faster force regeneration, **g_forceRegenTime** has been brought over from MP.
--   **First person lightsaber with TrueView -** As seen in Open Jedi Project and all the other mods that used it, TrueView shows the player model in first person view. You can turn it on for guns with **cg_trueguns** and turn it on for sabers with **cg_fpls** or through the menu. Change FOV with **cg_trueFOV** (default 110). Recommend set to 120 if using first person lightsaber.
--   **Radar -** The radar system from Siege in MP now works in SP. Giving NPCs and misc_radar_icon entities the icon key will set a custom icon. A 2D minimap is also loaded from minimaps/mapname.mmap.
--   **AI workshop -** Created by eezstreet to give more control over NPC AI. [See full thread here](https://jkhub.org/forums/topic/10194-ai-workshop/).
--   **Switch pistols -** Toggle between DL-44 and Bryar if added to inventory with pistol bind (+weapon_2)
--   **Saber ignition speed** - cg_ignitionSpeed scales saber ignition speed
--   **Click-drag to rotate player model in customization screen - **To help with seeing your character more easily instead of waiting on it to rotate around again.
--   **MP-style saber hilt list -** Lists lightsabers in the menu without the need for adding menu listings
--   **r_mode -2 is now default -** sets the game to the monitor's native resolution at launch. Change back to r_mode -1 to use windowed mode.
--   **Widescreen HUD fix -** Fixes the HUD to support widescreen resolutions without stretching the HUD elements, default to on. **r_ratioFix**.
--   **Removed black bars in cutscenes -** this helps with widescreen resolutions not cutting off half of the scene.
+"Original" is the untouched game data with the classic renderer, running on the Enhanced engine, because the 32-bit Steam build no longer starts on current macOS. "Ultra" runs at 2560x1440 with everything at maximum and the mods listed below. Fights are not scripted, so poses differ.
 
-**Optional features (separate PK3's):**
+## What this fork adds
 
--   **Improved jedi_hm -** DT's very nice improved Human Male jedi is included with Jedi Robe options with RGB tinting features.
--   **Build Your Own Lightsaber** - Now lightsabers can be customized like the player species. Example customizable hilts are included thanks to AshuraDX and Plasma.
+**Graphics**
+- Screen-space reflections on water, wet floors, metal, glass and stone that follow the relief and roughness of each surface
+- Light in the air: shafts from windows, lamps, the sun and lightsabers
+- Light bouncing off walls and floors, ambient occlusion, bloom and eye adaptation
+- Soft shadows from lightsabers and other moving lights, and sabers that light up the whole room
+- Temporal anti-aliasing, color styles, sharpening
+- Separate resolution for the 3D world, reflections and occlusion, so the menus stay sharp
+- New water and lava, and a fix for parallax mapping that Rend2 lost on some surfaces
 
-**Unfinished features, only use if testing:**
+**Combat**
+- Manual saber block with several guard poses, and a perfect block that sends the shot straight back
+- Dodge, including once in mid-air
+- Wind-up on the saber throw, and a throw for the double-bladed saber
+- Sparks and impact sounds on walls and enemies, rounder saber trails
+- Off-hand pistol on its own key, kick with any weapon, blocking Force lightning
 
--   **Katarn saber style -** A gun / saber stance. No animations yet, but you play around with it (with cheats enabled) by doing "**give weapon_bryar_pistol**" and then "**setsaberstyle katarn**" in the console.
--   **Z-6 rotary cannon -** Added slot for this weapon, but it has no model yet. **give weapon_z6**
+**Movement and camera**
+- Fluid wall running in any direction, wall jumps and smooth ledge climbing
+- Roll on a tap of crouch, slide when you hold it
+- Over-the-shoulder camera with adjustable distance, side and field of view
 
-**Known bugs:**
+New *Ultra*, *Light & Materials*, *Gameplay* and *Combat* tabs in the settings control most of this, and many options go back to the original behaviour.
 
--   The ingame saber menu won't let you switch from dual sabers to single saber. Workaround is to use /saber kyle (or any single saber) and then use the menu to choose one.
--   g_forceRegenTime doesn't go less than the default value
--   Player RGB tints can't be removed in the menu
+## Mods and projects used
 
-**Potential future features:**
+This build stands on other people's work. Please support the original pages.
 
--   Health regeneration
--   Add new weapons like sabers, fitting them to existing classes - like add a new model but it functions just like a blaster pistol with a unique sound and effect color, like sabers do. Instead of .sab files we could have .weap or files or something similar. As opposed to how it is now where you have to code in new weapons directly.
--   Adding to the above bullet point, SFX sabers translated into blaster effects with RGB and everything
--   Headswap, but for all parts, so you can use the pants of one model, the torso of another, and the head of another
+| Project | What it gives |
+|---|---|
+| [Jedi Academy: Enhanced](https://jkhub.org/files/file/2550-jedi-academy-enhanced) ([code](https://github.com/JAEnhanced/JAEnhanced)) | The base of this fork: RGB sabers, holsters, new Force powers, character customization and its bundled packs (head swaps, Jedi and stormtrooper models, weapons, lightsaber hilts, saber builder). [Full feature list](README-JAEnhanced.md) |
+| [OpenJK](https://github.com/JACoders/OpenJK) | The engine under Enhanced |
+| Rend2, by SomaZ, Xycaleth and other OpenJK contributors | The modern renderer that all the graphics work here extends |
+| [Jedi Academy PBR Retexture 0.8](https://jkhub.org/files/file/4240-jedi-academy-pbr-retexture/) by anti2 | PBR textures and reflection probes for most single player levels |
+| [The Jedi Academy Texture Overhaul 0.3](https://www.moddb.com/mods/the-jedi-academy-texture-overhaul) | HD textures where the PBR pack has none |
+| [PBRify Remix](https://github.com/Kim2091/PBRify_Remix) by Kim2091 (CC0) | AI models that make the missing normal and roughness maps, run locally |
+| [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez and others | Edge anti-aliasing in Rend2 |
 
+**None of the texture packs, models or game files are in this repository.** It has only code and scripts. Download the packs from their own pages. Some scripts then build extra files from your own copy of the game.
 
-## Based on OpenJK
+## Status and building
 
-OpenJK is a community effort to maintain and improve the game and engine powering Jedi Academy and Jedi Outcast, while maintaining _full backwards compatibility_ with the existing games and mods.  
-This project does not intend to add major features, rebalance, or otherwise modify core gameplay.
+There is no ready-to-play download yet. You need your own copy of Jedi Academy ([Steam](https://store.steampowered.com/app/6020/), [GOG](https://www.gog.com/game/star_wars_jedi_knight_jedi_academy)) and a working Jedi Academy: Enhanced install.
 
-Our aims are to:
+```sh
+brew install cmake ninja ffmpeg
+tools/ultra/buduj.sh                 # builds the engine, game and renderers into build/
+python3 tools/ultra/menu/gen.py      # builds the settings menus from your Enhanced files
+```
 
-- Improve the stability of the engine by fixing bugs and improving performance.
-- Support more hardware (x86_64, Arm, Apple Silicon) and software platforms (Linux, macOS)
-- Provide a clean base from which new code modifications can be made.
+`tools/ultra/instaluj.sh` updates an existing `/Applications/Jedi Academy Ultra.app`. It does not create the app from scratch.
 
-[![discord](https://img.shields.io/badge/discord-join-7289DA.svg?logo=discord&longCache=true&style=flat)](https://discord.gg/dPNCfeQ)
-[![forum](https://img.shields.io/badge/forum-JKHub.org%20OpenJK-brightgreen.svg)](https://jkhub.org/forums/forum/49-openjk/)
-
-[![build](https://github.com/JACoders/OpenJK/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/JACoders/OpenJK/actions/workflows/build.yml?query=branch%3Amaster)
-[![coverity](https://scan.coverity.com/projects/1153/badge.svg)](https://scan.coverity.com/projects/1153)
-
-## Supported Games
-
-| Game | Single Player | Multi Player |
-| - | - | - |
-| Jedi Academy | ✅ Stable | ✅ Stable |
-| Jedi Outcast | 😧 Works, needs attention | 🙅 Not supported - consider [JK2MV](https://jk2mv.org) |
-
-Please direct support queries, discussions and feature requests to the JKHub sub-forum or Discord linked above.
+Only macOS on Apple Silicon has been built and tested. The full guide, all settings and the layout of the code are in [ULTRA.md](ULTRA.md) (in Polish).
 
 ## License
 
-OpenJK is licensed under GPLv2 as free software. You are free to use, modify and redistribute OpenJK following the terms in [LICENSE.txt](https://github.com/JACoders/OpenJK/blob/master/LICENSE.txt)
+The code is under [GPLv2](LICENSE.txt), like OpenJK and Jedi Academy: Enhanced.
 
-## For players
-
-To install OpenJK, you will first need Jedi Academy installed. If you don't already own the game you can buy it from online stores such as [Steam](https://store.steampowered.com/app/6020/), [Amazon](https://www.amazon.com/Star-Wars-Jedi-Knight-Academy-Pc/dp/B0000A2MCN) or [GOG](https://www.gog.com/game/star_wars_jedi_knight_jedi_academy).
-
-Download the [latest build](https://github.com/JACoders/OpenJK/releases/tag/latest) ([alt link](https://builds.openjk.org)) for your operating system.
-
-Installing and running OpenJK:
-
-[Follow this guide for installing JAEnhanced, OpenJK, TaystJK, EternalJK, or other similar clients](https://jkhub.org/tutorials/errors-problems/installing-openjk-or-other-clients-on-windows-mac-or-linux-r83/)
-
-## For Developers
-
-### Building OpenJK
-
-- [Compilation guide](https://github.com/JACoders/OpenJK/wiki/Compilation-guide)
-- [Debugging guide](https://github.com/JACoders/OpenJK/wiki/Debugging)
-
-### Contributing to OpenJK
-
-- [Fork](https://github.com/JACoders/OpenJK/fork) the project on GitHub
-- Create a new branch and make your changes
-- Send a [pull request](https://help.github.com/articles/creating-a-pull-request) to upstream (JACoders/OpenJK)
-
-### Using OpenJK as a base for a new mod
-
-- [Fork](https://github.com/JACoders/OpenJK/fork) the project on GitHub
-- Change the JK_VERSION define in codemp/qcommon/game_version.h from "OpenJK" to your project name
-- If you make a nice change, please consider back-porting to upstream via pull request as described above. This is so everyone benefits without having to reinvent the wheel for every project.
-
-## Maintainers (full list: [@JACoders](https://github.com/orgs/JACoders/people))
-
-Leads:
-
-- [Ensiform](https://github.com/ensiform)
-- [razor](https://github.com/Razish)
-- [Xycaleth](https://github.com/xycaleth)
-
-## Significant contributors ([full list](https://github.com/JACoders/OpenJK/graphs/contributors))
-
-- [bibendovsky](https://github.com/bibendovsky) (save games, platform support)
-- [BobaFett](https://github.com/Lrns123)
-- [BSzili](https://github.com/BSzili) (JK2, platform support)
-- [Cat](https://github.com/deepy) (infra)
-- [Didz](https://github.com/dionrhys)
-- [eezstreet](https://github.com/eezstreet)
-- exidl (SDL2, platform support)
-- [ImperatorPrime](https://github.com/ImperatorPrime) (JK2)
-- [mrwonko](https://github.com/mrwonko)
-- [redsaurus](https://github.com/redsaurus)
-- [Scooper](https://github.com/xScooper)
-- [Sil](https://github.com/TheSil)
-- [smcv](https://github.com/smcv) (debian packaging)
-- [Tristamus](https://tristamus.com>) (icon)
+This is a non-commercial fan project. It is not affiliated with or endorsed by Lucasfilm, Disney, Activision or Raven Software. Star Wars, Jedi and Jedi Knight are trademarks of Lucasfilm Ltd.

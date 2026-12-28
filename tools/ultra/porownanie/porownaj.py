@@ -6,6 +6,7 @@ porownaj.py --oryginal       oryginal tez od nowa
 porownaj.py --instalowana    Ultra z /Applications, bez tego z build/
 porownaj.py miasto reaktor   tylko te sceny
 porownaj.py --strona         sama strona, z tego co juz jest
+porownaj.py --github         sama strona i kopia zdjec do docs/images (README i strona na GitHubie)
 
 Wynik: build/porownanie/porownanie.html i pary zdjec w build/porownanie/pary/.
 Poprzednie zdjecia Ultra ida do build/porownanie/historia/, na stronie mozna je wybrac.
@@ -14,7 +15,7 @@ Oryginal to pliki gry bez modow, z rendererem z 2003 roku. Uruchamia go silnik
 z "Jedi Academy Enhanced.app", bo wersja ze Steama jest 32-bitowa i macOS jej nie wlacza.
 Zapisy i ustawienia gry zostaja nietkniete, wszystko dzieje sie na profilach w build/.
 """
-import json, math, os, re, shutil, subprocess, sys, time, zipfile
+import base64, io, json, math, os, re, shutil, subprocess, sys, time, zipfile
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../..'))
@@ -186,23 +187,39 @@ def page():
         P.save(f"{OUT}/pary/{s['id']}.jpg", quality=92)
         items.append(dict(id=s['id'], name=s['name'],
                           old=[x for x in hist if os.path.exists(f"{OUT}/historia/{x}/{s['id']}.jpg")]))
+    # zdjecia siedza w samej stronie, zeby dalo sie ja otworzyc i wyslac jako jeden plik
+    pics = {}
+    for s in items:
+        for p in [f"oryginal/{s['id']}.jpg", f"ultra/{s['id']}.jpg"] + [f"historia/{x}/{s['id']}.jpg" for x in s['old']]:
+            b = io.BytesIO(); Image.open(f'{OUT}/{p}').convert('RGB').resize((1920, 1080), Image.LANCZOS).save(b, 'JPEG', quality=86)
+            pics[p] = 'data:image/jpeg;base64,' + base64.b64encode(b.getvalue()).decode()
     info = json.load(open(OUT + '/ultra/info.json')) if os.path.exists(OUT + '/ultra/info.json') else {}
     html = open(os.path.dirname(os.path.abspath(__file__)) + '/strona.html').read()
-    html = html.replace('/*DANE*/', 'const SCENY=' + json.dumps(items, ensure_ascii=False) + ',INFO=' + json.dumps(info, ensure_ascii=False) + ';')
+    html = html.replace('/*DANE*/', 'const SCENY=' + json.dumps(items, ensure_ascii=False) + ',INFO=' + json.dumps(info, ensure_ascii=False) + ',IMG=' + json.dumps(pics) + ';')
     open(OUT + '/porownanie.html', 'w').write(html); print(OUT + '/porownanie.html')
+
+
+def github():
+    d = ROOT + '/docs/images'; os.makedirs(d, exist_ok=True)
+    for s in SCENES:
+        for a, b in (('oryginal', 'original'), ('ultra', 'ultra')):
+            im = Image.open(f"{OUT}/{a}/{s['id']}.jpg").convert('RGB').resize((1920, 1080), Image.LANCZOS)
+            im.save(f"{d}/{s['id']}-{b}.jpg", quality=86, optimize=True)
+    print(d)
 
 
 def main():
     opts = {a for a in sys.argv[1:] if a.startswith('--')}; names = [a for a in sys.argv[1:] if not a.startswith('--')]
-    bad = opts - {'--oryginal', '--instalowana', '--strona', '--tylko-oryginal'} | set(names) - {s['id'] for s in SCENES}
+    bad = opts - {'--oryginal', '--instalowana', '--strona', '--tylko-oryginal', '--github'} | set(names) - {s['id'] for s in SCENES}
     if bad: sys.exit(f'Nie znam: {" ".join(sorted(bad))}\n' + __doc__)
     scenes = [s for s in SCENES if not names or s['id'] in names]
-    if '--strona' not in opts:
+    if not opts & {'--strona', '--github'}:
         full = opts & {'--oryginal', '--tylko-oryginal'}
         missing = [s for s in scenes if full or not os.path.exists(f"{OUT}/oryginal/{s['id']}.jpg")]
         if missing: run('oryginal', missing, True)
         if '--tylko-oryginal' not in opts: run('ultra', scenes, '--instalowana' in opts)
     page()
+    if '--github' in opts: github()
 
 
 if __name__ == '__main__': main()

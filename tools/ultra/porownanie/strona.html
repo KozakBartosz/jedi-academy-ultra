@@ -16,10 +16,10 @@ main{max-width:1600px;margin:auto}h1{font-size:24px;margin:0 0 4px}h2{font-size:
 document.getElementById('i').textContent='Przesuń myszą po zdjęciu. Ultra z '+(INFO.data||'?')+', '+(INFO.wersja||'');
 for(const s of SCENY){
   const d=document.createElement('section'),o='oryginal/'+s.id+'.jpg',u='ultra/'+s.id+'.jpg';
-  d.innerHTML=`<div class="k"><h2>${s.name}</h2><span><select><option value="${o}">Po lewej: oryginał</option>${s.old.slice().reverse().map(x=>`<option value="historia/${x}/${s.id}.jpg">Po lewej: Ultra ${x.replace('_',' ')}</option>`).join('')}</select> <a href="pary/${s.id}.jpg">obok siebie</a></span></div>
-  <div class="s"><img src="${o}"><img src="${u}"><i></i><b>Oryginał</b><b>Ultra</b></div>`;
+  d.innerHTML=`<div class="k"><h2>${s.name}</h2><span><select><option value="${o}">Po lewej: oryginał</option>${s.old.slice().reverse().map(x=>`<option value="historia/${x}/${s.id}.jpg">Po lewej: Ultra ${x.replace('_',' ')}</option>`).join('')}</select></span></div>
+  <div class="s"><img src="${IMG[o]}"><img src="${IMG[u]}"><i></i><b>Oryginał</b><b>Ultra</b></div>`;
   const b=d.querySelector('.s'),m=d.querySelector('select');
   b.onpointermove=e=>{const r=b.getBoundingClientRect();b.style.setProperty('--x',Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100))+'%')};
-  m.onchange=()=>{b.querySelector('img').src=m.value;b.querySelector('b').textContent=m.selectedIndex?'Ultra wcześniej':'Oryginał'};
+  m.onchange=()=>{b.querySelector('img').src=IMG[m.value];b.querySelector('b').textContent=m.selectedIndex?'Ultra wcześniej':'Oryginał'};
   document.getElementById('l').append(d);
 }</script></html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><title>Jedi Academy Ultra: before and after</title><meta name="viewport" content="width=device-width">
+<meta name="description" content="Jedi Knight: Jedi Academy (2003) next to Jedi Academy Ultra, same places, same camera.">
+<meta property="og:title" content="Jedi Academy Ultra"><meta property="og:description" content="Jedi Knight: Jedi Academy (2003) before and after."><meta property="og:image" content="https://kozakbartosz.github.io/jedi-academy-ultra/images/grobowiec-ultra.jpg">
+<style>
+body{margin:0;background:#111;color:#ddd;font:16px/1.5 system-ui,sans-serif;padding:32px 24px}
+main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8px}h2{font-size:18px;margin:40px 0 10px}p{margin:0 0 8px;color:#aaa;max-width:70ch}a{color:#8bf}
+.s{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px;--x:50%}
+.s img{position:absolute;inset:0;width:100%;height:100%}.s img+img{clip-path:inset(0 0 0 var(--x))}
+.s i{position:absolute;top:0;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:#fff}
+.s i:after{content:"";position:absolute;top:50%;left:50%;width:32px;height:32px;margin:-16px;border-radius:50%;background:#fff;box-shadow:0 1px 6px #0008}
+.s b{position:absolute;bottom:12px;left:12px;background:#000a;padding:3px 10px;border-radius:6px;font-size:14px;font-weight:500}.s b+b{left:auto;right:12px}
+.s input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}.s:has(input:focus-visible){outline:2px solid #8bf;outline-offset:2px}
+</style>
+<main><h1>Jedi Academy Ultra</h1>
+<p>Jedi Knight: Jedi Academy from 2003 on the left, Jedi Academy Ultra on the right. Same places, same camera. Drag across a picture to compare.</p>
+<p><a href="https://github.com/KozakBartosz/jedi-academy-ultra">Source code, features and credits on GitHub</a></p>
+<div id="l"></div></main>
+<script>
+for(const [id,name] of [['akademia','Jedi Academy, Yavin 4'],['grobowiec','Tomb on Korriban'],['dzungla','Yavin 4, by the water'],['miasto','Nar Shaddaa rooftop'],['reaktor','Reactor on Vjun'],['energia','Energy column']]){
+  const d=document.createElement('section');
+  d.innerHTML=`<h2>${name}</h2><div class="s"><img src="images/${id}-original.jpg" alt="${name}, original game"><img src="images/${id}-ultra.jpg" alt="${name}, Ultra"><i></i><b>Original</b><b>Ultra</b><input type="range" min="0" max="100" value="50" step="0.1" aria-label="Compare original and Ultra: ${name}"></div>`;
+  const s=d.querySelector('.s');d.querySelector('input').oninput=e=>s.style.setProperty('--x',e.target.value+'%');
+  document.getElementById('l').append(d);
+}</script></html>
