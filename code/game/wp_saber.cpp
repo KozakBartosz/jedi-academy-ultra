@@ -73,6 +73,7 @@ extern void			G_SetViewEntity( gentity_t *self, gentity_t *viewEntity );
 extern qboolean G_ControlledByPlayer( gentity_t *self );
 extern void G_AddVoiceEvent( gentity_t *self, int event, int speakDebounceTime );
 extern void CG_ChangeWeapon( int num );
+extern void CG_SaberBodySparks( gentity_t *attacker, gentity_t *victim, vec3_t spot, vec3_t normal, vec3_t bladeDir );
 extern void CG_SaberDoWeaponHitMarks( gclient_t *client, gentity_t *saberEnt, gentity_t *hitEnt, int saberNum, int bladeNum, vec3_t hitPos, vec3_t hitDir, vec3_t uaxis, vec3_t splashBackDir, float sizeTimeScale );
 extern void G_AngerAlert( gentity_t *self );
 extern void G_ReflectMissile( gentity_t *ent, gentity_t *missile, vec3_t forward );
@@ -2504,7 +2505,7 @@ qboolean WP_SabersIntersection( gentity_t *ent1, gentity_t *ent2, vec3_t interse
 const char *hit_blood_sparks = "sparks/blood_sparks2"; // could have changed this effect directly, but this is just safer in case anyone anywhere else is using the old one for something?
 const char *hit_sparks = "saber/saber_cut";
 
-qboolean WP_SaberDamageEffects( trace_t *tr, const vec3_t start, float length, float dmg, vec3_t dmgDir, vec3_t bladeVec, int enemyTeam, saberType_t saberType, saberInfo_t *saber, int bladeNum )
+qboolean WP_SaberDamageEffects( gentity_t *attacker, trace_t *tr, const vec3_t start, float length, float dmg, vec3_t dmgDir, vec3_t bladeVec, int enemyTeam, saberType_t saberType, saberInfo_t *saber, int bladeNum )
 {
 
 	int			hitEntNum[MAX_G2_COLLISIONS];
@@ -2707,6 +2708,11 @@ qboolean WP_SaberDamageEffects( trace_t *tr, const vec3_t start, float length, f
 					//FIXME: when you have multiple blades hitting someone for many sequential server frames, this can get a bit chuggy!
 					G_PlayEffect( hitEffect, coll.mCollisionPosition, coll.mCollisionNormal );
 				}
+				if ( attacker && attacker->client && !attacker->s.number
+					&& hitEnt && hitEnt->client && hitEnt != attacker )
+				{
+					CG_SaberBodySparks( attacker, hitEnt, coll.mCollisionPosition, hitEntNormal[numHitEnts], bladeDir );
+				}
 			}
 
 			//Get the hit location based on surface name
@@ -2884,6 +2890,8 @@ extern qboolean InFront( vec3_t spot, vec3_t from, vec3_t fromAngles, float thre
 //PLAYER'S MANUAL BLOCK AND ACTION KEYS======================================================
 extern cvar_t	*g_saberManualBlock;
 extern cvar_t	*g_saberBlockPerfect;
+extern cvar_t	*g_saberBlockLightning;
+extern cvar_t	*g_saberThrowStaff;
 extern cvar_t	*g_saberBlockTap;
 extern cvar_t	*g_saberBlockPose;
 extern cvar_t	*g_saberBlockFade;
@@ -2977,6 +2985,18 @@ qboolean WP_ManualBlockEnabled( gentity_t *self )
 		&& g_saberManualBlock->integer
 		&& self->client->ps.weapon == WP_SABER
 		&& !G_IsRidingVehicle( self ) );
+}
+
+// Saber throw is a Force power with its own key, so a staff can be thrown too and still kick
+static qboolean WP_PlayerStaffThrow( gentity_t *self )
+{
+	return (qboolean)( self
+		&& !self->s.number
+		&& self->client
+		&& g_saberThrowStaff->integer
+		&& !self->client->ps.dualSabers
+		&& self->client->ps.SaberStaff()
+		&& self->client->ps.saber[0].blade[1].active );
 }
 
 static int WP_ManualBlockPerfectTime( gentity_t *self )
@@ -3280,6 +3300,29 @@ static qboolean WP_ManualBlockPerfectSaber( gentity_t *self, gentity_t *attacker
 		&& entry->result == MANUALBLOCK_PERFECT
 		&& entry->resultTime <= level.time
 		&& level.time - entry->resultTime <= MANUALBLOCK_REMEMBER );
+}
+
+// Force lightning hits every frame for a point or two, so the part that gets through is summed up.
+// Returns true if the saber catches it.
+static qboolean WP_ManualBlockLightning( gentity_t *self, gentity_t *attacker, int *damage )
+{
+	static float through;
+	const qboolean guarding = (qboolean)( playerAction.held
+		&& WP_ManualBlockGuarding( self )
+		&& WP_ManualBlockCovers( self, attacker->currentOrigin ) );
+
+	*damage = Q_irand( 0, 1 );// the same as the original game does for a Jedi who is not ready to block
+	if ( guarding )
+	{
+		through += *damage * ( 1.0f - Com_Clamp( 0.0f, 100.0f, g_saberBlockLightning->value ) * 0.01f );
+		*damage = (int)through;
+		through -= *damage;
+	}
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "lightning %d: %s, damage %d, health %d\n", level.time, guarding ? "guarded" : "open", *damage, self->health );
+	}
+	return guarding;
 }
 
 // Runs before anything else looks at the player's buttons
@@ -3933,7 +3976,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 						|| !attacker->client
 						|| attacker->client->ps.saberLockTime < level.time )
 					{
-						if ( !WP_SaberDamageEffects( &tr, start, len, dmg, dir, bladeVec, attacker->client->enemyTeam, saberType, &attacker->client->ps.saber[saberNum], bladeNum ) )
+						if ( !WP_SaberDamageEffects( attacker, &tr, start, len, dmg, dir, bladeVec, attacker->client->enemyTeam, saberType, &attacker->client->ps.saber[saberNum], bladeNum ) )
 						{//didn't hit a ghoul ent
 							/*
 							if ( && hitEnt->ghoul2.size() )
@@ -7738,7 +7781,7 @@ qboolean WP_SaberLaunch( gentity_t *self, gentity_t *saber, qboolean thrown, qbo
 	if ( thrown )
 	{//this is a regular throw, so turn the saber on
 		//turn saber on
-		if ( (self->client->ps.saber[0].saberFlags&SFL_SINGLE_BLADE_THROWABLE) )//SaberStaff() )
+		if ( (self->client->ps.saber[0].saberFlags&SFL_SINGLE_BLADE_THROWABLE) && !WP_PlayerStaffThrow( self ) )//SaberStaff() )
 		{//only first blade can be on
 			if ( !self->client->ps.saber[0].blade[0].active )
 			{//turn on first one
@@ -12206,6 +12249,10 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 				dmg = Q_irand(0,1);
 				blockedWithHand = (dmg == 0) ? qtrue : qfalse;
 			}
+			else if ( WP_ManualBlockEnabled( traceEnt ) )
+			{//only holding the block helps
+				blockedWithSaber = WP_ManualBlockLightning( traceEnt, self, &dmg );
+			}
 			else if ( traceEnt->s.weapon == WP_SABER )
 			{//saber can block lightning
 				if ( traceEnt->client //a client
@@ -14692,7 +14739,7 @@ qboolean WP_ForcePowerUsable( gentity_t *self, forcePowers_t forcePower, int ove
 	}
 	else
 	{
-		if ( forcePower == FP_SABERTHROW && (self->client->ps.saber[0].saberFlags&SFL_NOT_THROWABLE) )
+		if ( forcePower == FP_SABERTHROW && (self->client->ps.saber[0].saberFlags&SFL_NOT_THROWABLE) && !WP_PlayerStaffThrow( self ) )
 		{//cannot throw this kind of saber
 			return qfalse;
 		}

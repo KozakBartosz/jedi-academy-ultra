@@ -1,7 +1,7 @@
-"""Robi zZz_ultra_sparks.pk3: iskry, gdy miecz uderza w sciane podczas ataku.
+"""Robi zZz_ultra_sparks.pk3: iskry od miecza na scianie i na trafionym przeciwniku.
 
 iskry.py -> build/ultra/zZz_ultra_sparks.pk3
-Ile ich leci, ustawia kod (CG_SaberWallSparks w code/cgame/cg_players.cpp, cvar cg_saberSparks).
+Kiedy leca, ustala kod (CG_SaberWallSparks i CG_SaberBodySparks w code/cgame/cg_players.cpp, cvar cg_saberSparks).
 """
 import os, zipfile
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
@@ -100,35 +100,50 @@ steam="""Particle
 	]
 }
 """
-light="""Light
-{
-	life				180 260
+def light(k,life='180 260'):
+    return f"""Light
+{{
+	life				{life}
 	cullrange			2500
 	origin				8 0 0
 	rgb
-	{
+	{{
 		start			1 0.65 0.3
 		end				1 0.3 0.05
 		flags			linear
-	}
+	}}
 	size
-	{
-		start			160 200
+	{{
+		start			{160*k:.0f} {200*k:.0f}
 		end				20
 		flags			linear
-	}
-}
+	}}
+}}
 """
+# Sila efektow, 1 = pierwsza wersja, za mocna. Zmienia liczbe iskier, a blysk slabiej (pierwiastek).
+SCIANA=0.5		# ciecie po scianie
+DOTYK=0.25		# miecz tylko dotyka sciany, dodatek do oryginalnych iskier
+CIALO=0.75		# trafiony przeciwnik
+def n(k,a,b): return f'{int(a*k+0.5)} {max(1,int(b*k+0.5))}'
 # x = kierunek od sciany i za cieciem
-slash = tail('5 8','350 800','140 -110 -110 420 110 110','-450 -750','0.4 0.8','8 20','gfx/misc/spark') \
-      + tail('2 4','700 1300','60 -90 -90 220 90 90','-400 -600','0.3 0.5','3 8','gfx/misc/spark','0.35 0.6') \
-      + glow('60 110','9 14','3') + steam%'0 1'
-hit   = tail('34 44','400 900','120 -230 -230 520 230 230','-450 -750','0.5 1.0','10 26','gfx/misc/spark') \
-      + tail('14 20','800 1500','60 -140 -140 260 140 140','-400 -600','0.3 0.6','3 9','gfx/misc/spark','0.35 0.6') \
-      + glow('120 180','26 34','6') + steam%'2 3' + light
+def slash(k,flash):
+    return tail(n(k,5,8),'350 800','140 -110 -110 420 110 110','-450 -750','0.4 0.8','8 20','gfx/misc/spark') \
+         + tail(n(k,2,4),'700 1300','60 -90 -90 220 90 90','-400 -600','0.3 0.5','3 8','gfx/misc/spark','0.35 0.6') + flash
+def hit(k,flash):
+    return tail(n(k,34,44),'400 900','120 -230 -230 520 230 230','-450 -750','0.5 1.0','10 26','gfx/misc/spark') \
+         + tail(n(k,14,20),'800 1500','60 -140 -140 260 140 140','-400 -600','0.3 0.6','3 9','gfx/misc/spark','0.35 0.6') + flash
+r=lambda k,a,b: f'{a*k**0.5:.0f} {b*k**0.5:.0f}'
+EFEKTY={
+    'wall_slash': slash(SCIANA, glow('60 110',r(SCIANA,9,14),'3')+steam%'0 1'),
+    'wall_hit':   hit(SCIANA, glow('120 180',r(SCIANA,26,34),'6')+steam%'1 2'+light(SCIANA**0.5)),
+    'wall_touch': tail(n(DOTYK,5,8),'300 650','70 -60 -60 220 60 60','-450 -700','0.3 0.6','4 12','gfx/misc/spark') \
+                + tail(n(DOTYK,2,4),'600 1000','40 -50 -50 120 50 50','-400 -600','0.3 0.5','2 6','gfx/misc/spark','0.35 0.6'),
+    # na ciele wiecej blysku: jasny srodek, poswiata i swiatlo
+    'body_slash': slash(CIALO, glow('70 120','12 18','4')+light(0.6,'80 120')),
+    'body_hit':   hit(CIALO, glow('90 130','14 18','30')+glow('160 240','34 42','8')+light(1.2)),
+}
 os.makedirs(ROOT+'/build/ultra',exist_ok=True)
 target=ROOT+'/build/ultra/zZz_ultra_sparks.pk3'
 with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as z:
-    z.writestr('effects/saber/wall_slash.efx',slash)
-    z.writestr('effects/saber/wall_hit.efx',hit)
+    for name,efx in EFEKTY.items(): z.writestr(f'effects/saber/{name}.efx',efx)
 print(target)

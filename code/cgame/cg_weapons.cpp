@@ -248,6 +248,11 @@ void CG_RegisterWeapon( int weaponNum ) {
 	case WP_SABER:
 		//saber/force FX
 		theFxScheduler.RegisterEffect( "sparks/spark_nosnd" );//was "sparks/spark"
+		cgs.effects.saberWallHit		= theFxScheduler.RegisterEffect( "saber/wall_hit" );
+		cgs.effects.saberWallSlash		= theFxScheduler.RegisterEffect( "saber/wall_slash" );
+		cgs.effects.saberWallTouch		= theFxScheduler.RegisterEffect( "saber/wall_touch" );
+		cgs.effects.saberBodyHit			= theFxScheduler.RegisterEffect( "saber/body_hit" );
+		cgs.effects.saberBodySlash		= theFxScheduler.RegisterEffect( "saber/body_slash" );
 		theFxScheduler.RegisterEffect( "sparks/blood_sparks2" );
 		theFxScheduler.RegisterEffect( "force/force_touch" );
 		theFxScheduler.RegisterEffect( "saber/saber_block" );

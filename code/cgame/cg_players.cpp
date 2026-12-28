@@ -6648,6 +6648,141 @@ void CG_CheckSaberInWater( centity_t *cent, centity_t *scent, int saberNum, int 
 	client->ps.saberEventFlags &= ~SEF_INWATER;
 }
 
+// Swinging the blade across a wall throws a lot of sparks along the cut, just touching it does not.
+// Returns false when it is only touching.
+static qboolean CG_SaberWallSparks( centity_t *cent, int saberNum, int bladeNum, vec3_t spot, vec3_t normal )
+{
+	extern vmCvar_t cg_saberSparks;
+	static int lastSparks[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
+	static vec3_t lastSpots[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
+	static qboolean lastCutting[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
+	gclient_t *client = cent->gent->client;
+	int *last = &lastSparks[cent->currentState.number][saberNum][bladeNum];
+	float *lastSpot = lastSpots[cent->currentState.number][saberNum][bladeNum];
+	qboolean *cutting = &lastCutting[cent->currentState.number][saberNum][bladeNum];
+
+	if ( cg_saberSparks.integer <= 0
+		|| !cgs.effects.saberWallHit
+		|| !cgs.effects.saberWallSlash
+		|| ( !PM_SaberInAttack( client->ps.saberMove )
+			&& !PM_SaberInTransitionAny( client->ps.saberMove )
+			&& !PM_SaberInSpecialAttack( client->ps.torsoAnim )
+			&& !( client->ps.saberInFlight && !saberNum ) ) )
+	{
+		return qfalse;
+	}
+
+	const int since = cg.time - *last;
+	if ( since >= 0 && since < 16 )
+	{//the same amount whatever the frame rate is
+		return *cutting;
+	}
+	*last = cg.time;
+
+	vec3_t from, cut, dir;
+	float dist = 0.0f;
+	if ( since >= 0 && since <= 100 )
+	{
+		VectorCopy( lastSpot, from );
+		VectorSubtract( spot, from, cut );
+		dist = VectorNormalize( cut );
+	}
+	if ( dist < 0.5f || dist > 100.0f )
+	{
+		VectorCopy( spot, from );
+		VectorClear( cut );
+		dist = 0.0f;
+	}
+	VectorCopy( spot, lastSpot );
+	// a blade that just lies on the floor or starts to move is not cutting
+	*cutting = ( since >= 0 && since <= 100 ) ? (qboolean)( dist * 1000.0f > 80.0f * since )
+		: (qboolean)!PM_SaberInTransitionAny( client->ps.saberMove );
+	if ( !*cutting )
+	{
+		return qfalse;
+	}
+	// away from the wall and after the blade
+	VectorMA( normal, 0.9f, cut, dir );
+	VectorNormalize( dir );
+
+	if ( since < 0 || since > 250 )
+	{
+		theFxScheduler.PlayEffect( cgs.effects.saberWallHit, spot, dir );
+	}
+	const int count = Com_Clampi( 1, 4, (int)( dist / 8.0f ) ) * Com_Clampi( 1, 4, cg_saberSparks.integer );
+	for ( int n = 1; n <= count; n++ )
+	{
+		vec3_t point;
+
+		VectorMA( from, dist * n / count, cut, point );
+		VectorMA( point, 1.0f, normal, point );
+		theFxScheduler.PlayEffect( cgs.effects.saberWallSlash, point, dir );
+	}
+	return qtrue;
+}
+
+// A blade that only touches the wall: a few more sparks on top of the original ones
+static void CG_SaberTouchSparks( centity_t *cent, int saberNum, int bladeNum, vec3_t spot, vec3_t normal )
+{
+	extern vmCvar_t cg_saberSparks;
+	static int lastSparks[MAX_GENTITIES][MAX_SABERS][MAX_BLADES];
+	int *last = &lastSparks[cent->currentState.number][saberNum][bladeNum];
+
+	if ( cg_saberSparks.integer <= 0
+		|| !cgs.effects.saberWallTouch
+		|| ( cg.time >= *last && cg.time - *last < 16 ) )
+	{//the same amount whatever the frame rate is
+		return;
+	}
+	*last = cg.time;
+	for ( int n = Com_Clampi( 1, 4, cg_saberSparks.integer ); n > 0; n-- )
+	{
+		theFxScheduler.PlayEffect( cgs.effects.saberWallTouch, spot, normal );
+	}
+}
+
+// The player's attack cuts a body: a burst with a flash at first, then sparks as long as the blade goes through.
+// Called by the game when the hit is found.
+void CG_SaberBodySparks( gentity_t *attacker, gentity_t *victim, vec3_t spot, vec3_t normal, vec3_t bladeDir )
+{
+	extern vmCvar_t cg_saberSparks;
+	static int lastSparks[MAX_GENTITIES];
+	gclient_t *client = attacker->client;
+	int *last = &lastSparks[victim->s.number];
+
+	if ( cg_saberSparks.integer <= 0
+		|| !cgs.effects.saberBodyHit
+		|| !cgs.effects.saberBodySlash
+		|| ( !PM_SaberInAttack( client->ps.saberMove )
+			&& !PM_SaberInSpecialAttack( client->ps.torsoAnim )
+			&& !client->ps.saberInFlight ) )
+	{
+		return;
+	}
+
+	const int since = level.time - *last;
+	if ( since >= 0 && since < 30 )
+	{//several blades and traces can hit in the same frame
+		return;
+	}
+	*last = level.time;
+
+	vec3_t dir;
+	VectorMA( normal, 0.4f, bladeDir, dir );
+	if ( VectorNormalize( dir ) < 0.01f )
+	{
+		VectorCopy( normal, dir );
+	}
+	if ( since < 0 || since > 250 )
+	{
+		theFxScheduler.PlayEffect( cgs.effects.saberBodyHit, spot, dir );
+	}
+	for ( int n = Com_Clampi( 1, 4, cg_saberSparks.integer ); n > 0; n-- )
+	{
+		theFxScheduler.PlayEffect( cgs.effects.saberBodySlash, spot, dir );
+	}
+}
+
 static void CG_AddSaberBladeGo( centity_t *cent, centity_t *scent, refEntity_t *saber, int renderfx, int modelIndex, vec3_t origin, vec3_t angles, int saberNum, int bladeNum )
 {
 	vec3_t	org_, end,//org_future,
@@ -7159,8 +7294,12 @@ Ghoul2 Insert End
 								&& (trace.entityNum == ENTITYNUM_WORLD || cg_entities[trace.entityNum].currentState.solid == SOLID_BMODEL)
 								&& Q_irand( 1, client->ps.saber[saberNum].numBlades ) == 1 )
 							{
-								//was "sparks/spark"
-								theFxScheduler.PlayEffect( "sparks/spark_nosnd", trace.endpos, trace.plane.normal );
+								if ( !CG_SaberWallSparks( cent, saberNum, bladeNum, trace.endpos, trace.plane.normal ) )
+								{
+									//was "sparks/spark"
+									theFxScheduler.PlayEffect( "sparks/spark_nosnd", trace.endpos, trace.plane.normal );
+									CG_SaberTouchSparks( cent, saberNum, bladeNum, trace.endpos, trace.plane.normal );
+								}
 							}
 						}
 						// All I need is a bool to mark whether I have a previous point to work with.

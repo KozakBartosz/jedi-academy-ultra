@@ -18,6 +18,9 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 
 **Walka** (zakładka Combat)
 - ręczny blok mieczem pod prawym przyciskiem, najlepszy tuż przed trafieniem,
+- trzymany blok zatrzymuje 60% obrażeń od błyskawic (`g_saberBlockLightning`),
+- snop iskier przy ciosie w ścianę, a z błyskiem przy trafieniu przeciwnika (`cg_saberSparks`: 0 jak w oryginale, 1, 2 podwójnie),
+- rzut mieczem o dwóch ostrzach (`g_saberThrowStaff`),
 - kopnięcie z każdą bronią, osobne klawisze na atak specjalny i pistolet.
 
 ## Gdzie co jest
@@ -28,6 +31,7 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 | `code/game`, `code/cgame` | walka i kamera |
 | `code/ui`, `tools/ultra/menu/gen.py` | menu, zakładki są opisane na górze `gen.py` |
 | `tools/ultra/woda/woda.py` | przerabia tekstury wody |
+| `tools/ultra/iskry/iskry.py` | tworzy efekty iskier od miecza |
 | `tools/ultra/launcher` | mały program startowy, wybiera zewnętrzny monitor |
 | `tools/ultra/testy` | skrypty testowe i klawisze `M`/`O` (`autoexec_sp.cfg`) |
 
@@ -39,6 +43,7 @@ Raz: `brew install cmake ninja ffmpeg`
 tools/ultra/buduj.sh              # gra i renderery, wynik w build/
 python3 tools/ultra/menu/gen.py   # menu, tylko po zmianie gen.py
 python3 tools/ultra/woda/woda.py  # woda, tylko po zmianie woda.py
+python3 tools/ultra/iskry/iskry.py # iskry, tylko po zmianie iskry.py
 ```
 
 Menu i woda powstają z plików gry w `~/Library/Application Support/JAEnhanced-Rend2`. Inny folder podaje się przez `GRA=/sciezka`.

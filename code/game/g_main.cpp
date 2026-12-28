@@ -200,6 +200,8 @@ cvar_t	*g_saberLockRandomNess;
 cvar_t	*g_saberManualBlock;
 cvar_t	*g_saberBlockPerfect;
 cvar_t	*g_saberBlockDamage;
+cvar_t	*g_saberBlockLightning;
+cvar_t	*g_saberThrowStaff;
 cvar_t	*g_saberBlockTap;
 cvar_t	*g_saberBlockPose;
 cvar_t	*g_saberBlockFade;
@@ -738,6 +740,8 @@ void G_InitCvars( void ) {
 	g_saberManualBlock = gi.cvar( "g_saberManualBlock", "1", CVAR_ARCHIVE, "" );//1 = alt-attack blocks with the saber, 0 = original automatic blocking
 	g_saberBlockPerfect = gi.cvar( "g_saberBlockPerfect", "250", 0, "" );//ms after the press that a block is perfect (+30 for every Saber Defense level above 1)
 	g_saberBlockDamage = gi.cvar( "g_saberBlockDamage", "2", 0, "" );//how many times stronger a shot returned by a perfect block is
+	g_saberBlockLightning = gi.cvar( "g_saberBlockLightning", "60", 0, "" );//% of the Force lightning damage stopped by holding the block
+	g_saberThrowStaff = gi.cvar( "g_saberThrowStaff", "1", 0, "" );//the player can throw a saber staff with both blades on
 	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
 	g_saberBlockPose = gi.cvar( "g_saberBlockPose", "100", 0, "" );//ms of holding before the guard pose and the walking start, so a click does not slow the player down
 	g_saberBlockFade = gi.cvar( "g_saberBlockFade", "1000", 0, "" );//ms after the press when the block is at its weakest

@@ -348,6 +348,11 @@ typedef struct
 	// BRYAR PISTOL
 	fxHandle_t	bryarShotEffect;
 	fxHandle_t	bryarPowerupShotEffect;
+	fxHandle_t	saberWallHit;
+	fxHandle_t	saberWallSlash;
+	fxHandle_t	saberWallTouch;
+	fxHandle_t	saberBodyHit;
+	fxHandle_t	saberBodySlash;
 	fxHandle_t	bryarWallImpactEffect;
 	fxHandle_t	bryarWallImpactEffect2;
 	fxHandle_t	bryarWallImpactEffect3;
