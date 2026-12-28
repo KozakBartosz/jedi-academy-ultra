@@ -100,9 +100,7 @@ uniform vec4 u_LightOrigin;
 
 out vec2 var_DiffuseTex;
 out vec4 var_Color;
-#if defined(USE_FOG)
 out vec3 var_WSPosition;
-#endif
 
 #if defined(USE_DEFORM_VERTEXES)
 float GetNoiseValue( float x, float y, float z, float t )
@@ -492,13 +490,32 @@ void main()
 	gl_Position *= float(depthPosition.z < depthSample);
 #endif
 
-#if defined(USE_FOG)
 	var_WSPosition = wsPosition.xyz;
-#endif
 }
 
 
 /*[Fragment]*/
+layout(std140) uniform Scene
+{
+	vec4 u_PrimaryLightOrigin;
+	vec3 u_PrimaryLightAmbient;
+	int  u_globalFogIndex;
+	vec3 u_PrimaryLightColor;
+	float u_PrimaryLightRadius;
+	float u_frameTime;
+	float u_deltaTime;
+};
+
+layout(std140) uniform Camera
+{
+	mat4 u_viewProjectionMatrix;
+	vec4 u_ViewInfo;
+	vec3 u_ViewOrigin;
+	vec3 u_ViewForward;
+	vec3 u_ViewLeft;
+	vec3 u_ViewUp;
+};
+
 #if defined(USE_FOG)
 struct Fog
 {
@@ -523,16 +540,6 @@ uniform sampler3D u_VolumetricLightMap;
 uniform vec3 u_LightGridOrigin;
 uniform vec3 u_LightGridCellInverseSize;
 #endif
-
-layout(std140) uniform Camera
-{
-	mat4 u_viewProjectionMatrix;
-	vec4 u_ViewInfo;
-	vec3 u_ViewOrigin;
-	vec3 u_ViewForward;
-	vec3 u_ViewLeft;
-	vec3 u_ViewUp;
-};
 #endif
 
 layout(std140) uniform Entity
@@ -557,9 +564,7 @@ uniform vec4 u_EnableTextures;
 
 in vec2 var_DiffuseTex;
 in vec4 var_Color;
-#if defined(USE_FOG)
 in vec3 var_WSPosition;
-#endif
 
 out vec4 out_Color;
 out vec4 out_Glow;
@@ -631,10 +636,49 @@ vec4 CalcFog(in vec3 viewOrigin, in vec3 position, in Fog fog)
 }
 #endif
 
+float ShaftNoise(float x)
+{
+	float i = floor(x);
+	float f = x - i;
+	vec2 n = fract(sin(vec2(i, i + 1.0) * 12.9898) * 43758.5453);
+	return mix(n.x, n.y, f * f * (3.0 - 2.0 * f));
+}
+
+// One side of a shaft of light: soft at its edges, with thinner rays inside that slowly move.
+// For s see R_SetLightShaftCoords. The result is how much of the haze is seen, 0..1.
+float LightShaft(float s)
+{
+	vec3 toViewer = u_ViewOrigin - var_WSPosition;
+	float dist = length(toViewer);
+	float steps = floor(s * 0.5);
+	// nothing right in front of the eyes, and no hard line where a side is seen edge on
+	float shaft = smoothstep(16.0, steps < 3.0 ? 140.0 : 320.0, dist);
+	vec3 normal = normalize(cross(dFdx(var_WSPosition), dFdy(var_WSPosition)));
+	shaft *= smoothstep(0.01, 0.16, abs(dot(normal, toViewer / dist)));
+
+	if (steps < 1.0)
+		return shaft;
+
+	s = clamp(s - steps * 2.0 - 0.5, 0.0, 1.0);
+	float soft = steps < 3.0 ? 0.5 : 0.22;
+	shaft *= smoothstep(0.0, soft, s) * smoothstep(0.0, soft, 1.0 - s);
+
+	float across = s * steps;
+	float rays = ShaftNoise(across * 1.3 + u_frameTime * 0.05) * 0.65 +
+		ShaftNoise(across * 3.7 - u_frameTime * 0.08 + 31.0) * 0.35;
+	return shaft * mix(0.25, 1.45, smoothstep(0.15, 0.85, rays));
+}
+
 void main()
 {
 	vec4 color  = texture(u_DiffuseMap, var_DiffuseTex);
 	color *= var_Color;
+	if (u_EnableTextures.y > 0.0)
+	{
+		float haze = texture(u_DiffuseMap, vec2(0.5, var_DiffuseTex.y)).r;
+		haze = min(haze * var_Color.a * LightShaft(var_DiffuseTex.x), 1.0);
+		color = vec4(var_Color.rgb * haze, haze);
+	}
 #if defined(USE_ALPHA_TEST)
 	if (u_AlphaTestType == ALPHA_TEST_GT0)
 	{

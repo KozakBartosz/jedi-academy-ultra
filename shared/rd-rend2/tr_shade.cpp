@@ -2085,6 +2085,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 			samplerBindingsWriter.AddAnimatedImage(&pStage->bundle[0], 0);
 			vec4_t enableTextures = {};
 			enableTextures[0] = (float)pStage->glow;
+			enableTextures[1] = (float)pStage->lightShaft;
 			uniformDataWriter.SetUniformVec4(UNIFORM_ENABLETEXTURES, enableTextures);
 		}
 

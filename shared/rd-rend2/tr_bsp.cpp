@@ -827,6 +827,79 @@ static shader_t *ShaderForShaderNum( const world_t *worldData, int shaderNum, co
 
 /*
 ===============
+R_SetLightShaftCoords
+
+The textures of light shafts only change along the shaft, so s is free to say where across
+it a point is: 0..1 from edge to edge, plus 0.5, plus twice the width in steps of 48 units.
+Without a direction s is 0. Read by LightShaft in generic.glsl.
+===============
+*/
+static void R_SetLightShaftCoords( srfBspSurface_t *cv )
+{
+	bool shaft = false;
+	vec3_t axis = {};
+	float bestFade = 0.0f, bestLength = 0.0f;
+
+	// along the longest of the outer edges the light fades out on
+	for ( int pass = 0; pass < 2; pass++ )
+	{
+		for ( int i = 0; i < cv->numIndexes; i++ )
+		{
+			const glIndex_t a = cv->indexes[i];
+			const glIndex_t b = cv->indexes[i - i % 3 + (i + 1) % 3];
+			bool outer = true;
+			for ( int j = 0; j < cv->numIndexes && outer; j++ )
+				outer = !(cv->indexes[j] == b && cv->indexes[j - j % 3 + (j + 1) % 3] == a);
+			if ( !outer )
+				continue;
+
+			const float fade = fabsf( cv->verts[a].st[1] - cv->verts[b].st[1] );
+			if ( pass == 0 )
+			{
+				bestFade = MAX( bestFade, fade );
+				continue;
+			}
+
+			vec3_t edge;
+			VectorSubtract( cv->verts[b].xyz, cv->verts[a].xyz, edge );
+			const float length = VectorNormalize( edge );
+			if ( fade > 0.0f && fade >= bestFade * 0.85f && length > bestLength )
+			{
+				bestLength = length;
+				VectorCopy( edge, axis );
+				shaft = true;
+			}
+		}
+	}
+
+	vec3_t across;
+	float low = 0.0f, high = 0.0f;
+	CrossProduct( cv->verts[0].normal, axis, across );
+	VectorNormalize( across );
+	for ( int i = 0; i < cv->numVerts; i++ )
+	{
+		const float s = DotProduct( cv->verts[i].xyz, across );
+		low = i ? MIN( low, s ) : s;
+		high = i ? MAX( high, s ) : s;
+		cv->verts[i].st[0] = s;
+	}
+
+	const float width = high - low;
+	const float steps = Com_Clamp( 1.0f, 64.0f, floorf( width / 48.0f + 0.5f ) );
+	for ( int i = 0; i < cv->numVerts; i++ )
+	{
+		cv->verts[i].st[0] = (shaft && width > 1.0f) ?
+			steps * 2.0f + 0.5f + (cv->verts[i].st[0] - low) / width : 0.0f;
+	}
+}
+
+static bool R_IsLightShaft( const shader_t *shader )
+{
+	return shader->stages[0] && shader->stages[0]->lightShaft;
+}
+
+/*
+===============
 ParseFace
 ===============
 */
@@ -966,6 +1039,9 @@ static void ParseFace( const world_t *worldData, dsurface_t *ds, drawVert_t *ver
 		cv->numIndexes -= badTriangles * 3;
 	}
 
+	if (R_IsLightShaft(surf->shader))
+		R_SetLightShaftCoords(cv);
+
 	// take the plane information from the lightmap vector
 	for ( i = 0 ; i < 3 ; i++ ) {
 		cv->cullPlane.normal[i] = LittleFloat( ds->lightmapVecs[2][i] );
@@ -1050,6 +1126,8 @@ static void ParseMesh ( const world_t *worldData, dsurface_t *ds, drawVert_t *ve
 		{
 			points[i].st[j] = LittleFloat(verts[i].st[j]);
 		}
+		if (R_IsLightShaft(surf->shader))
+			points[i].st[0] = 0.0f;
 
 		for ( j = 0; j < MAXLIGHTMAPS; j++ )
 		{
@@ -1178,6 +1256,8 @@ static void ParseTriSurf( const world_t *worldData, dsurface_t *ds, drawVert_t *
 		{
 			cv->verts[i].st[j] = LittleFloat(verts[i].st[j]);
 		}
+		if (R_IsLightShaft(surf->shader))
+			cv->verts[i].st[0] = 0.0f;
 
 		for ( j = 0; j < MAXLIGHTMAPS; j++ )
 		{

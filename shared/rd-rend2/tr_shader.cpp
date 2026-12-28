@@ -4348,11 +4348,13 @@ static void R_ClassifyShaderForSSR( void )
 }
 
 /*
-Shafts of light with dust in them: many layers of a white gradient, added up. Seen along
-the layers they became a white wall, twice as bright with materials that draw both sides
-of each. Dimmer, only one side as the maps were made for, and never more than white.
+Shafts of light with dust in them: boxes and sheets with a white gradient that were simply
+added up, so seen from the side ten layers made a white wall. Now each layer is a thin haze
+of the light's colour, more of them only come closer to that colour. Drawn with soft edges
+and rays inside, see LightShaft in generic.glsl and R_SetLightShaftCoords.
+Some materials put them behind the world with "sort", there only their glow was seen.
 */
-static void DimLightShafts( void )
+static void SetupLightShafts( void )
 {
 	if ( Q_stricmpn( shader.name, "textures/common/", 16 ) ||
 		!Q_stricmpn( shader.name + 16, "neon_", 5 ) )
@@ -4370,10 +4372,23 @@ static void DimLightShafts( void )
 			(stage->stateBits & (GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS)) != additive )
 			continue;
 
-		stage->stateBits = (stage->stateBits & ~GLS_DSTBLEND_BITS) | GLS_DSTBLEND_ONE_MINUS_SRC_COLOR;
+		float *color = stage->constantColor;
+		const float brightest = MAX( color[0], MAX( color[1], color[2] ) );
+		if ( brightest <= 0.0f )
+			continue;
+
+		stage->stateBits = (stage->stateBits & ~GLS_DSTBLEND_BITS) | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
 		stage->glow = qfalse;
+		stage->lightShaft = qtrue;
+		// the colour of the haze, and in alpha how thick one layer is
+		// white ones a little warm, like the sun
+		const bool white = color[0] == color[1] && color[1] == color[2];
+		static const float sun[3] = { 0.72f, 0.68f, 0.60f };
 		for ( int j = 0; j < 3; j++ )
-			stage->constantColor[j] *= 0.4f;
+			color[j] *= (white ? sun[j] : 0.68f) / brightest;
+		stage->alphaGen = AGEN_CONST;
+		color[3] = MIN( 1.15f * sqrtf( brightest ), 0.7f );
+		shader.sort = SS_BLEND1;
 		if ( Q_stricmp( shader.name + 16, "gradient_twosided" ) )
 			shader.cullType = CT_FRONT_SIDED;
 	}
@@ -4384,7 +4399,7 @@ static shader_t *FinishShader( void ) {
 	uint32_t shaderStateBits = 0;
 	qboolean hasLightmapStage = qfalse;
 
-	DimLightShafts();
+	SetupLightShafts();
 
 	//
 	// set sky stuff appropriate

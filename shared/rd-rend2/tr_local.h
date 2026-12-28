@@ -952,6 +952,7 @@ typedef struct {
 	qboolean		isDetail;
 	qboolean		glow;
 	qboolean		cloth;
+	qboolean		lightShaft;		// see LightShaft in generic.glsl
 
 	AlphaTestType	alphaTestType;
 
