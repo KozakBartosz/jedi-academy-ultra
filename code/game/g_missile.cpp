@@ -502,6 +502,7 @@ void G_SpawnNoghriGasCloud( gentity_t *ent )
 extern void laserTrapStick( gentity_t *ent, vec3_t endpos, vec3_t normal );
 extern qboolean W_AccuracyLoggableWeapon( int weapon, qboolean alt_fire, int mod );
 extern cvar_t	*g_saberBlockDamage;
+extern cvar_t	*g_saberBlockSpread;
 extern cvar_t	*g_laserDamage;
 extern cvar_t	*g_saberBlockDebug;
 // Launch time of the shot the player returned with a perfect block. It changes when somebody
@@ -685,7 +686,7 @@ static void G_MissileAddAlerts( gentity_t *ent )
 	}
 }
 
-// Player's manual block: the better the timing, the closer to the shooter it goes back
+// Player's manual block: a perfect one sends the shot straight back, any other one just somewhere there
 static void G_ManualBlockReflect( gentity_t *player, gentity_t *missile, qboolean perfect )
 {
 	const float speed = VectorNormalize( missile->s.pos.trDelta );
@@ -720,7 +721,7 @@ static void G_ManualBlockReflect( gentity_t *player, gentity_t *missile, qboolea
 	{
 		VectorScale( missile->s.pos.trDelta, -1.0f, dir );
 	}
-	const float spread = WP_ManualBlockSpread();
+	const float spread = perfect ? 0.0f : g_saberBlockSpread->value;
 	const float off = DEG2RAD( Q_flrand( 0.0f, spread ) );
 	if ( off > 0.0f )
 	{
@@ -798,11 +799,21 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, int hitLoc=HL_NONE )
 			const qboolean perfect = (qboolean)( blocked == MANUALBLOCK_PERFECT );
 
 			other->owner->client->sess.missionStats.saberBlocksCnt++;
-			G_MissileReflectEffect( ent, trace->endpos, trace->plane.normal );
-			if ( perfect && !g_noClashFlare )
+			if ( perfect )
+			{//bright and loud, so the player knows it was perfect
+				vec3_t back;
+				VectorScale( ent->s.pos.trDelta, -1.0f, back );
+				VectorNormalize( back );
+				G_PlayEffect( "saber/perfect_block", trace->endpos, back );
+				if ( !g_noClashFlare )
+				{
+					g_saberFlashTime = level.time-75;
+					VectorCopy( trace->endpos, g_saberFlashPos );
+				}
+			}
+			else
 			{
-				g_saberFlashTime = level.time-50;
-				VectorCopy( trace->endpos, g_saberFlashPos );
+				G_MissileReflectEffect( ent, trace->endpos, trace->plane.normal );
 			}
 			if ( perfect
 				|| g_spskill->integer <= 0
@@ -1572,21 +1583,47 @@ void G_RunMissile( gentity_t *ent )
 			}
 		}
 
-		vec3_t	nearContact;
-		if ( !evaded
-			&& WP_ManualBlockMissileResult( ent ) == MANUALBLOCK_NOT_USED
-			&& g_entities[0].inuse && g_entities[0].client
-			&& g_entities[0].client->ps.saberEntityNum > 0 && g_entities[0].client->ps.saberEntityNum < ENTITYNUM_WORLD
-			&& WP_ManualBlockNearShot( &g_entities[0], ent, ent->currentOrigin, tr.endpos, nearContact ) )
-		{//it would miss, but the player caught it
-			memset( &tr, 0, sizeof( tr ) );
-			for ( int i = 0; i < MAX_G2_COLLISIONS; i++ )
+		gentity_t	*jedi = &g_entities[0];
+		if ( !evaded && jedi->inuse && jedi->client )
+		{
+			const int	saberNum = jedi->client->ps.saberEntityNum;
+			const qboolean	hasSaber = (qboolean)( saberNum > 0 && saberNum < ENTITYNUM_WORLD );
+			vec3_t		spot;
+			int			hit = ENTITYNUM_NONE;
+			const qboolean	bodyShot = WP_ManualBlockBodyShot( jedi, ent, ent->currentOrigin, tr.endpos, spot );
+
+			if ( hasSaber && WP_ManualBlockMissileResult( ent ) == MANUALBLOCK_NOT_USED )
 			{
-				tr.G2CollisionMap[i].mEntityNum = -1;
+				vec3_t	contact;
+				if ( ( bodyShot || tr.entityNum == 0 )
+					&& WP_ManualBlockMissile( jedi, ent, ent->currentOrigin, tr.endpos, contact ) > MANUALBLOCK_NONE )
+				{//did not touch the box around the saber, but the saber can still get there
+					hit = saberNum;
+					VectorCopy( contact, spot );
+				}
+				else if ( WP_ManualBlockMissileResult( ent ) == MANUALBLOCK_NOT_USED
+					&& WP_ManualBlockNearShot( jedi, ent, ent->currentOrigin, tr.endpos, contact ) )
+				{//it would miss, but the player caught it
+					hit = saberNum;
+					VectorCopy( contact, spot );
+				}
 			}
-			tr.fraction = 0.5f;
-			tr.entityNum = g_entities[0].client->ps.saberEntityNum;
-			VectorCopy( nearContact, tr.endpos );
+			if ( hit == ENTITYNUM_NONE && bodyShot && tr.entityNum != 0 && tr.entityNum != saberNum
+				&& WP_ManualBlockMissileResult( ent ) <= MANUALBLOCK_NONE )
+			{//not blocked, so it can't just fly through
+				hit = 0;
+			}
+			if ( hit != ENTITYNUM_NONE )
+			{
+				memset( &tr, 0, sizeof( tr ) );
+				for ( int i = 0; i < MAX_G2_COLLISIONS; i++ )
+				{
+					tr.G2CollisionMap[i].mEntityNum = -1;
+				}
+				tr.fraction = 0.5f;
+				tr.entityNum = hit;
+				VectorCopy( spot, tr.endpos );
+			}
 		}
 
 		VectorCopy( tr.endpos, ent->currentOrigin );

@@ -2896,7 +2896,9 @@ extern cvar_t	*g_saberBlockReach;
 extern cvar_t	*g_saberBlockLightning;
 extern cvar_t	*g_saberThrowStaff;
 extern cvar_t	*g_saberThrowWindup;
-extern cvar_t	*g_saberBlockAim;
+extern cvar_t	*g_saberBlockShots;
+extern cvar_t	*g_saberBlockShotsMax;
+extern cvar_t	*g_saberBlockTire;
 extern cvar_t	*g_saberBlockSpread;
 extern cvar_t	*g_saberBlockTap;
 extern cvar_t	*g_saberBlockPose;
@@ -2923,13 +2925,17 @@ extern qboolean PM_KickingAnim( int anim );
 #define MANUALBLOCK_GUARD_DIST		10.0f	// the same while guarding
 #define MANUALBLOCK_SIDE_CONE		-0.5f	// how far behind the guarded side is still covered
 #define MANUALBLOCK_BODY_DIST		24.0f	// a shot passing this close hits the body, no need to reach for it
-#define MANUALBLOCK_CATCH_DIST		44.0f	// where the blade meets a shot it had to reach for
+#define MANUALBLOCK_BODY_RADIUS		18.0f	// a shot can't fly through the player closer to the middle than this
 #define MANUALBLOCK_POSE_TIME		300		// ms the blade stays where it met the shot
-#define MANUALBLOCK_STRONG_TIME		450		// the same after a perfect block
+#define MANUALBLOCK_STRONG_TIME		350		// the same after a shot that was hard to stop
 #define MANUALBLOCK_MAX_YAW			55.0f	// how far the body turns after the shot
 #define MANUALBLOCK_MAX_PITCH		25.0f
 #define MANUALBLOCK_SIDE_WAIT		100		// ms of strafing before the guard changes sides
 #define MANUALBLOCK_SIDE_TIME		250		// ms that the change takes
+#define MANUALBLOCK_SWINGS			5		// this many swings in a row are always different
+#define MANUALBLOCK_SWING_TIME		200		// ms, the next shot does not break a swing that has just started
+#define MANUALBLOCK_REST_TIME		1500.0f	// ms of rest after which the arms are fresh again
+#define MANUALBLOCK_FORESEE			130		// ms before a shot comes the hands start to move
 #define DASH_TIME					180
 #define DASH_WEAK_TIME				110
 #define DASH_AIR_TIME				250		// a strong one in the air
@@ -2957,9 +2963,11 @@ static struct
 	float		turnYaw;		// where the body turns to meet the last shot or blade
 	float		turnPitch;
 	int			turnUntil;
-	int			strongUntil;	// perfect block, bigger move
+	int			strongUntil;	// a shot stopped with effort, bigger move
 	qboolean	newPose;
 	int			lastPose;
+	int			swings[MANUALBLOCK_SWINGS];	// animations of the last swings at shots, the newest first
+	int			swingTime;
 	qboolean	jumpHeld;
 	qboolean	jumpIgnored;	// this press of the jump key was used for a dash
 	qboolean	dashedInAir;
@@ -2968,6 +2976,8 @@ static struct
 	float		dashBaseSpeed;
 	int			dashLeap;		// the leaping animation of a dash in the air
 	int			perfectBlockTime;
+	float		tired;			// 0 = fresh arms, 1 = guarding for too long
+	int			tiredTime;
 	qboolean	held;
 	qboolean	early;			// clicked too soon after a wasted click, no perfect block this time
 	qboolean	pressFrame;
@@ -3223,9 +3233,57 @@ qboolean WP_ManualBlockNewPose( const gentity_t *self )
 	return qtrue;
 }
 
+int WP_ManualBlockSwing( void )
+{
+	return playerAction.swings[0];
+}
+
+// The moves for blocking a shot are only a few and look all the same after a while, so use everything
+// that hits something away or gets hit and the plain blocks between them. Sorted by where the blade ends up.
+static void WP_ManualBlockPickSwing( const gentity_t *self, int pose )
+{
+	static const int swings[][6] =
+	{
+		{ BOTH_K1_S1_TL, BOTH_P1_S1_TR, BOTH_V1_TL_S1, BOTH_H1_S1_BL, BOTH_D1_TR___, BOTH_D1__R___ },	// right
+		{ BOTH_V1_BL_S1, BOTH_K1_S1_T_, BOTH_K1_S1_BR, BOTH_P1_S1_TL, BOTH_V1__L_S1, BOTH_D1_TL___ },	// left
+		{ BOTH_V1_TR_S1, BOTH_V1_T__S1, BOTH_H1_S1_T_, BOTH_P1_S1_T_, BOTH_V1_BR_S1, BOTH_K1_S1_TR },	// top
+		{ BOTH_K1_S1_BL, BOTH_V1_B__S1, BOTH_P1_S1_BL, BOTH_H1_S1_BL, BOTH_D1__R___, BOTH_D1_BR___ },	// low right
+		{ BOTH_V1_BL_S1, BOTH_V1__L_S1, BOTH_H1_S1_BR, BOTH_K1_S1_T_, BOTH_P1_S1_BR, BOTH_D1_TL___ },	// low left
+	};
+	const int	row = pose == BLOCKED_UPPER_RIGHT ? 0 : pose == BLOCKED_UPPER_LEFT ? 1 : pose == BLOCKED_TOP ? 2 : pose == BLOCKED_LOWER_RIGHT ? 3 : 4;
+	const qboolean	single = (qboolean)( !self->client->ps.dualSabers && !self->client->ps.SaberStaff() );
+	int			fresh[6], count = 0;
+
+	for ( int swing : swings[row] )
+	{
+		qboolean used = qfalse;
+
+		if ( !single && swing >= BOTH_D1_BR___ && swing <= BOTH_D1_B____ )
+		{//only for one blade
+			continue;
+		}
+		for ( int last : playerAction.swings )
+		{
+			used = (qboolean)( used || last == swing );
+		}
+		if ( !used )
+		{
+			fresh[count++] = swing;
+		}
+	}
+	const int	next = count ? fresh[Q_irand( 0, count - 1 )] : playerAction.swings[MANUALBLOCK_SWINGS - 1];
+
+	for ( int i = MANUALBLOCK_SWINGS - 1; i > 0; i-- )
+	{
+		playerAction.swings[i] = playerAction.swings[i - 1];
+	}
+	playerAction.swings[0] = next;
+	playerAction.swingTime = level.time;
+}
+
 // Puts the blade on the side of the attack and turns the body to it.
 // point is where the shot or the blade is, from is where it came from.
-static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_t from, qboolean perfect, qboolean missile )
+static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_t from, qboolean strong, qboolean missile )
 {
 	playerState_t *ps = &self->client->ps;
 	vec3_t dir, angles, right, offset;
@@ -3236,8 +3294,8 @@ static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_
 	vectoangles( dir, angles );
 	playerAction.turnYaw = angles[YAW];
 	playerAction.turnPitch = Com_Clamp( -MANUALBLOCK_MAX_PITCH, MANUALBLOCK_MAX_PITCH, AngleNormalize180( angles[PITCH] ) );
-	playerAction.turnUntil = level.time + ( perfect ? MANUALBLOCK_STRONG_TIME : MANUALBLOCK_POSE_TIME );
-	if ( perfect && missile )
+	playerAction.turnUntil = level.time + ( strong ? MANUALBLOCK_STRONG_TIME : MANUALBLOCK_POSE_TIME );
+	if ( strong && missile )
 	{
 		playerAction.strongUntil = playerAction.turnUntil;
 	}
@@ -3249,6 +3307,11 @@ static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_
 		|| ( missile && ( ( PM_SaberInTransitionAny( ps->saberMove ) && !PM_SaberInReturn( ps->saberMove ) )
 			|| ( self->client->usercmd.buttons&BUTTON_ATTACK ) ) ) )
 	{
+		return;
+	}
+
+	if ( strong && missile && level.time - playerAction.swingTime < MANUALBLOCK_SWING_TIME && PM_SaberInReflect( ps->saberMove ) )
+	{//many shots at once
 		return;
 	}
 
@@ -3267,9 +3330,17 @@ static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_
 	if ( !side )
 	{//from the front, do not repeat the same move all the time
 		side = playerAction.lastPose == BLOCKED_UPPER_RIGHT || playerAction.lastPose == BLOCKED_LOWER_RIGHT ? -1 : 1;
+		if ( strong && missile && !Q_irand( 0, 2 ) )
+		{
+			side = -side;
+		}
 	}
 	if ( height > 6.0f )
 	{
+		pose = BLOCKED_TOP;
+	}
+	else if ( strong && missile && height > -20.0f && playerAction.lastPose != BLOCKED_TOP && !Q_irand( 0, 3 ) )
+	{//the chest can be covered from above too
 		pose = BLOCKED_TOP;
 	}
 	else if ( height > -30.0f )
@@ -3286,6 +3357,10 @@ static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_
 	}
 	playerAction.lastPose = pose;
 	playerAction.newPose = qtrue;
+	if ( strong && missile )
+	{
+		WP_ManualBlockPickSwing( self, pose );
+	}
 	ps->saberBlocked = missile ? WP_MissileBlockForBlock( pose ) : pose;
 	if ( missile )
 	{//without it the move would end before it starts
@@ -3293,7 +3368,7 @@ static void WP_ManualBlockPose( gentity_t *self, const vec3_t point, const vec3_
 	}
 	if ( g_saberBlockDebug->integer )
 	{
-		gi.Printf( "pose %d: %d, across %d, height %d, turn %d\n", level.time, pose, (int)across, (int)height,
+		gi.Printf( "pose %d: %d, swing %d, across %d, height %d, turn %d\n", level.time, pose, strong && missile ? playerAction.swings[0] : 0, (int)across, (int)height,
 			(int)AngleNormalize180( playerAction.turnYaw - ps->viewangles[YAW] ) );
 	}
 }
@@ -3340,7 +3415,7 @@ static qboolean WP_ManualBlockCovers( gentity_t *self, vec3_t from )
 }
 
 // 0 to 1, says how likely it is that something not touching the blade gets blocked anyway
-static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect )
+static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean missile = qfalse )
 {
 	playerState_t *ps = &self->client->ps;
 
@@ -3374,6 +3449,15 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect )
 		return g_saberBlockAuto->value * 0.01f;
 	}
 
+	if ( missile && ( !playerAction.early || WP_ManualBlockHolding() ) )
+	{//everything at first, then the arms get tired and it depends on the skill
+		const float skill = Com_Clamp( 0.0f, 1.0f, ( ps->forcePowerLevel[FP_SABER_DEFENSE] - FORCE_LEVEL_1 ) / (float)( FORCE_LEVEL_3 - FORCE_LEVEL_1 ) );
+
+		const float tired = g_saberBlockShots->value + ( g_saberBlockShotsMax->value - g_saberBlockShots->value ) * skill;
+
+		return ( 100.0f + ( tired - 100.0f ) * playerAction.tired ) * 0.01f;
+	}
+
 	const int perfectTime = WP_ManualBlockPerfectTime( self );
 	const int time = level.time - playerAction.pressTime;
 	if ( time >= g_saberBlockFade->integer || g_saberBlockFade->integer <= perfectTime )
@@ -3398,12 +3482,12 @@ static qboolean WP_ManualBlockGuarding( gentity_t *self )
 		&& WP_ManualBlockChance( self, &perfect ) > 0.0f );
 }
 
-static void WP_ManualBlockDebug( gentity_t *self, const char *what, int entityNum, manualBlock_t result, qboolean touched )
+static void WP_ManualBlockDebug( gentity_t *self, const char *what, int entityNum, manualBlock_t result, qboolean touched, qboolean missile )
 {
 	if ( g_saberBlockDebug->integer )
 	{
 		qboolean perfect;
-		const float chance = WP_ManualBlockChance( self, &perfect );
+		const float chance = WP_ManualBlockChance( self, &perfect, missile );
 		vec3_t from, angles;
 		VectorScale( g_entities[entityNum].s.pos.trDelta, -1.0f, from );
 		vectoangles( from, angles );
@@ -3424,11 +3508,11 @@ static void WP_ManualBlockDone( manualBlock_t result )
 }
 
 // One roll for one shot or swing, otherwise every frame would be another chance
-static manualBlock_t WP_ManualBlockRoll( gentity_t *self, int entityNum, int id )
+static manualBlock_t WP_ManualBlockRoll( gentity_t *self, int entityNum, int id, qboolean missile )
 {
 	manualBlockRoll_t *entry = &manualBlockRolls[entityNum];
 	qboolean perfect;
-	const float chance = WP_ManualBlockChance( self, &perfect );
+	const float chance = WP_ManualBlockChance( self, &perfect, missile );
 
 	if ( chance <= 0.0f )
 	{
@@ -3447,12 +3531,170 @@ static manualBlock_t WP_ManualBlockRoll( gentity_t *self, int entityNum, int id 
 	return ( entry->roll < chance ) ? MANUALBLOCK_NORMAL : MANUALBLOCK_NONE;
 }
 
+// Rolls, runs on walls, flips, cartwheels and other acrobatics make the player hard to hit.
+static qboolean WP_PlayerEvading( playerState_t *ps )
+{
+	return (qboolean)( PM_InRoll( ps )
+		|| PM_WallRunning( ps )
+		|| PM_WallJumpFlight( ps )
+		|| ( ps->legsAnimTimer > 0 && !PM_WallMoveAnim( ps->legsAnim ) && PM_FlippingAnim( ps->legsAnim ) ) );
+}
+
 static qboolean WP_ManualBlockCanStop( const gentity_t *missile )
 {//explosives and gas can't be batted away
 	return (qboolean)( !( missile->splashDamage && missile->splashRadius )
 		&& missile->s.weapon != WP_NOGHRI_STICK
 		&& missile->s.weapon != WP_THERMAL
 		&& !( missile->s.weapon == WP_DEMP2 && missile->alt_fire ) );
+}
+
+// Where on the lit blades is the spot closest to the way of the shot? Returns the distance without the thickness of the blade.
+static float WP_ManualBlockBladeDist( gentity_t *self, const vec3_t start, const vec3_t end, vec3_t spot )
+{
+	float closest = Q3_INFINITE;
+
+	for ( int saberNum = 0; saberNum < ( self->client->ps.dualSabers ? 2 : 1 ); saberNum++ )
+	{
+		for ( int bladeNum = 0; bladeNum < self->client->ps.saber[saberNum].numBlades; bladeNum++ )
+		{
+			bladeInfo_t *blade = &self->client->ps.saber[saberNum].blade[bladeNum];
+			vec3_t from, to, tip, onShot, onBlade;
+
+			if ( !blade->active || blade->length <= 0.0f )
+			{
+				continue;
+			}
+			VectorCopy( start, from );
+			VectorCopy( end, to );
+			VectorMA( blade->muzzlePoint, blade->length, blade->muzzleDir, tip );
+			const float dist = ShortestLineSegBewteen2LineSegs( from, to, blade->muzzlePoint, tip, onShot, onBlade ) - blade->radius;
+			if ( dist < closest )
+			{
+				closest = dist;
+				VectorCopy( onBlade, spot );
+			}
+		}
+	}
+	return closest;
+}
+
+// How far from the middle of the body does the shot pass?
+static float WP_ManualBlockBodyDist( const gentity_t *self, const vec3_t start, const vec3_t end, vec3_t onShot )
+{
+	vec3_t from, to, low, high, onBody;
+
+	VectorCopy( start, from );
+	VectorCopy( end, to );
+	VectorCopy( self->currentOrigin, low );
+	VectorCopy( self->currentOrigin, high );
+	low[2] += self->mins[2];
+	high[2] += self->maxs[2];
+	return ShortestLineSegBewteen2LineSegs( from, to, low, high, onShot, onBody );
+}
+
+static qboolean WP_ManualBlockEnemyShot( const gentity_t *self, const gentity_t *missile )
+{
+	return (qboolean)( missile->s.pos.trType == TR_LINEAR
+		&& missile->s.weapon != WP_SABER
+		&& missile->owner != self
+		&& !( missile->owner && missile->owner->client && missile->owner->client->playerTeam == self->client->playerTeam ) );
+}
+
+// The model is thin and full of gaps, so a shot could fly between the arm and the chest and do nothing.
+// With a saber it always hits, if it was not blocked. start to end is the way of the shot this frame.
+qboolean WP_ManualBlockBodyShot( gentity_t *self, const gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t spot )
+{
+	return (qboolean)( WP_ManualBlockEnabled( self )
+		&& self->health > 0
+		&& !in_camera
+		&& WP_ManualBlockEnemyShot( self, missile )
+		&& WP_ManualBlockCanStop( missile )
+		&& !WP_PlayerEvading( &self->client->ps )
+		&& !PM_InKnockDown( &self->client->ps )
+		&& WP_ManualBlockBodyDist( self, start, end, spot ) <= MANUALBLOCK_BODY_RADIUS );
+}
+
+static guardMove_t	guardMove;
+static int			guardMoveShot = ENTITYNUM_NONE, guardMoveShotTime;
+
+// The blade goes to the way of this shot, CG_GuardMove does the rest
+static void WP_ManualBlockMoveTo( const gentity_t *missile, const vec3_t spot, qboolean hit )
+{
+	if ( guardMoveShot != missile->s.number || guardMoveShotTime != missile->s.pos.trTime )
+	{
+		guardMoveShot = missile->s.number;
+		guardMoveShotTime = missile->s.pos.trTime;
+		VectorCopy( spot, guardMove.spot );
+		VectorCopy( missile->s.pos.trDelta, guardMove.dir );
+		VectorNormalize( guardMove.dir );
+		guardMove.count++;
+	}
+	if ( hit )
+	{
+		guardMove.hits++;
+	}
+}
+
+const guardMove_t *WP_ManualBlockMove( void )
+{
+	return &guardMove;
+}
+
+// The hands need a moment, so a shot that is going to meet a perfect block moves them before it gets there
+static void WP_ManualBlockForesee( gentity_t *self )
+{
+	qboolean	perfect;
+	int			soonest = MANUALBLOCK_FORESEE;
+	gentity_t	*shot = NULL;
+	vec3_t		shotSpot;
+
+	if ( !WP_ManualBlockEnabled( self ) || !WP_ManualBlockActive( self )
+		|| WP_ManualBlockChance( self, &perfect ) <= 0.0f || !perfect )
+	{
+		return;
+	}
+	for ( int i = 1; i < globals.num_entities; i++ )
+	{
+		gentity_t	*missile = &g_entities[i];
+		vec3_t		dir, toBody, end, spot, cameFrom;
+
+		if ( !PInUse( i ) || missile->s.eType != ET_MISSILE
+			|| !WP_ManualBlockEnemyShot( self, missile ) || !WP_ManualBlockCanStop( missile ) )
+		{
+			continue;
+		}
+		VectorCopy( missile->s.pos.trDelta, dir );
+		const float speed = VectorNormalize( dir );
+		VectorSubtract( self->currentOrigin, missile->currentOrigin, toBody );
+		const float dist = DotProduct( toBody, dir );
+		if ( speed <= 0.0f || dist <= 0.0f || dist * 1000.0f / speed >= soonest )
+		{
+			continue;
+		}
+		VectorMA( missile->currentOrigin, dist + 32.0f, dir, end );
+		if ( WP_ManualBlockBodyDist( self, missile->currentOrigin, end, spot ) > Q_max( MANUALBLOCK_BODY_DIST, g_saberBlockReach->value ) )
+		{
+			continue;
+		}
+		VectorMA( self->currentOrigin, -100.0f, dir, cameFrom );
+		if ( !WP_ManualBlockCovers( self, cameFrom ) )
+		{
+			continue;
+		}
+		trace_t tr;
+		gi.trace( &tr, missile->currentOrigin, NULL, NULL, spot, missile->s.number, MASK_SOLID, G2_NOCOLLIDE, 0 );
+		if ( tr.fraction < 1.0f )
+		{//hits a wall first
+			continue;
+		}
+		soonest = (int)( dist * 1000.0f / speed );
+		shot = missile;
+		VectorCopy( spot, shotSpot );
+	}
+	if ( shot )
+	{
+		WP_ManualBlockMoveTo( shot, shotSpot, qfalse );
+	}
 }
 
 // A perfect block also reaches for the shots that fly by. start to end is the way of the shot this frame.
@@ -3463,10 +3705,7 @@ qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3
 	if ( g_saberBlockReach->value <= 0.0f
 		|| !WP_ManualBlockEnabled( self )
 		|| self->client->ps.saberInFlight
-		|| missile->s.pos.trType != TR_LINEAR
-		|| missile->s.weapon == WP_SABER
-		|| missile->owner == self
-		|| ( missile->owner && missile->owner->client && missile->owner->client->playerTeam == self->client->playerTeam )
+		|| !WP_ManualBlockEnemyShot( self, missile )
 		|| !WP_ManualBlockCanStop( missile )
 		|| WP_ManualBlockChance( self, &perfect ) <= 0.0f
 		|| !perfect )
@@ -3516,14 +3755,12 @@ qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3
 		return qfalse;
 	}
 
-	WP_ManualBlockPose( self, onShot, cameFrom, qtrue, qtrue );
-	VectorSubtract( onShot, onBody, away );
-	const float dist = VectorNormalize( away );
-	VectorMA( onBody, Q_min( dist, MANUALBLOCK_CATCH_DIST ), away, contact );
+	WP_ManualBlockBladeDist( self, start, end, contact );
+	WP_ManualBlockMoveTo( missile, onShot, qtrue );
 
 	manualBlockRolls[missile->s.number].result = MANUALBLOCK_PERFECT;
 	manualBlockRolls[missile->s.number].resultTime = level.time;
-	WP_ManualBlockDebug( self, "near shot", missile->s.number, MANUALBLOCK_PERFECT, qfalse );
+	WP_ManualBlockDebug( self, "near shot", missile->s.number, MANUALBLOCK_PERFECT, qfalse, qtrue );
 	WP_ManualBlockDone( MANUALBLOCK_PERFECT );
 	return qtrue;
 }
@@ -3553,43 +3790,49 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 	{
 		VectorCopy( missile->currentOrigin, cameFrom );
 	}
+	vec3_t onBlade, onBody, far;
+	const float bladeDist = WP_ManualBlockBladeDist( self, start, end, onBlade );
+	const float touchDist = WP_ManualBlockGuarding( self ) ? MANUALBLOCK_GUARD_DIST : MANUALBLOCK_MISSILE_DIST;
+
 	if ( WP_ManualBlockCovers( self, cameFrom ) )
 	{
-		result = WP_ManualBlockRoll( self, missile->s.number, missile->s.pos.trTime );
-	}
-	if ( result != MANUALBLOCK_NONE )
-	{
-		WP_ManualBlockPose( self, contact, cameFrom, (qboolean)( result == MANUALBLOCK_PERFECT ), qtrue );
-	}
-	else
-	{//did it fly into the blade by itself?
-		const float touchDist = WP_ManualBlockGuarding( self ) ? MANUALBLOCK_GUARD_DIST : MANUALBLOCK_MISSILE_DIST;
-		for ( int saberNum = 0; saberNum < ( self->client->ps.dualSabers ? 2 : 1 ) && result == MANUALBLOCK_NONE; saberNum++ )
-		{
-			for ( int bladeNum = 0; bladeNum < self->client->ps.saber[saberNum].numBlades; bladeNum++ )
-			{
-				bladeInfo_t *blade = &self->client->ps.saber[saberNum].blade[bladeNum];
-				vec3_t from, to, tip, onShot, onBlade;
-
-				if ( !blade->active || blade->length <= 0.0f )
-				{
-					continue;
-				}
-				VectorCopy( start, from );
-				VectorCopy( end, to );
-				VectorMA( blade->muzzlePoint, blade->length, blade->muzzleDir, tip );
-				if ( ShortestLineSegBewteen2LineSegs( from, to, blade->muzzlePoint, tip, onShot, onBlade ) <= touchDist + blade->radius )
-				{
-					VectorCopy( onShot, contact );
-					result = MANUALBLOCK_NORMAL;
-					touched = qtrue;
-					break;
-				}
-			}
+		result = WP_ManualBlockRoll( self, missile->s.number, missile->s.pos.trTime, qtrue );
+		VectorMA( start, 256.0f, shotDir, far );
+		if ( result == MANUALBLOCK_NORMAL && bladeDist > touchDist
+			&& WP_ManualBlockBodyDist( self, start, far, onBody ) > MANUALBLOCK_BODY_DIST )
+		{//only a perfect block cares about a shot that misses
+			result = MANUALBLOCK_NONE;
 		}
 	}
+	if ( result != MANUALBLOCK_PERFECT && bladeDist <= touchDist )
+	{//flew into the blade by itself
+		result = MANUALBLOCK_NORMAL;
+		touched = qtrue;
+	}
+	if ( result == MANUALBLOCK_PERFECT )
+	{//no swing, the blade only goes to the way of the shot
+		VectorCopy( onBlade, contact );
+	}
+	else if ( result == MANUALBLOCK_NORMAL )
+	{
+		if ( touched )
+		{
+			VectorCopy( onBlade, contact );
+		}
+		WP_ManualBlockPose( self, contact, cameFrom, qtrue, qtrue );
+	}
 
-	WP_ManualBlockDebug( self, "shot", missile->s.number, result, touched );
+	if ( result > MANUALBLOCK_NONE )
+	{
+		WP_ManualBlockMoveTo( missile, start, qtrue );
+	}
+
+	WP_ManualBlockDebug( self, "shot", missile->s.number, result, touched, qtrue );
+	if ( result == MANUALBLOCK_NONE && g_saberBlockDebug->integer )
+	{
+		VectorMA( start, 256.0f, shotDir, far );
+		gi.Printf( "shot %d goes %.0f from the middle of the body\n", missile->s.number, WP_ManualBlockBodyDist( self, start, far, onBody ) );
+	}
 	manualBlockRolls[missile->s.number].result = result;
 	manualBlockRolls[missile->s.number].resultTime = level.time;
 	WP_ManualBlockDone( result );
@@ -3603,36 +3846,11 @@ manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile )
 	return ( entry->resultTime == level.time ) ? entry->result : MANUALBLOCK_NOT_USED;
 }
 
-// How many degrees off the enemy a shot blocked right now can go. The better the timing, the less.
-float WP_ManualBlockSpread( void )
-{
-	const int time = level.time - playerAction.pressTime;
-
-	if ( !playerAction.pressTime || playerAction.early || time >= g_saberBlockFade->integer )
-	{//lucky, spammed or just held
-		return g_saberBlockSpread->value;
-	}
-	if ( time <= g_saberBlockAim->integer )
-	{
-		return 0.0f;
-	}
-	return g_saberBlockSpread->value * ( time - g_saberBlockAim->integer ) / ( g_saberBlockFade->integer - g_saberBlockAim->integer );
-}
-
 static struct
 {
 	int			time;
 	qboolean	evaded;
 } rollEvades[MAX_GENTITIES];
-
-// Rolls, runs on walls, flips, cartwheels and other acrobatics make the player hard to hit.
-static qboolean WP_PlayerEvading( playerState_t *ps )
-{
-	return (qboolean)( PM_InRoll( ps )
-		|| PM_WallRunning( ps )
-		|| PM_WallJumpFlight( ps )
-		|| ( ps->legsAnimTimer > 0 && !PM_WallMoveAnim( ps->legsAnim ) && PM_FlippingAnim( ps->legsAnim ) ) );
-}
 
 // Does this shot go right through the rolling player? Every call is a new throw of the dice.
 qboolean WP_RollEvades( gentity_t *self )
@@ -3702,8 +3920,8 @@ static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
 		return MANUALBLOCK_NONE;
 	}
 
-	entry->result = WP_ManualBlockRoll( self, attacker->s.number, attacker->client->ps.saberMove );
-	WP_ManualBlockDebug( self, "saber", attacker->s.number, entry->result, qfalse );
+	entry->result = WP_ManualBlockRoll( self, attacker->s.number, attacker->client->ps.saberMove, qfalse );
+	WP_ManualBlockDebug( self, "saber", attacker->s.number, entry->result, qfalse, qfalse );
 	entry->resultTime = level.time;
 	if ( entry->result != MANUALBLOCK_NONE )
 	{
@@ -3746,11 +3964,26 @@ static qboolean WP_ManualBlockLightning( gentity_t *self, gentity_t *attacker, i
 	return guarding;
 }
 
+// Guarding tires the arms, a short rest is enough to be fresh again. Letting go for a moment does not help much.
+static void WP_ManualBlockTire( gentity_t *self )
+{
+	const float passed = Com_Clamp( 0, 200, level.time - playerAction.tiredTime );
+	const float change = WP_ManualBlockActive( self ) ? passed / Q_max( 1, g_saberBlockTire->integer ) : -passed / MANUALBLOCK_REST_TIME;
+
+	playerAction.tiredTime = level.time;
+	playerAction.tired = Com_Clamp( 0.0f, 1.0f, playerAction.tired + change );
+}
+
 // The pose follows the side a bit later and never in the middle of the last change, that looks like a jump
 static void WP_ManualBlockUpdateSide( const usercmd_t *ucmd )
 {
 	const int side = ( ucmd->rightmove > 0 ) - ( ucmd->rightmove < 0 );
 	int poseSide = side;
+
+	if ( !side && ucmd->forwardmove )
+	{
+		poseSide = GUARD_FORWARD;
+	}
 
 	if ( player && player->client && PM_WallRunning( &player->client->ps ) )
 	{//the hilt next to the wall, the blade points away from it
@@ -4007,6 +4240,8 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		}
 		playerAction.held = pressed;
 		WP_ManualBlockUpdateSide( ucmd );
+		WP_ManualBlockTire( self );
+		WP_ManualBlockForesee( self );
 		WP_PlayerDash( self, ucmd, (qboolean)( pressed && !saberLocked ) );
 		if ( !pressed && ( ucmd->buttons&BUTTON_ATTACK ) )
 		{//attacking ends a clicked guard

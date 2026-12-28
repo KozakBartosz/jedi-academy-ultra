@@ -495,17 +495,30 @@ qboolean WP_PlayerSpecialWanted( const gentity_t *self );
 qboolean WP_PlayerPistolInHand( gentity_t *self );
 qboolean WP_ManualBlockEnabled( gentity_t *self );
 int WP_ManualBlockSide( gentity_t *self );
+#define GUARD_LEFT		-1
+#define GUARD_STANDING	0
+#define GUARD_RIGHT		1
+#define GUARD_FORWARD	2	// or back
 int WP_ManualBlockPoseSide( gentity_t *self );
+typedef struct
+{
+	int		count;	// a new one for every shot
+	int		hits;	// goes up when a shot meets the blade
+	vec3_t	spot;	// the shot flies through here
+	vec3_t	dir;
+} guardMove_t;
+const guardMove_t *WP_ManualBlockMove( void );
 qboolean WP_ManualBlockTurn( const gentity_t *self, float *yaw, float *pitch );
 qboolean WP_PlayerThrowHips( const gentity_t *self, int time, float *hipsYaw, float *bodyYaw );
 float WP_PlayerThrowAnimSpeed( const gentity_t *self, int anim );
 qboolean WP_ManualBlockStrongPose( const gentity_t *self );
+int WP_ManualBlockSwing( void );
 qboolean WP_ManualBlockNewPose( const gentity_t *self );
 qboolean WP_SaberGuardPose( gentity_t *self );
 manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
 qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t contact );
 manualBlock_t WP_ManualBlockMissileResult( const gentity_t *missile );
-float WP_ManualBlockSpread( void );
+qboolean WP_ManualBlockBodyShot( gentity_t *self, const gentity_t *missile, const vec3_t start, const vec3_t end, vec3_t spot );
 qboolean WP_RollEvades( gentity_t *self );
 qboolean WP_RollEvadesMissile( gentity_t *self, const gentity_t *missile );
 qboolean WP_RollEvadedMissile( const gentity_t *missile );

@@ -9348,8 +9348,8 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		}
 		blendTime = 100;
 		if ( WP_ManualBlockStrongPose( pm->gent ) )
-		{//perfect block, swing at the shot
-			anim = anim == BOTH_P1_S1_BR ? BOTH_K1_S1_BR : BOTH_K1_S1_T_ + ( anim - BOTH_P1_S1_T_ );
+		{//stopped with effort, swing at the shot
+			anim = WP_ManualBlockSwing();
 		}
 		else if ( newMove == LS_REFLECT_LR )
 		{//these two point the blade to the other side
@@ -9406,7 +9406,11 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			}
 			else if ( pm->ps->dualSabers && pm->ps->saber[1].Active() )
 			{
-				anim = guardSide > 0 ? BOTH_P6_S6_TR : guardSide < 0 ? BOTH_P6_S6_TL : BOTH_INAIR1;
+				anim = guardSide == GUARD_RIGHT ? BOTH_P6_S6_TR : guardSide == GUARD_LEFT ? BOTH_P6_S6_TL : BOTH_INAIR1;
+			}
+			else if ( guardSide == GUARD_FORWARD )
+			{//level, above the head
+				anim = BOTH_P1_S1_T_;
 			}
 			else if ( guardSide && pm->ps->SaberStaff() )
 			{
@@ -9414,7 +9418,7 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 			}
 			else
 			{
-				anim = guardSide > 0 ? BOTH_P1_S1_TR : guardSide < 0 ? BOTH_P1_S1_TL : BOTH_P1_S1_T_;
+				anim = guardSide > 0 ? BOTH_P1_S1_TR : guardSide < 0 ? BOTH_P1_S1_TL : BOTH_SABERSLOW_STANCE;//standing, CG_GuardArms turns it into a screen
 			}
 		}
 		else if ( pm->ps->saber[0].readyAnim != -1 )
@@ -9638,13 +9642,13 @@ void PM_SetSaberMove(saberMoveName_t newMove)
 		setflags |= SETANIM_FLAG_RESTART;
 	}
 
-	if ( (anim == BOTH_STAND1 && (pm->ps->saber[0].type == SABER_ARC || (pm->ps->dualSabers && pm->ps->saber[1].Active())) )
+	if ( !manualBlocking && ( (anim == BOTH_STAND1 && (pm->ps->saber[0].type == SABER_ARC || (pm->ps->dualSabers && pm->ps->saber[1].Active())) )
 		|| anim == BOTH_STAND2
 		//FIXME: temp hack to stop it from using run2 with staff
 		|| (0 && anim == BOTH_SABERSTAFF_STANCE)
 		|| anim == BOTH_SABERDUAL_STANCE
 		|| anim == BOTH_SABERFAST_STANCE
-		|| anim == BOTH_SABERSLOW_STANCE )
+		|| anim == BOTH_SABERSLOW_STANCE ) )
 	{//match torso anim to walk/run anim if newMove is just LS_READY
 		//FIXME: play both_stand2_random1 when you've been idle for a while
 		switch ( pm->ps->legsAnim )

@@ -5179,6 +5179,7 @@ bool TorsoAgainstWindTest( gentity_t* ent )
 {
 	if (ent&&//valid ent
 		ent->client&&//a client
+		!( WP_ManualBlockEnabled( ent ) && ent->client->ps.saberBlockingTime > level.time ) &&//the arms are busy blocking
 		(ent->client->ps.weapon!=WP_SABER||ent->client->ps.saberMove==LS_READY)&&//either not holding a saber or the saber is in the ready pose
 		(ent->s.number<MAX_CLIENTS||G_ControlledByPlayer(ent)) &&
 		gi.WE_GetWindGusting(ent->currentOrigin) &&

@@ -2093,8 +2093,21 @@ static struct
 	vec3_t	dir;
 	float	wall;
 	float	blade;		// 1 = a lit blade keeps out of the wall
-	const char	*armBones[4];	// turned right now, two for each arm
+	float	guard;		// 1 = standing with the block held, the saber screens the body
+	float	motion;		// how much of the lean of the legs the upper body takes back
+	const char	*armBones[7];	// turned right now, two for each arm, the hands and the hilt
 } wallBody;
+
+// Every blocked shot takes the blade to another place, where that shot was. Then it goes back.
+static struct
+{
+	int		count, hits;	// what was already seen, see guardMove_t
+	int		until;			// it stays there this long
+	float	weight;
+	float	turn, wantedTurn;	// degrees, in the plane in front of the player
+	float	shift[2], wantedShift[2];	// right and up
+	float	recoil;			// 1 = the shot has just hit the blade
+} guardArms;
 
 // Turns the usual angles of the legs, returns how much the yaw changed
 static float CG_WallBodyAngles( vec3_t angles )
@@ -2138,7 +2151,7 @@ static float CG_WallBodyAngles( vec3_t angles )
 
 static void CG_WallArmStop( gentity_t *gent )
 {
-	for ( int i = 0; i < 4; i++ )
+	for ( int i = 0; i < 7; i++ )
 	{
 		if ( wallBody.armBones[i] )
 		{
@@ -2183,7 +2196,7 @@ static float CG_WallTurnBetween( const vec3_t from, const vec3_t to, vec3_t axis
 }
 
 // Turns a bone in the world. The columns are its axes, before and after.
-static void CG_WallTurnBone( gentity_t *gent, int num, const char *bone, vec3_t before[3], vec3_t after[3] )
+static void CG_WallTurnBone( gentity_t *gent, int num, const char *bone, vec3_t before[3], vec3_t after[3], const vec3_t move = vec3_origin )
 {
 	const vec3_t	turn = {
 		(float)RAD2DEG( -asin( Com_Clamp( -1.0f, 1.0f, DotProduct( before[2], after[0] ) ) ) ),
@@ -2192,36 +2205,46 @@ static void CG_WallTurnBone( gentity_t *gent, int num, const char *bone, vec3_t 
 	};
 	const vec3_t	angles = { turn[PITCH], turn[ROLL], turn[YAW] };//the order that goes with these axes
 
-	gi.G2API_SetBoneAngles( &gent->ghoul2[gent->playerModel], bone, angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, cgs.model_draw, 0, 0 );
+	const vec3_t	offset = { DotProduct( before[0], move ), DotProduct( before[1], move ), DotProduct( before[2], move ) };
+
+	gi.G2API_SetBoneAnglesOffset( &gent->ghoul2[gent->playerModel], bone, angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, cgs.model_draw, 0, 0, offset );
 	wallBody.armBones[num] = bone;
 }
 
 static const char *wallArmBones[2][3] = { { "lhumerus", "lradius", "lhand" }, { "rhumerus", "rradius", "rhand" } };
 
-// Where the animation puts an arm. The columns of the bones are their axes.
-static qboolean CG_WallArmPose( centity_t *cent, const vec3_t angles, int arm, vec3_t pos[3], vec3_t bones[2][3] )
+// Where the animation puts a bone. The columns are its axes.
+static qboolean CG_WallBonePose( centity_t *cent, const vec3_t angles, const char *name, vec3_t pos, vec3_t bone[3] )
 {
 	gentity_t	*gent = cent->gent;
 	CGhoul2Info	*model = &gent->ghoul2[gent->playerModel];
+	mdxaBone_t	matrix;
+	const int	bolt = gi.G2API_AddBolt( model, name, qfalse );
 
+	if ( bolt < 0 )
+	{
+		return qfalse;
+	}
+	gi.G2API_GetBoltMatrix( gent->ghoul2, gent->playerModel, bolt, &matrix, angles, cent->lerpOrigin, cg.time, cgs.model_draw, cent->currentState.modelScale );
+	gi.G2API_RemoveBolt( model, bolt );
+	for ( int j = 0; j < 3; j++ )
+	{
+		pos[j] = matrix.matrix[j][3];
+		for ( int k = 0; k < 3; k++ )
+		{
+			bone[k][j] = matrix.matrix[j][k];
+		}
+	}
+	return qtrue;
+}
+
+static qboolean CG_WallArmPose( centity_t *cent, const vec3_t angles, int arm, vec3_t pos[3], vec3_t bones[3][3] )
+{
 	for ( int i = 0; i < 3; i++ )
 	{
-		mdxaBone_t	matrix;
-		const int	bolt = gi.G2API_AddBolt( model, wallArmBones[arm][i], qfalse );
-
-		if ( bolt < 0 )
+		if ( !CG_WallBonePose( cent, angles, wallArmBones[arm][i], pos[i], bones[i] ) )
 		{
 			return qfalse;
-		}
-		gi.G2API_GetBoltMatrix( gent->ghoul2, gent->playerModel, bolt, &matrix, angles, cent->lerpOrigin, cg.time, cgs.model_draw, cent->currentState.modelScale );
-		gi.G2API_RemoveBolt( model, bolt );
-		for ( int j = 0; j < 3; j++ )
-		{
-			pos[i][j] = matrix.matrix[j][3];
-			for ( int k = 0; k < 3 && i < 2; k++ )
-			{
-				bones[i][k][j] = matrix.matrix[j][k];
-			}
 		}
 	}
 	return qtrue;
@@ -2235,7 +2258,7 @@ static void CG_WallBlade( centity_t *cent, const vec3_t angles, int saberNum )
 	const int		arm = saberNum ? 0 : 1;
 	const int		weapon = gent->weaponModel[saberNum];
 	const float		length = ps->saber[saberNum].blade[0].length;
-	vec3_t			pos[3], bones[2][3], turned[3], hilt, dir, wanted, axis;
+	vec3_t			pos[3], bones[3][3], turned[3], hilt, dir, wanted, axis;
 	mdxaBone_t		matrix;
 
 	if ( weapon <= 0 || weapon >= gent->ghoul2.size() || length < 4.0f || !CG_WallArmPose( cent, angles, arm, pos, bones ) )
@@ -2282,16 +2305,295 @@ static void CG_WallBlade( centity_t *cent, const vec3_t angles, int saberNum )
 	CG_WallTurnBone( gent, arm * 2 + 1, wallArmBones[arm][1], bones[1], turned );
 }
 
+#define GUARDHILT_BONE		"rhang_tag_bone"	// goes with the forearm, not with the hand
+
+// Moves the hand to the place and turns it, the elbow stays where the animation wants it as much as it can.
+// The right hand takes the hilt with it.
+static void CG_GuardArm( gentity_t *gent, int arm, const vec3_t pos[3], vec3_t bones[3][3], const vec3_t wrist, vec3_t hand[3],
+	const vec3_t hiltPos, vec3_t hiltBone[3], const vec3_t newHiltPos, vec3_t newHiltBone[3] )
+{
+	vec3_t	hilt;
+	vec3_t	upper, lower, target, pole, elbow, wanted, axis, turned[2][3];
+
+	VectorSubtract( pos[1], pos[0], upper );
+	VectorSubtract( pos[2], pos[1], lower );
+	VectorSubtract( wrist, pos[0], target );
+	VectorSubtract( hiltPos, pos[2], hilt );
+	VectorCopy( upper, pole );
+	const float	upperLength = VectorNormalize( upper );
+	const float	lowerLength = VectorNormalize( lower );
+	if ( upperLength < 1.0f || lowerLength < 1.0f )
+	{
+		return;
+	}
+	const float	distance = Com_Clamp( fabs( upperLength - lowerLength ) + 1.0f, ( upperLength + lowerLength ) * 0.99f, VectorNormalize( target ) );
+
+	VectorMA( pole, -DotProduct( pole, target ), target, pole );
+	VectorNormalize( pole );
+	const float	along = ( upperLength * upperLength - lowerLength * lowerLength + distance * distance ) / ( 2.0f * distance );
+	VectorScale( target, along, elbow );
+	VectorMA( elbow, sqrt( Q_max( 0.0f, upperLength * upperLength - along * along ) ), pole, elbow );
+
+	VectorCopy( elbow, wanted );
+	VectorNormalize( wanted );
+	memcpy( turned, bones, sizeof( turned ) );
+	float turn = CG_WallTurnBetween( upper, wanted, axis );
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_WallTurn( turned[0][i], axis, turn );
+		CG_WallTurn( bones[1][i], axis, turn );
+		CG_WallTurn( bones[2][i], axis, turn );
+		if ( arm )
+		{
+			CG_WallTurn( hiltBone[i], axis, turn );
+		}
+	}
+	CG_WallTurn( hilt, axis, turn );
+	CG_WallTurn( lower, axis, turn );
+	memcpy( turned[1], bones[1], sizeof( turned[1] ) );
+
+	VectorScale( target, distance, wanted );
+	VectorSubtract( wanted, elbow, wanted );
+	VectorNormalize( wanted );
+	turn = CG_WallTurnBetween( lower, wanted, axis );
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_WallTurn( turned[1][i], axis, turn );
+		CG_WallTurn( bones[2][i], axis, turn );
+		if ( arm )
+		{
+			CG_WallTurn( hiltBone[i], axis, turn );
+		}
+	}
+	CG_WallTurn( hilt, axis, turn );
+	CG_WallTurnBone( gent, arm * 2, wallArmBones[arm][0], bones[0], turned[0] );
+	CG_WallTurnBone( gent, arm * 2 + 1, wallArmBones[arm][1], bones[1], turned[1] );
+	CG_WallTurnBone( gent, arm + 4, wallArmBones[arm][2], bones[2], hand );
+	if ( arm )
+	{
+		vec3_t move;
+
+		VectorScale( target, distance, move );
+		VectorAdd( move, pos[0], move );
+		VectorAdd( move, hilt, move );//the forearm alone puts it there
+		VectorSubtract( newHiltPos, move, move );
+		CG_WallTurnBone( gent, 6, GUARDHILT_BONE, hiltBone, newHiltBone, move );
+	}
+}
+
+#define GUARDARMS_FORWARD	5.0f	// how far the hands go from the raised saber of the strong style
+#define GUARDARMS_RIGHT		8.0f
+#define GUARDARMS_UP		2.0f
+#define GUARDARMS_TURN		-56.0f	// degrees, the blade goes down to the left shoulder
+#define GUARDARMS_LEAN		-8.0f	// degrees, the end of the blade away from the face
+#define GUARDARMS_TOGETHER	12.0f	// a hand this close to the hilt holds it
+
+#define GUARDMOVE_TIME		32.0f	// ms, how fast the hands go to the shot
+#define GUARDMOVE_STAY		450		// ms, a shot in this time takes it straight to the next place
+#define GUARDMOVE_BACK		130.0f	// ms, how fast they return
+#define GUARDMOVE_LEAST		18.0f	// degrees, less looks like nothing happened
+#define GUARDMOVE_MOST		46.0f
+#define GUARDMOVE_RIGHT		8.0f
+#define GUARDMOVE_UP		8.0f
+#define GUARDMOVE_RECOIL	9.0f	// degrees
+
+static float CG_GuardWeight( void )
+{
+	return guardArms.weight * guardArms.weight * ( 3.0f - 2.0f * guardArms.weight );
+}
+
+// Finds the closest new place where the blade crosses the way of the shot
+static void CG_GuardMove( centity_t *cent, const guardMove_t *move )
+{
+	const saberInfo_t	*saber = &cent->gent->client->ps.saber[0];
+	const vec3_t	level = { 0, cent->lerpAngles[YAW], 0 };
+	const float		weight = CG_GuardWeight();
+	const float		turn = guardArms.turn * weight;
+	const float		length = saber->blade[0].length;
+	const float		lowest = wallBody.guard > 0.5f ? -28.0f : -38.0f, highest = wallBody.guard > 0.5f ? 50.0f : 38.0f;
+	vec3_t			forward, right, up, hilt, blade, spot, middle;
+	float			best = Q3_INFINITE;
+
+	AngleVectors( level, forward, right, up );
+	VectorMA( saber->blade[0].muzzlePoint, -guardArms.shift[0] * weight, right, hilt );
+	VectorMA( hilt, -guardArms.shift[1] * weight, up, hilt );
+
+	//where it passes the blade
+	VectorMA( saber->blade[0].muzzlePoint, length * 0.5f, saber->blade[0].muzzleDir, middle );
+	VectorSubtract( middle, move->spot, middle );
+	const float		against = DotProduct( move->dir, forward );
+	const float		along = against < -0.3f ? DotProduct( middle, forward ) / against : DotProduct( middle, move->dir );
+	VectorMA( move->spot, Com_Clamp( -80.0f, 80.0f, along ), move->dir, spot );
+
+	for ( float wanted = lowest; wanted <= highest; wanted += 6.0f )
+	{
+		const float	change = fabs( wanted - turn );
+		vec3_t		off;
+
+		if ( change < GUARDMOVE_LEAST || change > GUARDMOVE_MOST )
+		{
+			continue;
+		}
+		VectorCopy( saber->blade[0].muzzleDir, blade );
+		CG_WallTurn( blade, forward, DEG2RAD( wanted - turn ) );
+		VectorSubtract( spot, hilt, off );
+		VectorMA( off, -Com_Clamp( length * ( saber->numBlades > 1 ? -0.9f : 0.2f ), length * 0.9f, DotProduct( off, blade ) ), blade, off );
+
+		const float	shift[2] = { DotProduct( off, right ), DotProduct( off, up ) };
+		const float	possible[2] = { Com_Clamp( -GUARDMOVE_RIGHT, GUARDMOVE_RIGHT, shift[0] ), Com_Clamp( -GUARDMOVE_UP, GUARDMOVE_UP, shift[1] ) };
+		const float	cost = 4.0f * ( fabs( shift[0] - possible[0] ) + fabs( shift[1] - possible[1] ) )
+			+ fabs( possible[0] ) + fabs( possible[1] ) + 0.1f * change + Q_flrand( 0.0f, 4.0f );
+
+		if ( cost < best )
+		{
+			best = cost;
+			guardArms.wantedTurn = wanted;
+			guardArms.wantedShift[0] = possible[0];
+			guardArms.wantedShift[1] = possible[1];
+		}
+	}
+}
+
+static void CG_GuardMoveUpdate( centity_t *cent, int passed )
+{
+	const guardMove_t	*move = WP_ManualBlockMove();
+	playerState_t		*ps = &cent->gent->client->ps;
+	const qboolean		ready = (qboolean)( ps->weapon == WP_SABER && ps->SaberActive() && !ps->saberInFlight
+		&& ps->saberMove == LS_READY && cent->gent->health > 0 && wallBody.weight <= 0 );
+	const qboolean		pose = WP_SaberGuardPose( cent->gent );
+
+	if ( guardArms.weight <= 0 && !pose && cg.time >= guardArms.until )
+	{//starts from the usual place again
+		guardArms.turn = guardArms.wantedTurn = 0;
+		for ( int i = 0; i < 2; i++ )
+		{
+			guardArms.shift[i] = guardArms.wantedShift[i] = 0;
+		}
+	}
+	if ( guardArms.count != move->count )
+	{
+		guardArms.count = move->count;
+		guardArms.until = cg.time + GUARDMOVE_STAY;
+		CG_GuardMove( cent, move );
+		if ( guardArms.weight <= 0 )
+		{//nothing to see yet, so nothing to move from
+			guardArms.turn = guardArms.wantedTurn;
+			guardArms.shift[0] = guardArms.wantedShift[0];
+			guardArms.shift[1] = guardArms.wantedShift[1];
+		}
+	}
+	guardArms.recoil *= exp( -passed / 70.0f );
+	if ( guardArms.hits != move->hits )
+	{
+		guardArms.hits = move->hits;
+		guardArms.recoil = 1.0f;
+		guardArms.until = cg.time + GUARDMOVE_STAY;
+	}
+	if ( cg.time >= guardArms.until && pose )
+	{//back to the usual place
+		guardArms.wantedTurn = guardArms.wantedShift[0] = guardArms.wantedShift[1] = 0;
+	}
+
+	const float	part = 1.0f - exp( -passed / ( cg.time < guardArms.until ? GUARDMOVE_TIME : GUARDMOVE_BACK ) );
+	guardArms.turn += ( guardArms.wantedTurn - guardArms.turn ) * part;
+	guardArms.shift[0] += ( guardArms.wantedShift[0] - guardArms.shift[0] ) * part;
+	guardArms.shift[1] += ( guardArms.wantedShift[1] - guardArms.shift[1] ) * part;
+	guardArms.weight = Com_Clamp( 0.0f, 1.0f, guardArms.weight
+		+ ( ready && ( pose || cg.time < guardArms.until ) ? passed / 90.0f : ready ? -passed / 250.0f : -passed / 100.0f ) );
+}
+
+// From where the animation holds the saber to where the guard wants it
+static void CG_GuardTurn( vec3_t v, const vec3_t forward, const vec3_t right, float weight )
+{
+	const float	moved = CG_GuardWeight();
+
+	CG_WallTurn( v, right, DEG2RAD( GUARDARMS_LEAN ) * weight );
+	CG_WallTurn( v, forward, DEG2RAD( GUARDARMS_TURN ) * weight );
+	CG_WallTurn( v, forward, DEG2RAD( guardArms.turn ) * moved );
+	CG_WallTurn( v, right, DEG2RAD( GUARDMOVE_RECOIL ) * guardArms.recoil * moved );
+}
+
+// Standing with the block held: from the raised saber of the strong style to a blade across the whole body.
+// Both hands move as one, so they keep holding the hilt. Blocked shots move it from there.
+static void CG_GuardArms( centity_t *cent, const vec3_t angles )
+{
+	vec3_t		pos[2][3], bones[2][3][3], hands[2][3], hilt[2][3], wrist, offset, hiltPos, newHiltPos, forward, right, up;
+	const vec3_t level = { 0, cent->lerpAngles[YAW], 0 };
+	const float	weight = wallBody.guard * wallBody.guard * ( 3.0f - 2.0f * wallBody.guard );
+
+	if ( !CG_WallArmPose( cent, angles, 0, pos[0], bones[0] ) || !CG_WallArmPose( cent, angles, 1, pos[1], bones[1] )
+		|| !CG_WallBonePose( cent, angles, GUARDHILT_BONE, hiltPos, hilt[0] ) )
+	{
+		return;
+	}
+	AngleVectors( level, forward, right, up );
+	vec3_t		shift;
+	VectorScale( forward, GUARDARMS_FORWARD * weight, shift );
+	VectorMA( shift, GUARDARMS_RIGHT * weight, right, shift );
+	VectorMA( shift, GUARDARMS_UP * weight, up, shift );
+	VectorMA( shift, guardArms.shift[0] * CG_GuardWeight(), right, shift );
+	VectorMA( shift, guardArms.shift[1] * CG_GuardWeight(), up, shift );
+	VectorMA( shift, -2.0f * guardArms.recoil * CG_GuardWeight(), forward, shift );
+	//the left hand may do something else
+	const int	firstArm = Distance( pos[0][2], hiltPos ) < GUARDARMS_TOGETHER ? 0 : 1;
+	for ( int i = 0; i < 4; i++ )
+	{//no further than the arms can reach
+		const int	arm = i & 1;
+		if ( arm < firstArm )
+		{
+			continue;
+		}
+		VectorSubtract( pos[arm][2], pos[1][2], offset );
+		CG_GuardTurn( offset, forward, right, weight );
+		VectorAdd( pos[1][2], offset, wrist );
+		VectorAdd( wrist, shift, wrist );
+		VectorSubtract( wrist, pos[arm][0], wrist );
+		const float	reach = ( Distance( pos[arm][0], pos[arm][1] ) + Distance( pos[arm][1], pos[arm][2] ) ) * 0.98f;
+		const float	distance = VectorNormalize( wrist );
+		if ( distance > reach )
+		{
+			VectorMA( shift, reach - distance, wrist, shift );
+		}
+	}
+	memcpy( hilt[1], hilt[0], sizeof( hilt[1] ) );
+	for ( int i = 0; i < 3; i++ )
+	{
+		CG_GuardTurn( hilt[1][i], forward, right, weight );
+	}
+	VectorSubtract( hiltPos, pos[1][2], newHiltPos );
+	CG_GuardTurn( newHiltPos, forward, right, weight );
+	VectorAdd( newHiltPos, pos[1][2], newHiltPos );
+	VectorAdd( newHiltPos, shift, newHiltPos );
+	for ( int arm = firstArm; arm < 2; arm++ )
+	{
+		VectorSubtract( pos[arm][2], pos[1][2], offset );
+		memcpy( hands[arm], bones[arm][2], sizeof( hands[arm] ) );
+		CG_GuardTurn( offset, forward, right, weight );
+		for ( int i = 0; i < 3; i++ )
+		{
+			CG_GuardTurn( hands[arm][i], forward, right, weight );
+		}
+		VectorAdd( pos[1][2], offset, wrist );
+		VectorAdd( wrist, shift, wrist );
+		CG_GuardArm( cent->gent, arm, pos[arm], bones[arm], wrist, hands[arm], hiltPos, hilt[0], newHiltPos, hilt[1] );
+	}
+}
+
 // The arm next to the wall stretches out to it and the hand slides along
 static void CG_WallArm( centity_t *cent, const vec3_t angles )
 {
 	gentity_t	*gent = cent->gent;
 	const int	arm = wallBody.side > 0 ? 1 : 0;
-	vec3_t		pos[3], bones[2][3], turned[2][3];
+	vec3_t		pos[3], bones[3][3], turned[2][3];
 
 	CG_WallArmStop( gent );
 	if ( gent->playerModel < 0 )
 	{
+		return;
+	}
+	if ( ( wallBody.guard > 0.01f || guardArms.weight > 0.01f ) && wallBody.weight <= 0 )
+	{
+		CG_GuardArms( cent, angles );
 		return;
 	}
 	if ( wallBody.blade > 0.01f )
@@ -2374,6 +2676,9 @@ static void CG_WallBodyUpdate( centity_t *cent )
 	{
 		CG_WallArmStop( cent->gent );
 		memset( &wallBody, 0, sizeof( wallBody ) );
+		memset( &guardArms, 0, sizeof( guardArms ) );
+		guardArms.count = WP_ManualBlockMove()->count;
+		guardArms.hits = WP_ManualBlockMove()->hits;
 		wallBody.twist = 1.0f;
 		wallBody.time = cg.time;
 		return;
@@ -2449,6 +2754,25 @@ static void CG_WallBodyUpdate( centity_t *cent )
 	wallBody.reach += ( ( reach ? level : 0 ) - wallBody.reach ) * slow;
 
 	playerState_t	*ps = &cent->gent->client->ps;
+	const qboolean	guard = (qboolean)( ps->torsoAnim == BOTH_SABERSLOW_STANCE
+		&& ps->weapon == WP_SABER && ps->SaberActive() && !ps->saberInFlight && !ps->dualSabers
+		&& cent->gent->health > 0
+		&& WP_SaberGuardPose( cent->gent ) && WP_ManualBlockPoseSide( cent->gent ) == GUARD_STANDING );
+	wallBody.guard = Com_Clamp( 0.0f, 1.0f, wallBody.guard + ( guard ? passed / 220.0f : -passed / 120.0f ) );
+
+	CG_GuardMoveUpdate( cent, passed );
+
+	//the original switches it at once, but the animations need time to blend
+	const float	motion = busy ? 1.0f : 0.0f;
+	if ( guard || wallBody.guard > 0 || WP_SaberGuardPose( cent->gent ) )
+	{
+		wallBody.motion += Com_Clamp( -passed / 200.0f, passed / 200.0f, motion - wallBody.motion );
+	}
+	else
+	{
+		wallBody.motion = motion;
+	}
+
 	const qboolean	lit = (qboolean)( !busy && ps->weapon == WP_SABER && !ps->saberInFlight && ps->SaberActive() && ps->saber[0].type != SABER_STAFF );
 	wallBody.blade += ( ( lit ? level : 0 ) - wallBody.blade ) * ( 1.0f - exp( -passed / ( busy ? 30.0f : 80.0f ) ) );
 }
@@ -2516,7 +2840,7 @@ static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const ve
 		&& ( !PM_FlippingAnim( cent->currentState.legsAnim ) || ( !cent->currentState.number && wallBody.weight > 0 ) )
 		&& !PM_SpinningSaberAnim( cent->currentState.legsAnim )
 		&& !PM_SpinningSaberAnim( cent->currentState.torsoAnim )
-		&& cent->currentState.legsAnim != cent->currentState.torsoAnim //NOTE: presumes your legs & torso are on the same frame, though they *should* be because PM_SetAnimFinal tries to keep them in synch
+		&& ( cent->currentState.legsAnim != cent->currentState.torsoAnim || ( !cent->currentState.number && wallBody.motion > 0 ) ) //NOTE: presumes your legs & torso are on the same frame, though they *should* be because PM_SetAnimFinal tries to keep them in synch
 		&& !G_ClassHasBadBones( cent->gent->client->NPC_class ) )//these guys' bones are so fucked up we shouldn't even bother with this motion bone comp...
 	{//FIXME: no need to do this if legs and torso on are same frame
 		mdxaBone_t	boltMatrix;
@@ -2586,9 +2910,10 @@ static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const ve
 				motionAngles[ROLL] = -tempAng[PITCH];
 			}
 
+			const float	part = cent->currentState.number ? 1.0f : wallBody.motion;
 			for ( int ang = 0; ang < 3; ang++ )
 			{
-				viewAngles[ang] = AngleNormalize180( viewAngles[ang] - AngleNormalize180( motionAngles[ang] ) );
+				viewAngles[ang] = AngleNormalize180( viewAngles[ang] - AngleNormalize180( motionAngles[ang] ) * part );
 			}
 		}
 	}
