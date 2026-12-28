@@ -12,7 +12,7 @@ main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8
 .s b{position:absolute;bottom:12px;left:12px;background:#000a;padding:3px 10px;border-radius:6px;font-size:14px;font-weight:500}.s b+b{left:auto;right:12px}
 .s input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}.s:has(input:focus-visible){outline:2px solid #8bf;outline-offset:2px}
 .hero{display:block;width:100%;height:auto;border-radius:8px;margin:0 0 24px}
-.v{display:block;width:100%;height:auto;aspect-ratio:1920/770;border-radius:8px;background:#000}
+.v{display:block;width:100%;margin-top:14px;height:auto;aspect-ratio:1920/770;border-radius:8px;background:#000}
 .t{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}.t figure{margin:0}.t img{display:block;width:100%;height:auto;border-radius:8px}.t figcaption{margin-top:6px;font-size:14px}
 @media(max-width:700px){.t{grid-template-columns:1fr}}
 </style>
@@ -20,7 +20,8 @@ main{max-width:1400px;margin:auto}h1{font-size:32px;line-height:1.2;margin:0 0 8
 <p>Jedi Knight: Jedi Academy from 2003 on the left, Jedi Academy Ultra on the right. Same places, same camera. Drag across a picture to compare.</p>
 <p><a href="https://github.com/KozakBartosz/jedi-academy-ultra">Source code, features and credits on GitHub</a></p>
 <h2>Lightsabers light the room</h2>
-<p>Both blades are real lights: they colour the walls and the floor as they move. Recorded in the game.</p>
+<p>In the original game a blade only lights what is right next to it. Here it lights the whole room. Turquoise slides across the wall panels with every swing, while the enemy's red blade tints the pillars and the floor at the far end.</p>
+<p>The light moves with the blade, and a slider in the menu sets how strong it is. This is a real duel, recorded live in the game.</p>
 <video class="v" src="images/sabers.mp4" poster="images/sabers.jpg" width="1920" height="770" autoplay muted loop playsinline controls aria-label="A duel in a dark hall, a turquoise and a red lightsaber light the walls and the floor"></video>
 <div id="l"></div>
 <h2>The PBR textures are fixed, not just used</h2>
