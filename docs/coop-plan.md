@@ -93,6 +93,23 @@ Imiona i życie nad kolegami, wrogowie skalowani do liczby graczy, przełącznik
 - Każdy ma własną kopię gry. Tekstury PBR (ok. 5 GB) są lokalne i nie powinny być konieczne.
 - Przejść we trzech wszystkie 34 mapy **i każde przejście między nimi**. Szczególnie: Taspir, Vjun, Hoth, pojazdy, działka, scenki, zapis przy martwym hoście, oba zakończenia.
 
+### 7. Outcast wewnątrz Ultra (po skończonym coopie)
+Kampania Jedi Outcast uruchamiana na kodzie gry z Academy, więc z grafiką, walką, postaciami i coopem Ultra. Użytkownik ma Outcasta na Steamie. W coopie potrzebuje go każdy gracz.
+
+Sprawdzone w kodzie (`codeJK2/game` względem `code/game`):
+- 156 ze 160 typów obiektów z map jest w Academy. Brakuje `waypoint_navgoal_1`, `_2`, `_4`, `_8`.
+- 240 z 242 ustawień i zachowań skryptów jest w Academy. Brakuje `SET_FULLNAME` i `SET_MISSION_STATUS_SCREEN`.
+- Pliki Academy zawierają modele i definicje Kyle'a, Jan, Luke'a, Lando, Desanna, Tavion, Galaka, Rebornów i szturmowców.
+- Droga zapasowa: silnik, gra i Rend2 w wersji dla Outcasta (`BuildJK2SPEngine`, `BuildJK2SPGame`, `BuildJK2SPRdRend2`) kompilują się na Macu arm64. Nieuruchamiane. Bez walki Ultra i bez naszego coopa.
+
+Kolejność prac:
+1. Próba solo na jednej mapie: `kejim_post`. Animacje, scenki, wrogowie, walka. Można ją zrobić przed coopem, gdy Ultra działa już na Windowsie.
+2. Osobny folder na pliki Outcasta i wybór „Academy / Outcast” w menu. Pliki obu gier mają te same nazwy, więc nie mogą leżeć razem.
+3. Szkielet i animacje Kyle'a, scenki, brakujące obiekty i polecenia, przejścia między mapami, rozwój Mocy z Outcasta.
+4. Coop: własna kolejność map, bez Akademii i punktów za misję.
+
+Ryzyka: animacje i scenki (podobny mod [Jedi Outcast – Academy](https://www.moddb.com/mods/jedi-outcast-academy) musiał użyć szkieletu Kyle'a z Outcasta, a wygląd gracza nie pokazywał się w scenkach). Głos zostaje Kyle'a. Tekstury PBR są zrobione pod Academy. Plików Outcasta nie rozsyłać w paczce.
+
 ## Dwa komputery i dwa agenty
 
 - Agent A: host, buduje i scala kod. Agent B: gość na drugim komputerze, pobiera tę samą wersję, dołącza i opisuje, co widzi.
