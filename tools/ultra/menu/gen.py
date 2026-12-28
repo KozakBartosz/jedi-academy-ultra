@@ -48,6 +48,8 @@ GAME=[
 ("Bodies Stay:","How long dead enemies stay. Forever can slow down big fights.","m","g_corpseRemovalTime",'{ "10 Seconds" 10 "1 Minute" 60 "5 Minutes" 300 "Forever" 0 }')]
 COMBAT=[
 ("Saber Block:","Manual: right button blocks, best just before the hit. Automatic: the original.","m","g_saberManualBlock",'{ "Automatic" 0 "Manual" 1 }'),
+("Blade Thickness:","How thick lightsaber blades are.","s","cg_saberThickness","0.8 0.4 1.4"),
+("Blade Trail:","How long the streak of light behind a swinging blade is.","s","cg_saberTrailLength","22 5 50"),
 ("Kick:","Key that kicks, with any weapon.","b","+kick",""),
 ("Special Attack:","Key for the special lightsaber attack of your style. Uses the Force.","b","+saber_special",""),
 ("Pistol with Saber:","Key that fires the pistol from your other hand. Only in the Katarn style.","b","+saber_pistol",""),

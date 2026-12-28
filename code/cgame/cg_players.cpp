@@ -44,6 +44,8 @@ extern vmCvar_t	cg_debugHealthBars;
 
 extern vmCvar_t	cg_SFXSabers;
 extern vmCvar_t	cg_SFXSabersGlowSize;
+extern vmCvar_t	cg_saberThickness;
+extern vmCvar_t	cg_saberTrailLength;
 extern vmCvar_t	cg_SFXSabersCoreSize;
 
 extern vmCvar_t cg_ignitionFlare;
@@ -5970,6 +5972,81 @@ static void CG_DoSaberLight( saberInfo_t *saber )
 	}
 }
 
+/*
+===============
+CG_SaberBladeBefore
+
+Where the blade was some milliseconds ago, as if its owner had not moved since: only swings
+leave a trail, not running. To be called once a frame.
+===============
+*/
+static void CG_SaberBladeBefore( const centity_t *cent, const vec3_t mover, int saberNum, int bladeNum,
+	float msec, const vec3_t base, const vec3_t tip, vec3_t oldBase, vec3_t oldTip )
+{
+	// not in saberTrail_t, that goes into the saved games
+	struct sample_t
+	{
+		vec3_t	base, tip;	// from the owner
+		int		time;
+	};
+	const int MAX_SAMPLES = 24;
+	struct path_t
+	{
+		int			owner, used, count;
+		sample_t	samples[MAX_SAMPLES];	// newest first
+	};
+	static path_t paths[32];
+
+	const int owner = 1 + ( cent->currentState.number * MAX_SABERS + saberNum ) * MAX_BLADES + bladeNum;
+	path_t *path = &paths[0];
+	for ( path_t &p : paths )
+	{
+		if ( p.owner == owner )
+		{
+			path = &p;
+			break;
+		}
+		if ( p.used < path->used )
+			path = &p;
+	}
+	if ( path->owner != owner || cg.time < path->used || cg.time - path->used > 150 )
+	{
+		path->owner = owner;
+		path->count = 0;
+	}
+	path->used = cg.time;
+
+	sample_t *samples = path->samples;
+	// at very high frame rates the newest one moves along until it is worth a new one
+	if ( path->count < 2 || samples[0].time - samples[1].time >= 4 )
+	{
+		path->count = Q_min( path->count + 1, MAX_SAMPLES );
+		memmove( &samples[1], &samples[0], ( path->count - 1 ) * sizeof( samples[0] ) );
+	}
+	samples[0].time = cg.time;
+	VectorSubtract( base, mover, samples[0].base );
+	VectorSubtract( tip, mover, samples[0].tip );
+
+	int i = 1;
+	while ( i < path->count && cg.time - samples[i].time < msec )
+		i++;
+	if ( i >= path->count )
+	{
+		VectorCopy( samples[path->count - 1].base, oldBase );
+		VectorCopy( samples[path->count - 1].tip, oldTip );
+	}
+	else
+	{
+		const float f = ( msec - ( cg.time - samples[i - 1].time ) ) / Q_max( samples[i - 1].time - samples[i].time, 1 );
+		VectorSubtract( samples[i].base, samples[i - 1].base, oldBase );
+		VectorMA( samples[i - 1].base, f, oldBase, oldBase );
+		VectorSubtract( samples[i].tip, samples[i - 1].tip, oldTip );
+		VectorMA( samples[i - 1].tip, f, oldTip, oldTip );
+	}
+	VectorAdd( oldBase, mover, oldBase );
+	VectorAdd( oldTip, mover, oldTip );
+}
+
 void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t trail_muz, float lengthMax, float radius, saber_colors_t color, int rfx, qboolean doLight, saber_crystals_t crystals )
 {
 	vec3_t	dif, mid, blade_dir, end_dir, trail_dir, base_dir;
@@ -6124,8 +6201,10 @@ void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t
 		radiusmult = 1.0f;
 	}
 	
-	effectradius	= ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f)*radiusmult*cg_SFXSabersGlowSize.value;
-	coreradius		= ((radius * 0.4f * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f)*radiusmult*cg_SFXSabersCoreSize.value;
+	// the glow shrinks half as much, or a thin blade would hardly shine
+	const float thickness = Com_Clamp( 0.3f, 2.0f, cg_saberThickness.value );
+	effectradius	= ((radius * 1.6f * v1) + Q_flrand(-1.0f, 1.0f) * 0.1f)*radiusmult*cg_SFXSabersGlowSize.value*(0.5f+0.5f*thickness);
+	coreradius		= ((radius * 0.4f * v2) + Q_flrand(-1.0f, 1.0f) * 0.1f)*radiusmult*cg_SFXSabersCoreSize.value*thickness;
 	if ( crystals & SABER_CRYSTAL_UNSTABLE )
 	{
 		coreradius *= 0.9f;
@@ -7611,14 +7690,16 @@ else
 	}
 	else if ( cg.time > saberTrail->lastTime )
 	{
-		float dirlen0, dirlen1, dirlen2, lagscale;
+		float dirlen0, dirlen1, dirlen2;
 		vec3_t dir0, dir1, dir2;
-		
-		VectorCopy( saberTrail->base, saberTrail->dualbase );
-		VectorCopy( saberTrail->tip, saberTrail->dualtip );
 		
 		VectorCopy( org_, saberTrail->base );
 		VectorMA( end, -1.5f, axis_[0], saberTrail->tip );
+		
+		// It used to reach back one frame: the more frames, the shorter it was, up to being gone
+		CG_SaberBladeBefore( cent, scent ? scent->lerpOrigin : cent->lerpOrigin, saberNum, bladeNum,
+			Com_Clamp( 1.0f, 60.0f, cg_saberTrailLength.value ),
+			saberTrail->base, saberTrail->tip, saberTrail->dualbase, saberTrail->dualtip );
 		
 		VectorSubtract( saberTrail->dualtip, saberTrail->tip, dir0 );
 		VectorSubtract( saberTrail->dualbase, saberTrail->base, dir1 );
@@ -7639,17 +7720,11 @@ else
 			dirlen1 *= 0.5f;
 		}
 		
-		lagscale = (cg.time - saberTrail->lastTime);
-		lagscale = 1-(lagscale*3/200);
-		
-		if(lagscale < 0.1f)
-			lagscale = 0.1f;
-		
 		VectorNormalize( dir0 );
 		VectorNormalize( dir1 );
 		
-		VectorMA( saberTrail->tip, dirlen0*lagscale, dir0, saberTrail->dualtip );
-		VectorMA( saberTrail->base, dirlen1*lagscale, dir1, saberTrail->dualbase );
+		VectorMA( saberTrail->tip, dirlen0, dir0, saberTrail->dualtip );
+		VectorMA( saberTrail->base, dirlen1, dir1, saberTrail->dualbase );
 		VectorSubtract( saberTrail->dualtip, saberTrail->dualbase, dir1 );
 		VectorNormalize( dir1 );
 		

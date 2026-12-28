@@ -354,6 +354,8 @@ vmCvar_t	cg_scaleVehicleSensitivity;
 vmCvar_t	cg_SFXSabers;
 vmCvar_t	cg_SFXSabersGlowSize;
 vmCvar_t	cg_SFXSabersCoreSize;
+vmCvar_t	cg_saberThickness;
+vmCvar_t	cg_saberTrailLength;
 
 vmCvar_t	cg_ignitionFlare;
 vmCvar_t    cg_ignitionSpeed;
@@ -505,6 +507,8 @@ static cvarTable_t cvarTable[] = {
 	{ &cg_SFXSabers,	"cg_SFXSabers",	"1", CVAR_ARCHIVE },
 	{ &cg_SFXSabersGlowSize,	"cg_SFXSabersGlowSize",	"1.0", CVAR_ARCHIVE },
 	{ &cg_SFXSabersCoreSize,	"cg_SFXSabersCoreSize",	"0.75", CVAR_ARCHIVE },
+	{ &cg_saberThickness,	"cg_saberThickness",	"0.8", CVAR_ARCHIVE },//on top of the two sizes above
+	{ &cg_saberTrailLength,	"cg_saberTrailLength",	"22", CVAR_ARCHIVE },//ms of movement the trail covers, with any frame rate
 
 	{ &cg_ignitionFlare,	"cg_ignitionFlare",	"0", CVAR_ARCHIVE },
     { &cg_ignitionSpeed,	"cg_ignitionSpeed",	"1.0", CVAR_ARCHIVE },
