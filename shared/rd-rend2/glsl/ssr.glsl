@@ -16,7 +16,9 @@ uniform sampler2D u_ScreenDepthMap; // SSR_TRACE: raw scene depth including sabe
 
 uniform sampler2D u_SceneMap;       // the scene without smoke, flashes and sabers: what surfaces themselves look like
 
-uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, z: debug
+uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, flat normal in yw. x is 0 without
+
+uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 
 layout(std140) uniform Camera
@@ -59,6 +61,17 @@ vec3 DecodeNormal(vec2 e)
 	if (n.z < 0.0)
 		n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
 	return normalize(n);
+}
+
+// x: roughness, y: metal, z: 1 if there is any
+vec3 Material(vec2 uv, out vec2 flatNormal)
+{
+	ivec2 size = textureSize(u_MaterialMap, 0);
+	vec4 m = texelFetch(u_MaterialMap, clamp(ivec2(ToTexture(uv) * vec2(size)), ivec2(0), size - 1), 0);
+	flatNormal = m.yw * 2.0 - 1.0;
+	if (m.x <= 0.0)
+		return vec3(0.42, 0.0, 0.0);
+	return vec3(fract(m.x * 2.0), m.x > 0.5 ? 1.0 : 0.0, 1.0);
 }
 
 #if defined(SSR_TRACE)
@@ -351,18 +364,21 @@ void main()
 	bool rough = surfaceClass > 2.5;
 	bool ground = surfaceClass > 3.5;
 	bool textured = surfaceClass > 1.5;
-	vec3 flatDir = reflect(viewDir, normal);
+	vec2 flatNormal;
+	vec3 material = Material(var_TexCoords, flatNormal);
+	float follow = material.z * u_Color.w;
+	vec3 flatDir = reflect(viewDir, material.z > 0.5 ? DecodeNormal(flatNormal) : normal);
 	// concrete and stone slabs people walk on, tr_shader.cpp marks them by their reflectivity:
 	// worn smooth, they mirror what stands on them instead of only catching some light
 	// railings, machines, ships and grates
 	bool object = textured && !rough && reflectivity > 0.87;
 	bool glass = surfaceClass > 0.5 && surfaceClass < 1.5 && reflectivity > 0.9;
-	float slab = rough && !ground ? smoothstep(0.93, 0.98, reflectivity) * smoothstep(0.7, 0.95, normal.z) : 0.0;
+	float slab = rough && !ground ? smoothstep(0.93, 0.98, reflectivity) * smoothstep(0.7, 0.95, material.z > 0.5 ? DecodeNormal(flatNormal).z : normal.z) : 0.0;
 	// WET: rock and floors of the crystal cave, 0.54 in tr_shader.cpp times 1.8 in ssrmask.glsl
 	bool wet = rough && !ground && abs(reflectivity - 0.972) < 0.006;
 
 	// no normal maps in the old art, so take the relief from the texture itself:
-	// brighter is higher
+	// brighter is higher. With one just a rest of it
 	if (textured)
 	{
 		// the texture is magnified up close, look further apart there
@@ -382,10 +398,10 @@ void main()
 				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
 				RawMask(var_TexCoords).z)) < 0.0)
 			slope = vec3(0.0);
-		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(wet ? 0.28 : 0.25, wet ? 0.18 : 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
-		if (dot(viewDir, normal) > -0.02)
-			normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
+		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(wet ? 0.28 : 0.25, wet ? 0.18 : 0.10, slab) : 0.10)) * (1.0 - 0.85 * follow) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
 	}
+	if (dot(viewDir, normal) > -0.02)
+		normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
 
 	vec3 sheenDir = reflect(viewDir, normal);
 
@@ -397,7 +413,8 @@ void main()
 		float r = noise.y * smoothstep(-0.05, 0.35, -dot(viewDir, normal));
 		vec3 t = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
 		vec3 b = cross(normal, t);
-		normal = normalize(normal + (t * cos(a) + b * sin(a)) * r * (ground ? 0.10 : (rough ? mix(wet ? 0.04 : 0.07, 0.020, slab) : 0.035)));
+		normal = normalize(normal + (t * cos(a) + b * sin(a)) * r * (ground ? 0.10 : (rough ? mix(wet ? 0.04 : 0.07, 0.020, slab) : 0.035)) *
+			mix(1.0, clamp(material.x / 0.42, 0.15, 2.0), follow));
 	}
 
 	vec3 dir = reflect(viewDir, normal);
@@ -434,9 +451,17 @@ void main()
 		weight = 1.0;
 	}
 
+	// metal colours what it mirrors
+	if (follow * material.y > 0.0)
+	{
+		vec3 own = textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb + 0.002;
+		color *= mix(vec3(1.0), min(own / dot(own, vec3(0.2126, 0.7152, 0.0722)), vec3(2.0)), 0.7 * follow);
+		gain *= 1.0 + 0.6 * follow;
+	}
+
 	float alpha = clamp(weight * fresnel * reflectivity * gain * u_Color.x, 0.0,
 		// more would hide the detail painted on a model
-		surfaceClass < 0.5 ? 0.92 : (object ? 0.22 : 1.0));
+		surfaceClass < 0.5 ? 0.92 : (object ? 0.22 + 0.18 * follow * material.y : 1.0));
 	// dark smoke in front hides the reflection as well
 	if (surfaceClass > 0.5 && !glass)
 	{
@@ -523,6 +548,16 @@ void main()
 	if (total > 0.0)
 		out_Color = sum / total;
 
+	// Smooth spots shine, rough ones don't. Here and not in SSR_TRACE, to keep every scratch sharp
+	vec2 flatNormal;
+	vec3 material = Material(var_TexCoords, flatNormal);
+	float follow = material.z * u_Color.w;
+	if (follow > 0.0)
+	{
+		float shine = mix(1.0, clamp(exp2((0.42 - material.x) * 3.5), 0.2, 1.9), follow);
+		out_Color *= min(shine, 0.97 / max(out_Color.a, 0.001));
+	}
+
 	// Glitter where a wave tips towards the light above and ahead. Done here because it
 	// needs the full resolution. As bright as what the water mirrors, so none in the dark.
 	if (surfaceClass < 0.5 && out_Color.a > 0.001)
@@ -558,7 +593,7 @@ void main()
 		if (min(min(RawMask(var_TexCoords + vec2(reach.x, 0.0)).z, RawMask(var_TexCoords - vec2(reach.x, 0.0)).z),
 				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
 				RawMask(var_TexCoords).z)) >= 0.0)
-			out_Color.rgb *= clamp(sqrt((dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.002) / (around + 0.002)), 0.65, 1.25);
+			out_Color.rgb *= mix(clamp(sqrt((dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.002) / (around + 0.002)), 0.65, 1.25), 1.0, 0.8 * follow);
 	}
 
 	// It covers the surface, not the flashes and sparks in front, so take away only from the

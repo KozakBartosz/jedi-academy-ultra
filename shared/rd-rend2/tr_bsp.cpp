@@ -3366,16 +3366,27 @@ static void R_PlaceWaterCubemaps( const world_t *world )
 	}
 
 	// the biggest first, then whatever is big and far from the ones already there
-	tr.numCubemaps = 0;
-	tr.cubemaps = tr.waterCubemaps;
-	while (tr.numCubemaps < MAX_WATER_CUBEMAPS)
+	if (r_cubeMapping->integer && tr.numCubemaps)
+	{
+		// behind the ones every other surface uses
+		cubemap_t *all = (cubemap_t *)Hunk_Alloc((tr.numCubemaps + MAX_WATER_CUBEMAPS) * sizeof(*all), h_low);
+		Com_Memcpy(all, tr.cubemaps, tr.numCubemaps * sizeof(*all));
+		tr.cubemaps = all;
+	}
+	else
+	{
+		tr.numCubemaps = 0;
+		tr.cubemaps = tr.waterCubemaps;
+	}
+	const int first = tr.firstWaterCubemap = tr.numCubemaps;
+	while (tr.numCubemaps < first + MAX_WATER_CUBEMAPS)
 	{
 		int best = -1;
 		float bestScore = 0.0f;
 		for (int i = 0; i < numCandidates; i++)
 		{
 			float nearest = 2000.0f;
-			for (int j = 0; j < tr.numCubemaps; j++)
+			for (int j = first; j < tr.numCubemaps; j++)
 				nearest = Q_min(nearest, Distance(candidates[i].origin, tr.cubemaps[j].origin));
 			if (nearest < minDistance)
 				continue;
@@ -4632,10 +4643,7 @@ void RE_LoadWorldMap( const char *name ) {
 	R_InitWeatherForMap();
 
 	// Render all cubemaps
-	if (!r_cubeMapping->integer)
-	{
-		R_PlaceWaterCubemaps(world);
-	}
+	R_PlaceWaterCubemaps(world);
 	if (tr.numCubemaps && tr.renderCubeImage)
 	{
 		const int startTime = ri.Milliseconds();

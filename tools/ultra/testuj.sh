@@ -4,9 +4,13 @@
 # Zrzuty laduja w build/test/dom/jaenhanced/screenshots. Skrypt musi konczyc sie "quit".
 set -e
 . ${0:A:h}/lib.sh
+# CZEKAJ=1: poczekaj, az nikt nie bedzie gral ani testowal
+if [ -n "$CZEKAJ" ]; then n=0; while [ $n -lt 8 ]; do if gra_dziala; then n=0; else n=$((n+1)); fi; sleep 0.$((RANDOM%5+3)); done; fi
 gra_dziala && { echo "Gra juz dziala, najpierw ja zamknij."; exit 1 }
-T=$R/build/test; H=$T/dom; mkdir -p $H/base $H/jaenhanced/saves $H/jaenhanced/screenshots; find $H/jaenhanced/screenshots -name "shot*.jpg" -delete
+# PROFIL=nazwa: osobny katalog w build/, DODATKI=katalog: paczki pk3 dolozone tylko do testu, LIMIT=sekundy
+T=$R/build/${PROFIL:-test}; H=$T/dom; mkdir -p $H/base $H/jaenhanced/saves $H/jaenhanced/screenshots; find $H/jaenhanced/screenshots -name "shot*.jpg" -delete
 for p in "$GRA"/base/*.pk3; do ln -sf "$p" $H/base/; done
+if [ -n "$DODATKI" ]; then for p in "$DODATKI"/*.pk3; do ln -sf "${p:A}" $H/base/; done; fi
 for p in "$GRA"/jaenhanced/*.pk3; do ln -sf "$p" $H/jaenhanced/; done
 cp "$GRA/jaenhanced/jaenhanced_sp.cfg" $H/jaenhanced/
 cp $R/tools/ultra/testy/*.cfg $H/jaenhanced/
@@ -17,6 +21,6 @@ if [ -f "$GRA/jaenhanced/saves/$2.sav" ]; then cp "$GRA/jaenhanced/saves/$2.sav"
 if [ -f "$H/jaenhanced/saves/$2.sav" ]; then cmd=load; fi
 c=${1:t:r}; m=$2; shift 2
 "$T/Ultra.app/Contents/MacOS/ja_enhanced.arm64" +set fs_homepath $H +set fs_basepath $H "$@" +$cmd $m +exec $c.cfg </dev/null >$T/log.txt 2>&1 &
-g=$!; for i in {1..150}; do kill -0 $g 2>/dev/null || break; sleep 1; done
-kill $g 2>/dev/null && { echo "Nie skonczyl w 150 s"; exit 1 }
+g=$!; for i in {1..${LIMIT:-150}}; do kill -0 $g 2>/dev/null || break; sleep 1; done
+kill $g 2>/dev/null && { echo "Nie skonczyl w ${LIMIT:-150} s"; exit 1 }
 /bin/ls $H/jaenhanced/screenshots; echo "log: $T/log.txt"

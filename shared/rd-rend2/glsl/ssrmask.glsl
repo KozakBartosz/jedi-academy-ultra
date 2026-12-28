@@ -1,8 +1,11 @@
 /*[Vertex]*/
 in vec3 attr_Position;
 in vec3 attr_Normal;
-#if defined(USE_ALPHA_TEST)
+#if defined(USE_ALPHA_TEST) || defined(USE_MATERIAL)
 in vec2 attr_TexCoord0;
+#endif
+#if defined(USE_MATERIAL)
+in vec4 attr_Tangent;
 #endif
 
 layout(std140) uniform Camera
@@ -27,7 +30,7 @@ layout(std140) uniform Entity
 	float u_VertexLerp;
 };
 
-#if defined(USE_ALPHA_TEST)
+#if defined(USE_ALPHA_TEST) || defined(USE_MATERIAL)
 uniform vec4 u_DiffuseTexMatrix;
 uniform vec4 u_DiffuseTexOffTurb;
 #endif
@@ -35,8 +38,11 @@ uniform vec4 u_DiffuseTexOffTurb;
 out vec3 var_RelPos;
 out vec3 var_WorldPos;
 out vec3 var_Normal;
-#if defined(USE_ALPHA_TEST)
+#if defined(USE_ALPHA_TEST) || defined(USE_MATERIAL)
 out vec2 var_TexCoords;
+#endif
+#if defined(USE_MATERIAL)
+out vec4 var_Tangent;
 #endif
 
 void main()
@@ -44,7 +50,10 @@ void main()
 	vec4 worldPos = u_ModelMatrix * vec4(attr_Position, 1.0);
 	gl_Position = u_viewProjectionMatrix * worldPos;
 	var_WorldPos = worldPos.xyz;
-#if defined(USE_ALPHA_TEST)
+#if defined(USE_MATERIAL)
+	var_Tangent = vec4(mat3(u_ModelMatrix) * (attr_Tangent.xyz * 2.0 - 1.0), attr_Tangent.w * 2.0 - 1.0);
+#endif
+#if defined(USE_ALPHA_TEST) || defined(USE_MATERIAL)
 	var_TexCoords = mat2(u_DiffuseTexMatrix) * attr_TexCoord0 + u_DiffuseTexOffTurb.xy;
 #endif
 	var_Normal = mat3(u_ModelMatrix) * (attr_Normal * 2.0 - 1.0);
@@ -64,11 +73,21 @@ uniform sampler2D u_TextureMap;
 in vec3 var_RelPos;
 in vec3 var_WorldPos;
 in vec3 var_Normal;
-#if defined(USE_ALPHA_TEST)
+#if defined(USE_ALPHA_TEST) || defined(USE_MATERIAL)
 in vec2 var_TexCoords;
+#endif
+#if defined(USE_MATERIAL)
+in vec4 var_Tangent;
+uniform sampler2D u_NormalMap;      // a, g: slope, r: how far below the surface
+uniform sampler2D u_SpecularMap;    // occlusion, roughness, metal, specular
+uniform vec4 u_NormalScale;         // w: parallax depth
+uniform vec4 u_SpecularScale;       // metal, specular, occlusion, roughness
 #endif
 
 out vec4 out_Color;
+// x: 0 without material maps, otherwise roughness, plus 0.5 for metal. y, w: the flat normal.
+// z stays free, scorch marks write only there
+out vec4 out_Glow;
 
 vec2 OctWrap(vec2 v)
 {
@@ -128,6 +147,7 @@ vec2 RippleSlope(vec2 p, float t)
 
 void main()
 {
+	out_Glow = vec4(0.0);
 #if defined(USE_ALPHA_TEST)
 	if (u_Color.x > 9.5)
 	{
@@ -173,6 +193,35 @@ void main()
 		slope += RippleSlope(var_WorldPos.xy, u_Color.z) * 0.09 * (1.0 - smoothstep(250.0, 1100.0, dist));
 		n = normalize(n + vec3(slope, 0.0));
 	}
+
+#if defined(USE_MATERIAL)
+	{
+		vec3 normal = normalize(var_Normal);
+		vec3 tangent = normalize(var_Tangent.xyz);
+		vec3 bitangent = cross(normal, tangent) * var_Tangent.w;
+		vec2 uv = var_TexCoords;
+		if (u_NormalScale.w > 0.0)
+		{
+			// a few steps are enough here, lightall.glsl does it properly
+			vec3 dir = vec3(dot(-var_RelPos, tangent), dot(-var_RelPos, bitangent), dot(-var_RelPos, normal));
+			vec2 size = vec2(textureSize(u_NormalMap, 0));
+			dir.xy *= vec2(max(1.0, size.y / size.x), max(1.0, size.x / size.y));
+			vec2 slide = -u_NormalScale.w * dir.xy / max(dir.z, 0.25 * length(dir));
+			float depth = 0.0;
+			for (int i = 0; i < 3; i++)
+				depth = mix(depth, texture(u_NormalMap, uv + slide * depth).r, 0.7);
+			uv += slide * depth;
+		}
+		vec4 orms = texture(u_SpecularMap, uv) * u_SpecularScale.zwxy;
+		out_Glow.x = clamp(orms.y, 0.02, 0.98) * 0.5 + (orms.z > 0.5 ? 0.5 : 0.0);
+		out_Glow.yw = EncodeNormal(n) * 0.5 + 0.5;
+
+		vec2 slope = (texture(u_NormalMap, uv).ag - 0.5) * u_NormalScale.xy * 2.0;
+		slope /= max(1.0, length(slope) / 0.95);
+		if (dot(normal, n) > 0.5)
+			n = normalize(tangent * slope.x + bitangent * slope.y + n * sqrt(1.0 - dot(slope, slope)));
+	}
+#endif
 
 	// last, the slopes above need the neighbouring pixels
 #if defined(USE_ALPHA_TEST)

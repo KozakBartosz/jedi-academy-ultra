@@ -1210,6 +1210,7 @@ void main()
   #if !defined(USE_SPECGLOSS)
 	vec4 ORMS = texture(u_SpecularMap, texCoords);
 	ORMS.xyzw *= u_SpecularScale.zwxy;
+	ORMS.y = min(ORMS.y, 1.0);
 
 	specular.rgb = mix(vec3(0.08) * ORMS.w, diffuse.rgb, ORMS.z);
 	diffuse.rgb *= vec3(1.0 - ORMS.z);

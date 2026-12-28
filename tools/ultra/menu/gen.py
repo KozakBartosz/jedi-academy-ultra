@@ -24,8 +24,16 @@ ROWS=[ # label, description, kind, cvar, values
 ("Color Strength:","How strong the color style is.","s","r_postfxStrength","1 0 2"),
 ("Dark Edges:","Darkening near the edges of the screen.","s","r_postfxVignette","1 0 2"),
 ("Sharpness:","How sharp the picture is.","s","r_postfxSharpen","1 0 2"),
-("Texture Detail:","Contrast of walls, floors and objects. Zero is the original.","s","r_textureContrast","0.6 0 1.5"),
 ("Show FPS:","Shows the frame counter during the game.","m","cg_drawFPS",OFF)]
+MATERIAL=[
+("Parallax Mapping:","Gives stone, bricks and panels real depth.","m","r_parallaxMapping",OFF),
+("Parallax Depth:","How deep the gaps between stones look. The middle is the original.","s","r_parallaxDepth","1 0 2"),
+("Surface Relief:","How strong bumps and scratches catch the light. The middle is the original.","s","r_normalStrength","1 0 2"),
+("Glossiness:","How smooth everything is. The middle is the original.","s","r_glossiness","1 0.4 1.6"),
+("Metal:","How metallic metal looks. The right end is the original.","s","r_metalness","1 0 1"),
+("Room Reflections:","Reflections of the surroundings on walls and objects.","s","r_cubeMapStrength","1 0 3"),
+("Reflections Use Relief:","How closely the reflections follow bumps and smooth spots.","s","r_ssrMaterial","1 0 1"),
+("Texture Detail:","Contrast of walls, floors and objects. Zero is the original.","s","r_textureContrast","0.6 0 1.5")]
 GAME=[
 ("View:","See through the eyes of your character or from behind.","m","cg_thirdPerson",'{ "First Person" 0 "Third Person" 1 }'),
 ("Camera Style:","Picks a camera. The sliders below can change it further.","m","cg_cameraStyle",'{ "Classic" 0 "Over the Shoulder" 1 "Close" 2 "Far" 3 "Custom" 4 }'),
@@ -48,7 +56,7 @@ COMBAT=[
 ("Saber Locks:","How often lightsabers lock in a duel.","m","g_saberLockRandomNess",'{ "Often" 0 "Normal" 2 "Rare" 8 }'),
 ("Force Recharge:","How fast the Force comes back.","m","g_forceRegenTime",'{ "Slow" 200 "Normal" 100 "Fast" 50 "Very Fast" 20 }'),
 ("Dark Side Saber:","Your lightsaber turns red when you join the dark side.","m","g_saberDarkSideSaberColor",OFF)]
-TABS=[("ultra","Ultra","Configure reflections, shadows and picture effects.",ROWS),("gameplay","Gameplay","Configure the camera and the way the game plays.",GAME),("combat","Combat","Configure blocking, combat keys and lightsabers.",COMBAT)]
+TABS=[("ultra","Ultra","Configure reflections, shadows and picture effects.",ROWS),("materials","Materials","Configure depth, relief and shine of walls, floors and objects.",MATERIAL),("gameplay","Gameplay","Configure the camera and the way the game plays.",GAME),("combat","Combat","Configure blocking, combat keys and lightsabers.",COMBAT)]
 def items(GLOW,tab,ROWS):
     STEP=min(16,222//len(ROWS))  # the panel is 225 high
     o="//----------------------------------------------------------------------------------------------\n//\t"+tab.upper()+"\n//----------------------------------------------------------------------------------------------\n"
@@ -116,7 +124,7 @@ def block(s,name):  # the itemDef holding this name
         n+=(s[j]=="{")-(s[j]=="}")
         if n==0: return a,j+1
 out={}
-for f,last,y,warn in (("ingamesetup","cheatsmenubutton",377,1),("setup","jkenhancedmenubutton",353,1)):
+for f,last,y,warn in (("ingamesetup","cheatsmenubutton",374,1),("setup","jkenhancedmenubutton",351,1)):
     s=orig(f+".menu")
     if f=='ingamesetup':
         pass
@@ -129,7 +137,7 @@ for f,last,y,warn in (("ingamesetup","cheatsmenubutton",377,1),("setup","jkenhan
     base=btn; btns=[]
     for i,(tab,title,desc,rows) in enumerate(TABS):
         btn=base.replace("jkenhancedmenubutton",tab+"menubutton").replace("@SPMOD_JKENHANCED_OPTIONS_DESC",f'"{desc}"').replace("@SPMOD_JKENHANCED",f'"{title}"')
-        btn=re.sub(r"\b80 329\b",f"80 {y+24*i}",btn); btn=re.sub(r"\b40 328\b",f"40 {y+24*i-1}",btn)
+        btn=re.sub(r"\b80 329\b",f"80 {y+21*i}",btn); btn=re.sub(r"\b40 328\b",f"40 {y+21*i-1}",btn)
         others=[n for n in names if n!=tab]
         extra="".join(f"hide\\1{n} ;\n\t\t\t\t" for n in ["jkenhanced"]+others)+('uiScript\\1"loadControls" ;\n\t\t\t\t' if any(r[2]=="b" for r in rows) else "")
         btn=re.sub(r"show(\s+)jkenhanced ;",extra+f"show\\1{tab} ;",btn)

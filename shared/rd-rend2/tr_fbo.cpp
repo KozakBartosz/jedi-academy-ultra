@@ -693,6 +693,7 @@ void FBO_Init(void)
 			"_ssrMask", tr.ssrMaskImage->width, tr.ssrMaskImage->height);
 		FBO_Bind(tr.ssrMaskFbo);
 		FBO_AttachTextureImage(tr.ssrMaskImage, 0);
+		FBO_AttachTextureImage(tr.ssrMaterialImage, 1);
 		R_AttachFBOTexturePackedDepthStencil(tr.renderDepthImage->texnum);
 		FBO_SetupDrawBuffers();
 		R_CheckFBO(tr.ssrMaskFbo);

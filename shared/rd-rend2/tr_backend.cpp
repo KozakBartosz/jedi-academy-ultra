@@ -2368,7 +2368,9 @@ static float RB_UpdateWaterCubemap()
 	{
 		int best = 0;
 		float bestDistance = 1e8f;
-		for (int i = 1; i <= tr.numCubemaps; i++)
+		// the ones placed right above water, if the map has any
+		const int first = tr.firstWaterCubemap < tr.numCubemaps ? tr.firstWaterCubemap : 0;
+		for (int i = first + 1; i <= tr.numCubemaps; i++)
 		{
 			const float distance = distanceTo(i);
 			if (distance < bestDistance)
@@ -2426,6 +2428,8 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 	SetViewportAndScissor();
 	const vec4_t noReflection = { 0.0f, 0.0f, 0.0f, -1.0f };
 	qglClearBufferfv(GL_COLOR, 0, noReflection);
+	const vec4_t noMaterial = { 0.0f, 0.0f, 0.0f, 0.0f };
+	qglClearBufferfv(GL_COLOR, 1, noMaterial);
 	backEnd.ssrFill = SSRFILL_MASK;
 	RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
 
@@ -2443,7 +2447,7 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 	qglBlendEquation(GL_FUNC_ADD);
 	backEnd.ssrFill = SSRFILL_NONE;
 
-	const vec4_t parms = { r_ssrStrength->value, 0.0f, (float)r_ssrDebug->integer, 0.0f };
+	const vec4_t parms = { r_ssrStrength->value, 0.0f, (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
 	const gpuFrame_t *frame = backEndData->currentFrame;
 	const float fboWidth = tr.renderFbo->width;
 	const float fboHeight = tr.renderFbo->height;
@@ -2477,6 +2481,7 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 		GL_BindToTMU(cubemaps[i]->image, 3 + i);
 	}
 	GL_BindToTMU(tr.ssrSceneImage, 5);
+	GL_BindToTMU(tr.ssrMaterialImage, 6);
 	GLSL_BindProgram(&tr.ssrShader[0]);
 	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPINFO, cubemapInfo[0]);
 	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPOLDINFO, cubemapInfo[1]);
@@ -2549,8 +2554,9 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr )
 	{
 		// without HDR the target can't take the negative values that need
 		const vec4_t parms = { r_ssrStrength->value,
-			tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f, (float)r_ssrDebug->integer, 0.0f };
+			tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f, (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
 		GL_BindToTMU(tr.ssrSceneImage, 5);
+		GL_BindToTMU(tr.ssrMaterialImage, 6);
 		GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
 		GLSL_BindProgram(&tr.ssrShader[2]);
 		GL_BindToTMU(tr.ssrImage[1], 0);

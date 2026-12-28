@@ -1345,6 +1345,17 @@ static unsigned int RB_CalcShaderVertexAttribs( const shader_t *shader )
 	return vertexAttribs;
 }
 
+// Roughness and metal of a material after r_glossiness and r_metalness
+static void RB_MaterialScale( const shaderStage_t *stage, vec4_t scale )
+{
+	VectorCopy4(stage->specularScale, scale);
+	// specular colour and gloss have their own meaning
+	if (stage->specularType == SPEC_SPECGLOSS)
+		return;
+	scale[0] *= Com_Clamp(0.0f, 1.0f, r_metalness->value);
+	scale[3] /= Q_max(r_glossiness->value, 0.1f);
+}
+
 static shaderProgram_t *SelectShaderProgram( int stageIndex, shaderStage_t *stage, shaderProgram_t *glslShaderGroup, bool useAlphaTestGE192, bool forceRefraction )
 {
 	uint32_t index;
@@ -1853,14 +1864,16 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 		}
 
 		vec4_t normalScale = {
-			pStage->normalScale[0],
-			pStage->normalScale[1],
+			pStage->normalScale[0] * r_normalStrength->value,
+			pStage->normalScale[1] * r_normalStrength->value,
 			backEnd.viewParms.isPortal ? -1.0f : 1.0f,
-			pStage->normalScale[3]
+			pStage->normalScale[3] * r_parallaxDepth->value
 		};
 
 		uniformDataWriter.SetUniformVec4(UNIFORM_NORMALSCALE, normalScale);
-		uniformDataWriter.SetUniformVec4(UNIFORM_SPECULARSCALE, pStage->specularScale);
+		vec4_t specularScale;
+		RB_MaterialScale(pStage, specularScale);
+		uniformDataWriter.SetUniformVec4(UNIFORM_SPECULARSCALE, specularScale);
 		uniformDataWriter.SetUniformFloat(UNIFORM_TEXTURECONTRAST, r_textureContrast->value);
 
 		const float parallaxBias = r_forceParallaxBias->value > 0.0f ? r_forceParallaxBias->value : pStage->parallaxBias;
@@ -2026,7 +2039,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 
 						samplerBindingsWriter.AddStaticImage(cubemap->image, TB_CUBEMAP);
 						samplerBindingsWriter.AddStaticImage(tr.envBrdfImage, TB_ENVBRDFMAP);
-						enableTextures[3] = 1.0f;
+						enableTextures[3] = r_cubeMapStrength->value;
 
 						VectorSubtract(cubemap->origin, backEnd.viewParms.ori.origin, vec);
 						vec[3] = 1.0f;
@@ -2159,7 +2172,22 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 		(float)cutoutType
 	};
 
-	shaderProgram_t *sp = &tr.ssrMaskShader[cutout ? 1 : 0];
+	// normal and roughness maps, if the surface has some
+	const shaderStage_t *material = nullptr;
+	if (!lines && !cutout && r_ssrMaterial->value > 0.0f && input->shader->ssrClass != SSRCLASS_WATER)
+	{
+		for (int i = 0; i < input->numPasses && !material; i++)
+		{
+			const shaderStage_t *stage = input->xstages[i];
+			if (stage && stage->glslShaderGroup == tr.lightallShader &&
+				stage->bundle[0].tcGen == TCGEN_TEXTURE &&
+				stage->specularType != SPEC_SPECGLOSS &&
+				(stage->bundle[TB_NORMALMAP].image[0] || stage->bundle[TB_ORMSMAP].image[0]))
+				material = stage;
+		}
+	}
+
+	shaderProgram_t *sp = &tr.ssrMaskShader[cutout ? 1 : (material ? 2 : 0)];
 	UniformDataWriter uniformDataWriter;
 	uniformDataWriter.Start(sp);
 	uniformDataWriter.SetUniformVec4(UNIFORM_COLOR, color);
@@ -2173,6 +2201,35 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 		uniformDataWriter.SetUniformVec4(UNIFORM_DIFFUSETEXMATRIX, texMatrix);
 		uniformDataWriter.SetUniformVec4(UNIFORM_DIFFUSETEXOFFTURB, texOffTurb);
 		samplerBindingsWriter.AddStaticImage(cutout->bundle[0].image[0], 0);
+	}
+	else if (material)
+	{
+		vec4_t texMatrix;
+		vec4_t texOffTurb;
+		ComputeTexMods((shaderStage_t *)material, TB_DIFFUSEMAP, texMatrix, texOffTurb);
+		uniformDataWriter.SetUniformVec4(UNIFORM_DIFFUSETEXMATRIX, texMatrix);
+		uniformDataWriter.SetUniformVec4(UNIFORM_DIFFUSETEXOFFTURB, texOffTurb);
+
+		const float strength = r_normalStrength->value * Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value);
+		image_t *normalMap = material->bundle[TB_NORMALMAP].image[0];
+		const bool parallax = normalMap && r_parallaxMapping->integer &&
+			(material->glslShaderIndex & LIGHTDEF_USE_PARALLAXMAP);
+		const vec4_t normalScale = {
+			normalMap ? material->normalScale[0] * strength : 0.0f,
+			normalMap ? material->normalScale[1] * strength : 0.0f,
+			1.0f,
+			parallax ? material->normalScale[3] * r_parallaxDepth->value : 0.0f
+		};
+		uniformDataWriter.SetUniformVec4(UNIFORM_NORMALSCALE, normalScale);
+		samplerBindingsWriter.AddStaticImage(normalMap ? normalMap : tr.whiteImage, TB_NORMALMAP);
+
+		// only a normal map: as rough as most things are, ssr.glsl leaves the strength alone then
+		vec4_t specularScale = { 0.0f, 1.0f, 1.0f, 0.42f };
+		image_t *ormsMap = material->bundle[TB_ORMSMAP].image[0];
+		if (ormsMap)
+			RB_MaterialScale(material, specularScale);
+		uniformDataWriter.SetUniformVec4(UNIFORM_SPECULARSCALE, specularScale);
+		samplerBindingsWriter.AddStaticImage(ormsMap ? ormsMap : tr.whiteImage, TB_SPECULARMAP);
 	}
 
 	const UniformBlockBinding uniformBlockBindings[] = {

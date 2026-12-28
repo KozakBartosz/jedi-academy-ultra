@@ -64,6 +64,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_EnvBrdfMap", GLSL_INT, 1 },
 	{ "u_CubeMapOld", GLSL_INT, 1 },
 	{ "u_SceneMap", GLSL_INT, 1 },
+	{ "u_MaterialMap", GLSL_INT, 1 },
 	{ "u_TextureContrast", GLSL_FLOAT, 1 },
 
 	{ "u_ScreenImageMap", GLSL_INT, 1 },
@@ -2318,18 +2319,21 @@ static int GLSL_LoadGPUProgramSSR(
 	Allocator& scratchAlloc )
 {
 	// the alpha test on its own: a discard slows down everything drawn with the program
-	static const char *const maskDefines[] = { "", "#define USE_ALPHA_TEST\n" };
-	for (int i = 0; i < 2; i++)
+	static const char *const maskDefines[] = {
+		"", "#define USE_ALPHA_TEST\n", "#define USE_MATERIAL\n" };
+	for (int i = 0; i < 3; i++)
 	{
 		GLSL_LoadGPUProgramBasicWithDefinitions(
 			builder, scratchAlloc, &tr.ssrMaskShader[i], "ssrmask",
 			fallback_ssrmaskProgram, maskDefines[i],
-			ATTR_POSITION | ATTR_NORMAL | (i ? ATTR_TEXCOORD0 : 0));
+			ATTR_POSITION | ATTR_NORMAL | (i ? ATTR_TEXCOORD0 : 0) | (i == 2 ? ATTR_TANGENT : 0));
 		GLSL_InitUniforms(&tr.ssrMaskShader[i]);
 		if (i)
 		{
 			qglUseProgram(tr.ssrMaskShader[i].program);
 			GLSL_SetUniformInt(&tr.ssrMaskShader[i], UNIFORM_TEXTUREMAP, TB_COLORMAP);
+			GLSL_SetUniformInt(&tr.ssrMaskShader[i], UNIFORM_NORMALMAP, TB_NORMALMAP);
+			GLSL_SetUniformInt(&tr.ssrMaskShader[i], UNIFORM_SPECULARMAP, TB_SPECULARMAP);
 			qglUseProgram(0);
 		}
 		GLSL_FinishGPUShader(&tr.ssrMaskShader[i]);
@@ -2351,6 +2355,7 @@ static int GLSL_LoadGPUProgramSSR(
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAP, 3);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAPOLD, 4);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCENEMAP, 5);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_MATERIALMAP, 6);
 		qglUseProgram(0);
 
 		GLSL_FinishGPUShader(&tr.ssrShader[i]);
@@ -2921,6 +2926,7 @@ void GLSL_ShutdownGPUShaders(void)
 	GLSL_DeleteGPUShader(&tr.ssaoShader);
 	GLSL_DeleteGPUShader(&tr.ssrMaskShader[0]);
 	GLSL_DeleteGPUShader(&tr.ssrMaskShader[1]);
+	GLSL_DeleteGPUShader(&tr.ssrMaskShader[2]);
 	for ( i = 0; i < 3; i++)
 		GLSL_DeleteGPUShader(&tr.ssrShader[i]);
 	for (int i = 0; i < 4; i++)

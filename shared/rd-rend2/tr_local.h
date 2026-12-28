@@ -1474,6 +1474,7 @@ typedef enum
 	UNIFORM_ENVBRDFMAP,
 	UNIFORM_CUBEMAPOLD,
 	UNIFORM_SCENEMAP,
+	UNIFORM_MATERIALMAP,
 	UNIFORM_TEXTURECONTRAST,
 
 	UNIFORM_SCREENIMAGEMAP,
@@ -2599,6 +2600,7 @@ typedef struct trGlobals_s {
 	image_t					*pointShadowArrayImage;
 	image_t                 *screenSsaoImage;
 	image_t                 *ssrMaskImage;
+	image_t                 *ssrMaterialImage;	// roughness, metal and the flat normal, from material maps
 	image_t                 *ssrSceneImage;	// before smoke, flashes and everything else see-through
 	image_t                 *ssrDepthImage;
 	image_t                 *ssrImage[2];
@@ -2675,6 +2677,7 @@ typedef struct trGlobals_s {
 	// what the water mirrors where screen space reflections find nothing, see
 	// R_PlaceWaterCubemaps. Used through cubemaps when r_cubeMapping is off
 	cubemap_t               waterCubemaps[MAX_WATER_CUBEMAPS];
+	int						firstWaterCubemap;	// index of the first one in cubemaps
 	int                     waterCubemap;       // index + 1 of the one in use
 	int                     waterCubemapOld;    // fades out while waterCubemap fades in
 	int                     waterCubemapTime;   // when they changed
@@ -2701,7 +2704,7 @@ typedef struct trGlobals_s {
 	shaderProgram_t tonemapShader[2];
 	shaderProgram_t calclevels4xShader[2];
 	shaderProgram_t ssaoShader;
-	shaderProgram_t ssrMaskShader[2];	// [1]: with alpha test
+	shaderProgram_t ssrMaskShader[3];	// [1]: with alpha test, [2]: with normal and roughness maps
 	shaderProgram_t ssrShader[3];
 	shaderProgram_t gtaoShader[4];
 	shaderProgram_t highpassShader;
@@ -2994,6 +2997,12 @@ extern  cvar_t  *r_aoScaleInfo;
 extern  cvar_t  *r_ssrScale;
 extern  cvar_t  *r_ssrScaleInfo;
 extern  cvar_t  *r_textureContrast;
+extern  cvar_t  *r_parallaxDepth;
+extern  cvar_t  *r_normalStrength;
+extern  cvar_t  *r_glossiness;
+extern  cvar_t  *r_metalness;
+extern  cvar_t  *r_cubeMapStrength;
+extern  cvar_t  *r_ssrMaterial;
 extern  cvar_t  *r_pshadowDist;
 extern  cvar_t  *r_recalcMD3Normals;
 extern  cvar_t  *r_imageUpsample;
