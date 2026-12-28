@@ -31,6 +31,12 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "sys_loadlib.h"
 #include "sys_public.h"
 #include "con_local.h"
+#ifdef __APPLE__
+#include <execinfo.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 
 static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
@@ -231,6 +237,41 @@ static void Sys_ErrorDialog( const char *error )
 		}
 	}
 }
+
+/*
+=================
+Sys_LogEnd
+
+Notes why the game ended or gave up on a level, with the call stack. The signal handler
+shuts down cleanly, so macOS writes no crash report for most signals.
+=================
+*/
+void Sys_LogEnd( const char *reason )
+{
+#ifdef __APPLE__
+	const char *home = getenv( "HOME" );
+	if ( !home )
+		return;
+
+	char path[MAX_OSPATH];
+	snprintf( path, sizeof( path ), "%s/Library/Logs/JediAcademyUltra-crash.txt", home );
+	const int file = open( path, O_WRONLY | O_CREAT | O_APPEND, 0644 );
+	if ( file < 0 )
+		return;
+
+	char text[1200];
+	const time_t now = time( NULL );
+	char date[32];
+	strftime( date, sizeof( date ), "%Y-%m-%d %H:%M:%S", localtime( &now ) );
+	snprintf( text, sizeof( text ), "\n%s %s\n", date, reason );
+	if ( write( file, text, strlen( text ) ) > 0 )
+	{
+		void *stack[64];
+		backtrace_symbols_fd( stack, backtrace( stack, ARRAY_LEN( stack ) ), file );
+	}
+	close( file );
+#endif
+}
 #endif
 
 void NORETURN QDECL Sys_Error( const char *error, ... )
@@ -243,6 +284,7 @@ void NORETURN QDECL Sys_Error( const char *error, ... )
 	va_end (argptr);
 
 	Sys_Print( string );
+	Sys_LogEnd( string );
 
 	// Only print Sys_ErrorDialog for client binary. The dedicated
 	// server binary is meant to be a command line program so you would
@@ -694,6 +736,10 @@ void Sys_SigHandler( int signal )
 	else
 	{
 		signalcaught = qtrue;
+#ifdef __APPLE__
+		if( signal != SIGTERM && signal != SIGINT && signal != SIGHUP )
+			Sys_LogEnd( va( "signal %d", signal ) );
+#endif
 		//VM_Forced_Unload_Start();
 #ifndef DEDICATED
 		CL_Shutdown();

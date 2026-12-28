@@ -821,6 +821,10 @@ IN_ProcessEvents
 ===============
 */
 void SNDDMA_Activate( qboolean activate );
+#ifdef __APPLE__
+static Uint32 commandUp = 0;	// when Command was last let go
+#endif
+
 static void IN_ProcessEvents( void )
 {
 	SDL_Event e;
@@ -849,6 +853,10 @@ static void IN_ProcessEvents( void )
 
 			case SDL_KEYUP:
 				key = IN_TranslateSDLToJKKey( &e.key.keysym, qfalse );
+#ifdef __APPLE__
+				if ( e.key.keysym.sym == SDLK_LGUI || e.key.keysym.sym == SDLK_RGUI )
+					commandUp = SDL_GetTicks();
+#endif
 				if( key != A_NULL )
 					Sys_QueEvent( 0, SE_KEY, key, qfalse, 0, NULL );
 
@@ -925,9 +933,12 @@ static void IN_ProcessEvents( void )
 #ifdef __APPLE__
 				// Command is a game key, so Cmd+W and Cmd+Q must not close the game while playing.
 				// They still work in the menus.
-				if ( ( SDL_GetModState() & KMOD_GUI ) && cls.state == CA_ACTIVE && !Key_GetCatcher() )
+				// It may be up again already when this event gets here.
+				if ( ( ( SDL_GetModState() & KMOD_GUI ) || ( commandUp && SDL_GetTicks() - commandUp < 500 ) ) &&
+					( cls.state == CA_ACTIVE || cls.state == CA_CINEMATIC ) && !Key_GetCatcher() )
 					break;
 #endif
+				Sys_LogEnd( "window closed" );
 				Cbuf_ExecuteText(EXEC_NOW, "quit Closed window\n");
 				break;
 

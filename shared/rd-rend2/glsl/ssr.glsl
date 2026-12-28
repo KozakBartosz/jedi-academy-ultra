@@ -74,6 +74,14 @@ vec3 Material(vec2 uv, out vec2 flatNormal)
 	return vec3(fract(m.x * 2.0), m.x > 0.5 ? 1.0 : 0.0, 1.0);
 }
 
+// 1: smooth enough to be a mirror. Bare metal still is one where paint or stone only shines:
+// doors and panels are around 0.25. The slider for the relief is not meant to weaken it.
+float Mirror(vec3 material)
+{
+	vec2 range = material.y > 0.5 ? vec2(0.25, 0.55) : vec2(0.12, 0.40);
+	return material.z * min(u_Color.w * 2.0, 1.0) * (1.0 - smoothstep(range.x, range.y, material.x));
+}
+
 bool IsCrystal(vec2 uv)
 {
 	ivec2 size = textureSize(u_MaterialMap, 0);
@@ -148,8 +156,30 @@ vec3 Noise(ivec2 p)
 	return (vec3(u * 5 + v, v * 5 + u, w * 5 + u) + 0.5) / 25.0;
 }
 
+vec3 ScenePosition(vec2 uv)
+{
+	vec2 ndc = uv * 2.0 - 1.0;
+	return (u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) / u_ViewInfo.y * LinearDepth(SceneDepth(uv));
+}
+
+// Does the ray come from behind what the screen shows there? A window mirrors the outer side
+// of its frame, and the screen only has the inner one: pieces of it lay on the glass like cards.
+bool BackSide(vec2 uv, vec3 dir)
+{
+	vec2 texel = 1.0 / (vec2(textureSize(u_ScreenDepthMap, 0)) * u_NormalScale.xy);
+	vec3 c = ScenePosition(uv);
+	vec3 r = ScenePosition(uv + vec2(texel.x, 0.0)) - c;
+	vec3 l = c - ScenePosition(uv - vec2(texel.x, 0.0));
+	vec3 u = ScenePosition(uv + vec2(0.0, texel.y)) - c;
+	vec3 d = c - ScenePosition(uv - vec2(0.0, texel.y));
+	vec3 n = cross(dot(r, r) < dot(l, l) ? r : l, dot(u, u) < dot(d, d) ? u : d);
+	if (dot(n, c) > 0.0)
+		n = -n;
+	return dot(n, dir) > 0.05 * length(n);
+}
+
 // returns how much the result in hitUV can be trusted
-float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLength, int numSteps, float noise, out vec2 hitUV)
+float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLength, int numSteps, float noise, bool glass, out vec2 hitUV)
 {
 	hitUV = vec2(0.0);
 	vec3 start = relPos + normal * (0.25 + pixelDepth * 0.002);
@@ -260,9 +290,14 @@ float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLengt
 		float rayZ = LinearDepth(p.z);
 		float gap = rayZ - LinearDepth(SceneDepth(p.xy));
 		weight *= 1.0 - smoothstep(4.0 + rayZ * 0.01, 10.0 + rayZ * 0.03, gap);
+		if (glass && BackSide(p.xy, dir))
+			return 0.0;
 	}
 	else
 	{
+		// the sky the screen shows there is on the other side of the window
+		if (glass)
+			return 0.0;
 		// the ray flew off into the sky
 		vec3 p = p0 + delta * tMax;
 		hitUV = p.xy;
@@ -426,7 +461,7 @@ void main()
 	vec3 material = Material(var_TexCoords, flatNormal);
 	float follow = material.z * u_Color.w;
 	// smooth enough to be a mirror
-	float mirror = follow * (surfaceClass > 0.5 ? 1.0 - smoothstep(0.12, 0.40, material.x) : 0.0);
+	float mirror = surfaceClass > 0.5 ? Mirror(material) : 0.0;
 	vec3 flatDir = reflect(viewDir, material.z > 0.5 ? DecodeNormal(flatNormal) : normal);
 	// concrete and stone slabs people walk on, tr_shader.cpp marks them by their reflectivity:
 	// worn smooth, they mirror what stands on them instead of only catching some light
@@ -473,7 +508,9 @@ void main()
 		vec3 t = normalize(cross(normal, abs(normal.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
 		vec3 b = cross(normal, t);
 		normal = normalize(normal + (t * cos(a) + b * sin(a)) * r * (ground ? 0.10 : (rough ? mix(wet ? 0.04 : 0.07, 0.020, slab) : 0.035)) *
-			mix(1.0, clamp((material.x - 0.06) / 0.36, 0.0, 2.0), follow));
+			mix(1.0, clamp((material.x - 0.06) / 0.36, 0.0, 2.0), follow) *
+			// a thin bright saber blade would break up into single dots
+			(1.0 - 0.9 * mirror));
 	}
 
 	vec3 dir = reflect(viewDir, normal);
@@ -487,9 +524,9 @@ void main()
 	vec2 hitUV;
 	if (fresnel * reflectivity * gain * u_Color.x < 0.004)
 		return;
-	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 ? 24 : NUM_STEPS, noise.z, hitUV);
+	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 ? 24 : NUM_STEPS, noise.z, glass && !crystal, hitUV);
 	vec3 color;
-	if (((surfaceClass > 0.5 && surfaceClass < 1.5 && !crystal) || slab > 0.5) && weight > 0.0)
+	if (((surfaceClass > 0.5 && surfaceClass < 1.5 && !crystal) || slab > 0.5 || mirror > 0.3) && weight > 0.0)
 		color = PolishedColor(hitUV, relPos, noise, (glass ? 0.3 : 1.0) * mix(1.0, clamp((material.x - 0.06) / 0.36, 0.0, 1.5), follow));
 	else
 		color = min(textureLod(u_TextureMap, ToTexture(hitUV), 0.0).rgb, vec3(8.0));
@@ -655,7 +692,7 @@ void main()
 	{
 		float shine = mix(1.0, clamp(exp2((0.42 - material.x) * 3.5), 0.2, 1.9), follow);
 		// a mirror already is as strong as it should be
-		shine = mix(shine, 1.0, follow * (1.0 - smoothstep(0.12, 0.40, material.x)));
+		shine = mix(shine, 1.0, Mirror(material));
 		out_Color *= min(shine, 0.97 / max(out_Color.a, 0.001));
 	}
 
@@ -703,7 +740,7 @@ void main()
 			float detail = (own + 0.002) / (around + 0.002);
 			detail = surfaceClass > 2.5 ? clamp(detail, 0.45, 1.7) : clamp(sqrt(detail), 0.65, 1.25);
 			// a mirror shows the room, not its own texture
-			out_Color.rgb *= mix(detail, 1.0, 0.8 * follow * (1.0 - smoothstep(0.12, 0.40, material.x)));
+			out_Color.rgb *= mix(detail, 1.0, 0.8 * Mirror(material));
 		}
 	}
 

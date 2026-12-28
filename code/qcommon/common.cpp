@@ -319,6 +319,7 @@ void NORETURN QDECL Com_Error( int code, const char *fmt, ... ) {
 	if ( code != ERR_DISCONNECT ) {
 		Cvar_Get("com_errorMessage", "", CVAR_ROM);	//give com_errorMessage a default so it won't come back to life after a resetDefaults
 		Cvar_Set("com_errorMessage", com_errorMessage);
+		Sys_LogEnd( com_errorMessage );
 	}
 
 	SG_Shutdown();	// close any file pointers

@@ -2287,7 +2287,17 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 
 	RB_FillDrawCommand(item.draw, GL_TRIANGLES, 1, input);
 
-	RB_AddDrawItem(backEndData->currentPass, RB_CreateSortKey(item, 0, mark ? 2 : 1), item);
+	// The mask pass writes no depth, so the last surface wins: what is seen through water or
+	// glass has to come first, or it wipes out their reflections. Scorch marks lie on walls
+	// and glass, but water covers them.
+	int layer = 1;
+	if (mark)
+		layer = 3;
+	else if (RB_IsWater(input->shader))
+		layer = 4;
+	else if (input->shader->sort > SS_OPAQUE && !cutout)
+		layer = 2;
+	RB_AddDrawItem(backEndData->currentPass, RB_CreateSortKey(item, 0, layer), item);
 }
 
 /*
