@@ -1025,7 +1025,8 @@ enum ssrClass_t
 	SSRCLASS_COUNT,
 
 	SSRCLASS_LINES = 9,	// not a surface, see SSRFILL_LINES
-	SSRCLASS_MARK = 10	// scorch marks and other decals, only noted in the mask
+	SSRCLASS_MARK = 10,	// scorch marks and other decals, only noted in the mask
+	SSRCLASS_SABER = 11	// blades, their glow and trail in front of the scene, only noted in the mask
 };
 
 enum ssrFill_t
@@ -1041,6 +1042,7 @@ enum ssrFill_t
 struct shader_s;
 AlphaTestType R_SSRCutout( const struct shader_s *sh, const shaderStage_t *stage );
 shaderStage_t *R_SSRMarkStage( const struct shader_s *sh );
+bool R_SSRSaber( const struct shader_s *sh );
 
 typedef struct shader_s {
 	char		name[MAX_QPATH];		// game path, including extension

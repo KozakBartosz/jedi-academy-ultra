@@ -2159,14 +2159,15 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 	// grates: the holes do not reflect
 	shaderStage_t *cutout = nullptr;
 	AlphaTestType cutoutType = ALPHA_TEST_NONE;
-	const bool mark = !lines && input->shader->ssrReflectivity <= 0.0f;
+	const bool saber = !lines && R_SSRSaber(input->shader);
+	const bool mark = !lines && !saber && input->shader->ssrReflectivity <= 0.0f;
 	if (mark)
 	{
 		cutout = R_SSRMarkStage(input->shader);
 		if (!cutout)
 			return;
 	}
-	for (int i = 0; i < input->numPasses && !lines && !cutout; i++)
+	for (int i = 0; i < input->numPasses && !lines && !saber && !cutout; i++)
 	{
 		if (!input->xstages[i])
 			continue;
@@ -2185,10 +2186,10 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 	}
 	if (lines && !cutout)
 		return;
-	const bool crystal = !lines && !mark && !cutout && input->shader->ssrClass == SSRCLASS_POLISHED &&
+	const bool crystal = !lines && !mark && !saber && !cutout && input->shader->ssrClass == SSRCLASS_POLISHED &&
 		input->shader->sort > SS_OPAQUE && Q_stristr(input->shader->name, "crystal");
 	const vec4_t color = {
-		lines ? (float)SSRCLASS_LINES : (mark ? (float)SSRCLASS_MARK : (float)input->shader->ssrClass),
+		lines ? (float)SSRCLASS_LINES : (mark ? (float)SSRCLASS_MARK : (saber ? (float)SSRCLASS_SABER : (float)input->shader->ssrClass)),
 		lines ? (additive ? 1.0f : 0.0f) : input->shader->ssrReflectivity * r_ssrSurface[input->shader->ssrClass]->value,
 		lines ? SSR_LINE_WIDEN : fmodf(backEnd.refdef.floatTime, 3600.0f),
 		crystal ? -1.0f : (float)cutoutType
@@ -2196,7 +2197,7 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 
 	// normal and roughness maps, if the surface has some
 	const shaderStage_t *material = nullptr;
-	if (!lines && !cutout && r_ssrMaterial->value > 0.0f && input->shader->ssrClass != SSRCLASS_WATER)
+	if (!lines && !saber && !cutout && r_ssrMaterial->value > 0.0f && input->shader->ssrClass != SSRCLASS_WATER)
 	{
 		for (int i = 0; i < input->numPasses && !material; i++)
 		{
@@ -2267,6 +2268,13 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 		item.renderState.stateBits = GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
 		item.renderState.cullType = CT_TWO_SIDED;
 	}
+	else if (saber)
+	{
+		// only the material's z, the mask itself stays. The masks for single channels would
+		// not do: GL_State turns all of them off as soon as one is set
+		item.renderState.stateBits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_COLORMASK_BUF1;
+		item.renderState.cullType = CT_TWO_SIDED;
+	}
 	else
 	{
 		item.renderState.stateBits = GLS_POLYGON_OFFSET_FILL;
@@ -2291,7 +2299,9 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 	// glass has to come first, or it wipes out their reflections. Scorch marks lie on walls
 	// and glass, but water covers them.
 	int layer = 1;
-	if (mark)
+	if (saber)
+		layer = 5;
+	else if (mark)
 		layer = 3;
 	else if (RB_IsWater(input->shader))
 		layer = 4;

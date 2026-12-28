@@ -86,7 +86,7 @@ uniform vec4 u_SpecularScale;       // metal, specular, occlusion, roughness
 
 out vec4 out_Color;
 // x: 0 without material maps, otherwise roughness, plus 0.5 for metal. y, w: the flat normal.
-// z: 1 for crystals. Scorch marks write only there
+// z: 1 for crystals, little by little more up to 0.4 where a saber is in front. Scorch marks write only there
 out vec4 out_Glow;
 
 vec2 OctWrap(vec2 v)
@@ -148,6 +148,12 @@ vec2 RippleSlope(vec2 p, float t)
 void main()
 {
 	out_Glow = vec4(0.0);
+	if (u_Color.x > 10.5)
+	{
+		out_Color = vec4(0.0);
+		out_Glow.z = 0.03;
+		return;
+	}
 #if defined(USE_ALPHA_TEST)
 	if (u_Color.x > 9.5)
 	{

@@ -1448,7 +1448,7 @@ static void RB_SubmitDrawSurfsForSSR(
 		else if (surfaceType != SF_FACE && surfaceType != SF_GRID &&
 				surfaceType != SF_TRIANGLES && surfaceType != SF_VBO_MESH &&
 				surfaceType != SF_MDV && surfaceType != SF_VBO_MDVMESH &&
-				surfaceType != SF_POLY)
+				surfaceType != SF_POLY && surfaceType != SF_ENTITY)
 		{
 			continue;
 		}
@@ -1467,7 +1467,8 @@ static void RB_SubmitDrawSurfsForSSR(
 				!Q_stristr(shader->name, "saber"))
 				continue;
 		}
-		else if (surfaceType == SF_POLY ? !R_SSRMarkStage(shader) : shader->ssrReflectivity <= 0.0f)
+		else if (surfaceType == SF_ENTITY ? !R_SSRSaber(shader) :
+			(surfaceType == SF_POLY ? !R_SSRMarkStage(shader) && !R_SSRSaber(shader) : shader->ssrReflectivity <= 0.0f))
 		{
 			continue;
 		}

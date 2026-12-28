@@ -107,6 +107,17 @@ uniform vec4 u_CubeMapOldInfo;
 #define NUM_STEPS 40
 #define NUM_REFINE 5
 
+// What a ray sees there. Blades, their glow and trail are drawn in front of the scene, the
+// surface behind them does not look like that: every swing swept through all reflections.
+// Only a ray that really hits a blade (saber) gets to see it.
+vec3 SeenColor(vec2 uv, bool saber)
+{
+	vec2 at = ToTexture(uv);
+	ivec2 size = textureSize(u_MaterialMap, 0);
+	float z = texelFetch(u_MaterialMap, clamp(ivec2(at * vec2(size)), ivec2(0), size - 1), 0).z;
+	return !saber && z > 0.01 && z < 0.5 ? textureLod(u_SceneMap, at, 0.0).rgb : textureLod(u_TextureMap, at, 0.0).rgb;
+}
+
 float LinearDepth(float d)
 {
 	return u_ViewInfo.y / mix(u_ViewInfo.x, 1.0, d);
@@ -186,9 +197,10 @@ bool BackSide(vec2 uv, vec3 dir)
 }
 
 // returns how much the result in hitUV can be trusted
-float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLength, int numSteps, float noise, bool glass, out vec2 hitUV)
+float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLength, int numSteps, float noise, bool glass, out vec2 hitUV, out bool blade)
 {
 	hitUV = vec2(0.0);
+	blade = false;
 	vec3 start = relPos + normal * (0.25 + pixelDepth * 0.002);
 	vec3 forward = u_ViewForward / u_ViewInfo.y;
 
@@ -232,7 +244,6 @@ float Trace(vec3 relPos, float pixelDepth, vec3 normal, vec3 dir, float rayLengt
 	float tPrev = 0.0;
 	float t = 0.0;
 	bool hit = false;
-	bool blade = false;
 	for (int i = 0; i < numSteps; i++)
 	{
 		// denser near the surface
@@ -379,7 +390,7 @@ vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir, floa
 // A polished floor is no mirror: the further away the reflected thing, the wider the
 // area it is averaged over. Otherwise every thin bright edge on a wall becomes a long
 // sharp line across the floor.
-vec3 PolishedColor(vec2 hitUV, vec3 relPos, vec3 noise, float blur)
+vec3 PolishedColor(vec2 hitUV, vec3 relPos, vec3 noise, float blur, bool saber)
 {
 	vec2 size = vec2(textureSize(u_TextureMap, 0));
 	float hitDepth = LinearDepth(SceneDepth(hitUV));
@@ -394,7 +405,7 @@ vec3 PolishedColor(vec2 hitUV, vec3 relPos, vec3 noise, float blur)
 	{
 		float a = (float(i) + noise.x) * 2.3999632;
 		vec2 uv = hitUV + vec2(cos(a), sin(a)) * sqrt((float(i) + noise.y) / 16.0) * scale;
-		vec3 c = textureLod(u_TextureMap, ToTexture(uv), 0.0).rgb;
+		vec3 c = SeenColor(uv, saber);
 		// small lights must not outshine everything around them
 		float w = 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722)));
 		sum += c * w;
@@ -428,7 +439,7 @@ vec3 WaterSurroundings(vec3 worldPos, vec3 dir)
 	for (int i = 0; i < 8; i++)
 	{
 		vec2 uv = vec2(0.08 + 0.28 * float(i & 3), i < 4 ? 0.95 : 0.80);
-		sum += min(textureLod(u_TextureMap, ToTexture(uv), 0.0).rgb, vec3(1.0));
+		sum += min(SeenColor(uv, false), vec3(1.0));
 	}
 	return sum / 8.0;
 }
@@ -531,14 +542,15 @@ void main()
 	float gain = surfaceClass < 0.5 ? 3.0 : (ground ? 0.35 : (rough ? (wet ? 4.5 : 3.0) : (object ? 2.0 : (textured ? 1.3 : (glass ? 2.5 : 1.0)))));
 
 	vec2 hitUV;
+	bool saber;
 	if (fresnel * reflectivity * gain * u_Color.x < 0.004)
 		return;
-	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 && mirror < 0.3 ? 24 : NUM_STEPS, noise.z, glass && !crystal, hitUV);
+	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 && mirror < 0.3 ? 24 : NUM_STEPS, noise.z, glass && !crystal, hitUV, saber);
 	vec3 color;
 	if (((surfaceClass > 0.5 && surfaceClass < 1.5 && !crystal) || slab > 0.5 || mirror > 0.3) && weight > 0.0)
-		color = PolishedColor(hitUV, relPos, noise, (glass ? 0.3 : 1.0) * mix(1.0, clamp((material.x - 0.06) / 0.36, 0.0, 1.5), follow));
+		color = PolishedColor(hitUV, relPos, noise, (glass ? 0.3 : 1.0) * mix(1.0, clamp((material.x - 0.06) / 0.36, 0.0, 1.5), follow), saber);
 	else
-		color = min(textureLod(u_TextureMap, ToTexture(hitUV), 0.0).rgb, vec3(8.0));
+		color = min(SeenColor(hitUV, saber), vec3(8.0));
 
 	float hit = weight;
 	vec3 hitColor = color;

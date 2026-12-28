@@ -4132,6 +4132,13 @@ shaderStage_t *R_SSRMarkStage( const shader_t *sh )
 	return nullptr;
 }
 
+// Blades, glow and trails of sabers. They hang in front of the scene without any depth
+bool R_SSRSaber( const shader_t *sh )
+{
+	return sh->sort > SS_OPAQUE &&
+		(!Q_stricmpn(sh->name, "SFX_Sabers/", 11) || !Q_stricmpn(sh->name, "gfx/effects/sabers/", 19));
+}
+
 static bool R_ShaderNameHas( const char *const *words )
 {
 	for (; *words; words++)
