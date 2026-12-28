@@ -16,6 +16,7 @@ Nie pisać własnego coopa i nie przenosić fabuły do multiplayera, bo tam skry
 - Od początku wszyscy mają wszystkie bronie, pełna amunicja na starcie mapy. Bez ekranu wyposażenia.
 - Ekrany wyboru miecza w Akademii pominięte, scenki zostają.
 - Jeden punkt Mocy za misję dla każdego, wydawany w menu w dowolnej chwili.
+- **Powalenie zamiast śmierci:** komu skończy się życie, ten pada na ziemię i może tylko powoli się czołgać i rozglądać. Kolega podchodzi i przytrzymuje E, żeby go podnieść. Przegrana jest dopiero, gdy leżą wszyscy, wtedy wczytuje się ostatni zapis.
 - Scenki widzą wszyscy, pomija je tylko host. W scenkach występuje jeden Jaden, z wyglądem hosta.
 - Po misji krótkie statystyki, odliczanie i następna mapa.
 - Wybór na Taspirze i oba zakończenia bez zmian.
@@ -87,6 +88,18 @@ Dodać:
 
 ### 5. Gra na trzy osoby
 Imiona i życie nad kolegami, wrogowie skalowani do liczby graczy, przełącznik `g_coopFriendlyFire`, nowe Moce w menu, polskie napisy.
+
+#### Powalenie i podnoszenie
+JACoop ma już (`g_coop.cpp`, `cg_coop.cpp`): leżenie, podnoszenie z paskiem postępu, oznaczenie leżącego kolegi, brak obrażeń w trakcie leżenia, ratunek po upadku w przepaść i przegraną drużyny z powrotem do zapisu. Przytrzymanie klawisza „użyj” działa tam obok osobnego klawisza podnoszenia.
+
+Do zmiany:
+- **Czołganie.** W JACoop leżący nie może się ruszać. Dodać powolny ruch po ziemi, bez skoku, walki i Mocy, z niskim obrysem postaci. Ruch liczyć tak samo u hosta i gościa, żeby nie szarpało. Czołgający się nie może spaść w przepaść ani uruchamiać przejścia na następną mapę.
+- **Animacja.** W `anims.h` nie ma animacji czołgania. Najpierw spróbować spowolnionego `BOTH_SWIMFORWARD` przy ziemi, a jeśli wygląda źle, zrobić własną.
+- **Bez wykrwawiania.** JACoop po 60 s zabija leżącego i odradza go po 10 s obok drużyny. U nas leży, aż ktoś go podniesie. Usunąć też poddanie się skokiem.
+- **Klawisz E.** Wystarczy „użyj”, ale przy leżącym koledze podnoszenie ma pierwszeństwo przed drzwiami i przyciskami.
+- Na start: podnoszenie 3 s, zasięg jak w JACoop, 40% życia po wstaniu. Puszczenie E lub trafienie ratującego przerywa podnoszenie.
+
+Sprawdzić: leżący w windzie, przy zamykających się drzwiach, w pojeździe, w scence i przy zmianie mapy (tam wszyscy wstają automatycznie) oraz jednoczesne powalenie całej trójki.
 
 ### 6. Paczka i pełne przejście
 - Jedna paczka, sprawdzanie zgodności wersji. UDP 29070: sieć lokalna, VPN (np. ZeroTier) albo otwarty port.
