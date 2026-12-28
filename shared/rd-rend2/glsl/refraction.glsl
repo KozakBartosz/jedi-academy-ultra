@@ -448,7 +448,6 @@ uniform sampler2D u_TextureMap;
 uniform sampler2D u_LevelsMap;
 uniform sampler2D u_ScreenDepthMap;
 uniform vec4 u_Color;
-uniform vec2 u_AutoExposureMinMax;
 uniform vec3 u_ToneMinAvgMaxLinear;
 
 #if defined(USE_ALPHA_TEST)
@@ -529,11 +528,8 @@ void main()
 #endif
 
 #if defined(USE_TONEMAPPING)
-	vec3 minAvgMax = texture(u_LevelsMap, texG).rgb;
-	vec3 logMinAvgMaxLum = clamp(minAvgMax * 20.0 - 10.0, -u_AutoExposureMinMax.y, -u_AutoExposureMinMax.x);
-	float avgLum = exp2(logMinAvgMaxLum.y);
-
-	color.rgb *= u_ToneMinAvgMaxLinear.y / avgLum;
+	// see ADAPT in calclevels4x.glsl
+	color.rgb *= exp2(texture(u_LevelsMap, vec2(0.5)).r * 8.0 - 4.0);
 	color.rgb = max(vec3(0.0), color.rgb - vec3(u_ToneMinAvgMaxLinear.x));
 
 	vec3 fWhite = 1.0 / FilmicTonemap(vec3(u_ToneMinAvgMaxLinear.z - u_ToneMinAvgMaxLinear.x));

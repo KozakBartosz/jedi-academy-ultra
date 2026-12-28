@@ -11,6 +11,7 @@ void main()
 /*[Fragment]*/
 // What is bright enough to glow: lamps, windows, sabers and shots
 uniform sampler2D u_ScreenImageMap;
+uniform sampler2D u_LevelsMap;    // exposure, see ADAPT in calclevels4x.glsl
 uniform float u_BloomStrength;
 
 in vec2 var_ScreenTex;
@@ -20,6 +21,8 @@ out vec4 out_Color;
 void main()
 {
 	vec3 color = max(textureLod(u_ScreenImageMap, var_ScreenTex, 0.0).rgb, vec3(0.0));
+	// what looks bright to eyes used to the place
+	color *= exp2(texture(u_LevelsMap, vec2(0.5)).r * 8.0 - 4.0);
 	float brightness = max(color.r, max(color.g, color.b));
 
 	// starts softly, so nothing pops in and out

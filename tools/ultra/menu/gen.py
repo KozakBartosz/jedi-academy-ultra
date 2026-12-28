@@ -30,6 +30,7 @@ MATERIAL=[
 ("Light in the Air:","Lamps, windows, the sun and lightsabers light up the air. Zero turns it off.","s","r_airLight","1 0 2"),
 ("Bounced Light:","Walls and floors throw their colour on what is next to them. Zero turns it off.","s","r_gi","1 0 2"),
 ("Glow:","Soft glow around lamps, lightsabers and lasers. Zero turns it off.","s","r_bloom","1 0 2"),
+("Eye Adaptation:","Bright places get darker and dark ones brighter after a moment, like for real eyes. Zero turns it off.","s","r_autoExposure","1 0 2"),
 ("Smooth Picture:","Smooth edges and less flicker, made from several frames (TAA).","m","r_taa",OFF),
 ("Parallax Mapping:","Gives stone, bricks and panels real depth.","m","r_parallaxMapping",OFF),
 ("Parallax Depth:","How deep the gaps between stones look. The middle is the original.","s","r_parallaxDepth","1 0 2"),

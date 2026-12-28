@@ -2242,13 +2242,15 @@ static int GLSL_LoadGPUProgramCalcLuminanceLevel(
 	char extradefines[1200];
 	const GPUProgramDesc *programDesc =
 		LoadProgramSource("calclevels4x", allocator, fallback_calclevels4xProgram);
-	for ( int i = 0; i < 2; i++ )
+	for ( int i = 0; i < 3; i++ )
 	{
 		const uint32_t attribs = ATTR_POSITION | ATTR_TEXCOORD0;
 		extradefines[0] = '\0';
 
-		if (!i)
+		if (i == 0)
 			Q_strcat(extradefines, sizeof(extradefines), "#define FIRST_PASS\n");
+		else if (i == 2)
+			Q_strcat(extradefines, sizeof(extradefines), "#define ADAPT\n");
 
 		if (!GLSL_LoadGPUShader(builder, &tr.calclevels4xShader[i], "calclevels4x", attribs,
 				NO_XFB_VARS, extradefines, *programDesc))
@@ -2260,6 +2262,7 @@ static int GLSL_LoadGPUProgramCalcLuminanceLevel(
 
 		qglUseProgram(tr.calclevels4xShader[i].program);
 		GLSL_SetUniformInt(&tr.calclevels4xShader[i], UNIFORM_TEXTUREMAP, TB_DIFFUSEMAP);
+		GLSL_SetUniformInt(&tr.calclevels4xShader[i], UNIFORM_LEVELSMAP, TB_LEVELSMAP);
 		qglUseProgram(0);
 
 		GLSL_FinishGPUShader(&tr.calclevels4xShader[i]);
@@ -2285,6 +2288,7 @@ static int GLSL_LoadGPUProgramHighPass(
 
 	qglUseProgram(tr.highpassShader.program);
 	GLSL_SetUniformInt(&tr.highpassShader, UNIFORM_SCREENIMAGEMAP, TB_COLORMAP);
+	GLSL_SetUniformInt(&tr.highpassShader, UNIFORM_LEVELSMAP, TB_LEVELSMAP);
 	qglUseProgram(0);
 
 	GLSL_FinishGPUShader(&tr.highpassShader);

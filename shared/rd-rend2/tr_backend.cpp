@@ -3907,6 +3907,8 @@ const void *RB_PostProcess(const void *data)
 
 			GLSL_BindProgram(&tr.highpassShader);
 			GL_BindToTMU(tr.renderImage, 0);
+			GL_BindToTMU(r_hdr->integer && r_toneMap->integer && r_autoExposure->value > 0.0f ?
+				tr.calcLevelsImage[tr.currentLevels] : tr.fixedLevelsImage, TB_LEVELSMAP);
 			GLSL_SetUniformFloat(&tr.highpassShader, UNIFORM_BLOOMSTRENGTH, Com_Clamp(0.0f, 2.0f, r_bloom->value) * 0.4f);
 
 			// Draw fullscreen triangle
@@ -3990,7 +3992,7 @@ const void *RB_PostProcess(const void *data)
 	{
 		if (r_hdr->integer && (r_toneMap->integer || r_forceToneMap->integer))
 		{
-			autoExposure = (qboolean)(r_autoExposure->integer || r_forceAutoExposure->integer);
+			autoExposure = (qboolean)(r_autoExposure->value > 0.0f || r_forceAutoExposure->integer);
 			RB_ToneMap(srcFbo, srcBox, NULL, dstBox, autoExposure);
 		}
 		else if (r_smaa->integer == 1)

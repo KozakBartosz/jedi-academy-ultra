@@ -32,7 +32,7 @@ void RB_ToneMap(FBO_t *hdrFbo, vec4i_t hdrBox, FBO_t *ldrFbo, vec4i_t ldrBox, in
 	{
 		if (lastFrameCount == 0 || tr.frameCount < lastFrameCount || tr.frameCount - lastFrameCount > 5)
 		{
-			// determine average log luminance
+			// determine the average brightness
 			FBO_t *srcFbo, *dstFbo, *tmp;
 			int size = 256;
 
@@ -63,15 +63,23 @@ void RB_ToneMap(FBO_t *hdrFbo, vec4i_t hdrBox, FBO_t *ldrFbo, vec4i_t ldrBox, in
 			}
 		}
 
-		// blend with old log luminance for gradual change
-		VectorSet4(srcBox, 0, 0, 0, 0);
-
-		color[0] =
-		color[1] =
-		color[2] = 1.0f;
-
-		color[3] = Com_Clamp(0.0f, 1.0f, 0.001f * backEnd.refdef.frameTime);
-		FBO_Blit(tr.targetLevelsFbo, srcBox, NULL, tr.calcLevelsFbo, NULL,  NULL, color, GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
+		// move the exposure towards what the new brightness needs, at once in a new place
+		static const world_t *lastWorld = nullptr;
+		static int newWorldTime = 0;
+		const int now = ri.Milliseconds();
+		if (tr.world != lastWorld)
+		{
+			lastWorld = tr.world;
+			newWorldTime = now;
+		}
+		VectorSet4(color,
+			0.001f * Com_Clampi(0, 200, backEnd.refdef.frameTime),
+			r_forceAutoExposure->integer ? 1.0f : Com_Clamp(0.0f, 2.0f, r_autoExposure->value),
+			now - newWorldTime < 700 ? 1.0f : 0.0f,
+			0.0f);
+		GL_BindToTMU(tr.calcLevelsImage[tr.currentLevels], TB_LEVELSMAP);
+		tr.currentLevels ^= 1;
+		FBO_Blit(tr.targetLevelsFbo, NULL, NULL, tr.calcLevelsFbo[tr.currentLevels], NULL, &tr.calclevels4xShader[2], color, 0);
 	}
 
 	// tonemap
@@ -81,7 +89,7 @@ void RB_ToneMap(FBO_t *hdrFbo, vec4i_t hdrBox, FBO_t *ldrFbo, vec4i_t ldrBox, in
 	color[3] = 1.0f;
 
 	if (autoExposure)
-		GL_BindToTMU(tr.calcLevelsImage,  TB_LEVELSMAP);
+		GL_BindToTMU(tr.calcLevelsImage[tr.currentLevels], TB_LEVELSMAP);
 	else
 		GL_BindToTMU(tr.fixedLevelsImage, TB_LEVELSMAP);
 

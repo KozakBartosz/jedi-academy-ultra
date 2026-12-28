@@ -651,16 +651,17 @@ void FBO_Init(void)
 		R_CheckFBO(tr.textureScratchFbo[i]);
 	}
 
+	for (i = 0; i < 2; i++)
 	{
-		tr.calcLevelsFbo = FBO_Create(
-			"_calclevels", tr.calcLevelsImage->width,
-			tr.calcLevelsImage->height);
+		tr.calcLevelsFbo[i] = FBO_Create(
+			va("_calclevels%d", i), tr.calcLevelsImage[i]->width,
+			tr.calcLevelsImage[i]->height);
 
-		FBO_Bind(tr.calcLevelsFbo);
-		FBO_AttachTextureImage(tr.calcLevelsImage, 0);
+		FBO_Bind(tr.calcLevelsFbo[i]);
+		FBO_AttachTextureImage(tr.calcLevelsImage[i], 0);
 		FBO_SetupDrawBuffers();
 
-		R_CheckFBO(tr.calcLevelsFbo);
+		R_CheckFBO(tr.calcLevelsFbo[i]);
 	}
 
 	{

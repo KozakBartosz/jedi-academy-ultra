@@ -4674,8 +4674,9 @@ void RE_LoadWorldMap( const char *name ) {
 	VectorNormalize(tr.sunDirection);
 
 	// set default autoexposure settings
-	tr.autoExposureMinMax[0] = -3.0f;
-	tr.autoExposureMinMax[1] = 1.0f;
+	// exposure from -1.4 to +0.3 stops, see ADAPT in calclevels4x.glsl
+	tr.autoExposureMinMax[0] = -0.4f;
+	tr.autoExposureMinMax[1] = 1.3f;
 
 	// set default tone mapping settings
 	tr.toneMinAvgMaxLevel[0] = -8.0f;

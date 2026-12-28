@@ -56,7 +56,6 @@ void main()
 uniform sampler2D u_TextureMap;
 uniform sampler2D u_LevelsMap;
 uniform vec4 u_Color;
-uniform vec2 u_AutoExposureMinMax;
 uniform vec3 u_ToneMinAvgMaxLinear;
 
 in vec2 var_TexCoords;
@@ -264,13 +263,8 @@ void main()
 	if (u_PostFX.x > 0.5 && u_PostFX.w > 0.0)
 		color.rgb = PostFX_Sharpen(color.rgb / u_Color.rgb) * u_Color.rgb;
 
-	vec3 minAvgMax = texture(u_LevelsMap, var_TexCoords).rgb;
-	vec3 logMinAvgMaxLum = clamp(minAvgMax * 20.0 - 10.0, -u_AutoExposureMinMax.y, -u_AutoExposureMinMax.x);
-
-	float avgLum = exp2(logMinAvgMaxLum.y);
-	//float maxLum = exp2(logMinAvgMaxLum.z);
-
-	color.rgb *= u_ToneMinAvgMaxLinear.y / avgLum;
+	// see ADAPT in calclevels4x.glsl
+	color.rgb *= exp2(texture(u_LevelsMap, vec2(0.5)).r * 8.0 - 4.0);
 	color.rgb = max(vec3(0.0), color.rgb - vec3(u_ToneMinAvgMaxLinear.x));
 
 	vec3 fWhite = 1.0 / FilmicTonemap(vec3(u_ToneMinAvgMaxLinear.z - u_ToneMinAvgMaxLinear.x));

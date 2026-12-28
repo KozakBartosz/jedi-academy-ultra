@@ -3539,26 +3539,27 @@ void R_CreateBuiltinImages( void ) {
 		unsigned short sdata[4];
 		void *p;
 
+		// half: no change, see ADAPT in calclevels4x.glsl
 		if (hdrFormat == GL_RGBA16F)
 		{
-			sdata[0] = FloatToHalf(0.0f);
-			sdata[1] = FloatToHalf(0.45f);
-			sdata[2] = FloatToHalf(1.0f);
+			sdata[0] = sdata[1] = sdata[2] = FloatToHalf(0.5f);
 			sdata[3] = FloatToHalf(1.0f);
 			p = &sdata[0];
 		}
 		else
 		{
-			data[0][0][0] = 0;
-			data[0][0][1] = 0.45f * 255;
-			data[0][0][2] = 255;
+			data[0][0][0] = data[0][0][1] = data[0][0][2] = 128;
 			data[0][0][3] = 255;
 			p = data;
 		}
 
-		tr.calcLevelsImage = R_CreateImage(
-			"*calcLevels", (byte *)p, 1, 1, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
+		tr.currentLevels = 0;
+		for (int i = 0; i < 2; i++)
+		{
+			tr.calcLevelsImage[i] = R_CreateImage(
+				va("*calcLevels%d", i), (byte *)p, 1, 1, IMGTYPE_COLORALPHA,
+				IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
+		}
 		tr.targetLevelsImage = R_CreateImage(
 			"*targetLevels", (byte *)p, 1, 1, IMGTYPE_COLORALPHA,
 			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
@@ -3571,7 +3572,7 @@ void R_CreateBuiltinImages( void ) {
 	{
 		tr.textureScratchImage[x] = R_CreateImage(
 			va("*textureScratch%d", x), NULL, 256, 256, IMGTYPE_COLORALPHA,
-			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA8);
+			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
 	}
 
 	for (x = 0; x < 2; x++)

@@ -2609,7 +2609,8 @@ typedef struct trGlobals_s {
 	image_t					*pshadowArrayImage;
 	image_t					*textureScratchImage[2];
 	image_t                 *quarterImage[2];
-	image_t					*calcLevelsImage;
+	image_t					*calcLevelsImage[2]; // exposure, this frame and the last
+	int						currentLevels;
 	image_t					*targetLevelsImage;
 	image_t					*fixedLevelsImage;
 	image_t					*sunShadowArrayImage;
@@ -2648,7 +2649,7 @@ typedef struct trGlobals_s {
 	FBO_t					*shadowCubeFbo[MAX_DLIGHTS*6];
 	FBO_t					*textureScratchFbo[2];
 	FBO_t                   *quarterFbo[2];
-	FBO_t					*calcLevelsFbo;
+	FBO_t					*calcLevelsFbo[2];
 	FBO_t					*targetLevelsFbo;
 	FBO_t					*sunShadowFbo[3];
 	FBO_t					*screenSsaoFbo;
@@ -2724,7 +2725,7 @@ typedef struct trGlobals_s {
 	shaderProgram_t down4xShader;
 	shaderProgram_t bokehShader;
 	shaderProgram_t tonemapShader[2];
-	shaderProgram_t calclevels4xShader[2];
+	shaderProgram_t calclevels4xShader[3];
 	shaderProgram_t ssaoShader;
 	shaderProgram_t ssrMaskShader[3];	// [1]: with alpha test, [2]: with normal and roughness maps
 	shaderProgram_t ssrShader[3];
