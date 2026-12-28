@@ -1480,6 +1480,8 @@ typedef enum
 	UNIFORM_CUBEMAP,
 	UNIFORM_ENVBRDFMAP,
 	UNIFORM_CUBEMAPOLD,
+	UNIFORM_ROOMMAP,
+	UNIFORM_ROOMMAPOLD,
 	UNIFORM_SCENEMAP,
 	UNIFORM_WATERSCENEMAP,
 	UNIFORM_MATERIALMAP,
@@ -1549,6 +1551,8 @@ typedef enum
 
 	UNIFORM_CUBEMAPINFO,
 	UNIFORM_CUBEMAPOLDINFO,
+	UNIFORM_ROOMMAPINFO,
+	UNIFORM_ROOMMAPOLDINFO,
 
 	UNIFORM_ALPHA_TEST_TYPE,
 
@@ -2551,6 +2555,13 @@ typedef enum
 	LIGHT_PROGRAM_COUNT
 } lightProgram_t;
 
+struct cubemapFade_t
+{
+	int current;	// index + 1, 0 is none
+	int old;		// fades out while current fades in
+	int time;		// when they changed
+};
+
 /*
 ** trGlobals_t
 **
@@ -2706,9 +2717,9 @@ typedef struct trGlobals_s {
 	// R_PlaceWaterCubemaps. Used through cubemaps when r_cubeMapping is off
 	cubemap_t               waterCubemaps[MAX_WATER_CUBEMAPS];
 	int						firstWaterCubemap;	// index of the first one in cubemaps
-	int                     waterCubemap;       // index + 1 of the one in use
-	int                     waterCubemapOld;    // fades out while waterCubemap fades in
-	int                     waterCubemapTime;   // when they changed
+	// cube maps in use for what screen space reflections do not find: above water, in rooms
+	cubemapFade_t           waterCubemap;
+	cubemapFade_t           roomCubemap;
 
 	trRefEntity_t			worldEntity;		// point currentEntity at this when rendering world
 	model_t					*currentModel;

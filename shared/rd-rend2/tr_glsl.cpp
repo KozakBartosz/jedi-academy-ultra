@@ -63,6 +63,8 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_CubeMap",    GLSL_INT, 1 },
 	{ "u_EnvBrdfMap", GLSL_INT, 1 },
 	{ "u_CubeMapOld", GLSL_INT, 1 },
+	{ "u_RoomMap", GLSL_INT, 1 },
+	{ "u_RoomMapOld", GLSL_INT, 1 },
 	{ "u_SceneMap", GLSL_INT, 1 },
 	{ "u_WaterSceneMap", GLSL_INT, 1 },
 	{ "u_MaterialMap", GLSL_INT, 1 },
@@ -132,6 +134,8 @@ static uniformInfo_t uniformsInfo[] =
 
 	{ "u_CubeMapInfo", GLSL_VEC4, 1 },
 	{ "u_CubeMapOldInfo", GLSL_VEC4, 1 },
+	{ "u_RoomMapInfo", GLSL_VEC4, 1 },
+	{ "u_RoomMapOldInfo", GLSL_VEC4, 1 },
 
 	{ "u_AlphaTestType",		GLSL_INT, 1 },
 
@@ -2363,6 +2367,8 @@ static int GLSL_LoadGPUProgramSSR(
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_MATERIALMAP, 6);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_WATERSCENEMAP, 7);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_BLENDMAP, 8);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_ROOMMAP, 7); // the first program does not use the two above
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_ROOMMAPOLD, 8);
 		qglUseProgram(0);
 
 		GLSL_FinishGPUShader(&tr.ssrShader[i]);

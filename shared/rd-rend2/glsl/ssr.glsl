@@ -23,7 +23,7 @@ uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, 
 
 uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, plus 2 if there are u_WaterSceneMap and u_BlendMap, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
-uniform vec4 u_SpecularScale;       // x: 1 if matte surfaces trace just every other pixel, y: which ones, z: half the width
+uniform vec4 u_SpecularScale;       // x: 1 if matte surfaces trace just every other pixel, y: which ones, z: half the width, w: strength of u_RoomMap
 uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog all over the map
 
 layout(std140) uniform Camera
@@ -127,6 +127,10 @@ uniform samplerCube u_CubeMap;      // water: surroundings from the closest poin
 uniform samplerCube u_CubeMapOld;   // the one before, while it fades out
 uniform vec4 u_CubeMapInfo;         // origin, weight
 uniform vec4 u_CubeMapOldInfo;
+uniform samplerCube u_RoomMap;      // the same for metal, polish and glass: the room the camera is in
+uniform samplerCube u_RoomMapOld;
+uniform vec4 u_RoomMapInfo;
+uniform vec4 u_RoomMapOldInfo;
 
 #define NUM_STEPS 40
 #define NUM_REFINE 5
@@ -627,6 +631,36 @@ void main()
 			WaterSurroundings(worldPos, dir);
 		color = mix(room, color, weight);
 		weight = 1.0;
+	}
+
+	// The screen has nothing to mirror here: take it from the cube map of the room
+	bool polish = surfaceClass > 0.5 && surfaceClass < 1.5 && !crystal;
+	float roomWeight = min(u_SpecularScale.w, 1.0) * (1.0 - hit) * (u_RoomMapInfo.w + u_RoomMapOldInfo.w);
+	if ((polish || mirror > 0.0) && roomWeight > 0.0)
+	{
+		vec3 worldPos = u_ViewOrigin + relPos;
+		// blurred: next to what the ray did find, a sharp picture taken from another point
+		// lies on the floor like pieces of paper
+		float lod = mix(3.0, clamp(material.x * 10.0, 3.0, 5.0), material.z);
+		vec3 room = (CubeColor(u_RoomMap, u_RoomMapInfo, worldPos, dir, 500.0, lod) +
+			CubeColor(u_RoomMapOld, u_RoomMapOldInfo, worldPos, dir, 500.0, lod)) /
+			(u_RoomMapInfo.w + u_RoomMapOldInfo.w);
+		// and no lit wall much brighter than the room is
+		vec3 average = (CubeColor(u_RoomMap, u_RoomMapInfo, worldPos, dir, 500.0, 8.0) +
+			CubeColor(u_RoomMapOld, u_RoomMapOldInfo, worldPos, dir, 500.0, 8.0)) /
+			(u_RoomMapInfo.w + u_RoomMapOldInfo.w);
+		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+		room *= min(1.0, (dot(average, luma) * 1.5 + 0.002) / (dot(room, luma) + 0.002)) * max(u_SpecularScale.w, 1.0);
+		// looking straight at a window it would lie on it like a poster
+		if (glass)
+			roomWeight *= 0.5;
+		hitColor = (hitColor * hit + room * roomWeight) / (hit + roomWeight);
+		hit += roomWeight;
+		if (polish)
+		{
+			color = hitColor;
+			weight = hit;
+		}
 	}
 
 	// metal colours what it mirrors

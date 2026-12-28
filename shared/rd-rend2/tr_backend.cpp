@@ -2395,8 +2395,9 @@ Screen space reflections on water and smooth floors. Everything here works on
 the finished main view, before bloom, anti aliasing and tone mapping.
 =================
 */
-// Picks the cube map the water uses and fades over when it changes. Returns how far the fade is
-static float RB_UpdateWaterCubemap()
+// Picks the closest of the cube maps from first to last (not included) and fades over when it
+// changes. Returns how far the fade is.
+static float RB_UpdateCubemap( cubemapFade_t *fade, int first, int last, bool sameRoom )
 {
 	const int fadeTime = 700;
 	const int now = backEnd.refdef.time;
@@ -2408,37 +2409,54 @@ static float RB_UpdateWaterCubemap()
 		if (!cubemap->image)
 			return 1e9f;
 		// one in another room would show the wrong walls
-		return Distance(eye, cubemap->origin) + (R_inPVS(eye, cubemap->origin, NULL) ? 0.0f : 1e6f);
+		if (R_inPVS(eye, cubemap->origin, NULL))
+			return Distance(eye, cubemap->origin);
+		return sameRoom ? 1e9f : Distance(eye, cubemap->origin) + 1e6f;
 	};
 
-	const int elapsed = now - tr.waterCubemapTime;
-	if (elapsed < 0 || elapsed >= fadeTime)
+	const int elapsed = now - fade->time;
+	if (elapsed >= 0 && elapsed < fadeTime)
+		return elapsed / (float)fadeTime;
+
+	int best = 0;
+	float bestDistance = 1e8f;
+	for (int i = first + 1; i <= last; i++)
 	{
-		int best = 0;
-		float bestDistance = 1e8f;
-		// the ones placed right above water, if the map has any
-		const int first = tr.firstWaterCubemap < tr.numCubemaps ? tr.firstWaterCubemap : 0;
-		for (int i = first + 1; i <= tr.numCubemaps; i++)
+		const float distance = distanceTo(i);
+		if (distance < bestDistance)
 		{
-			const float distance = distanceTo(i);
-			if (distance < bestDistance)
-			{
-				bestDistance = distance;
-				best = i;
-			}
+			bestDistance = distance;
+			best = i;
 		}
-		// not back and forth halfway between two
-		if (best && best != tr.waterCubemap &&
-			(!tr.waterCubemap || bestDistance < distanceTo(tr.waterCubemap) * 0.85f))
-		{
-			tr.waterCubemapOld = tr.waterCubemap ? tr.waterCubemap : best;
-			tr.waterCubemap = best;
-			tr.waterCubemapTime = now;
-			return 0.0f;
-		}
-		return 1.0f;
 	}
-	return elapsed / (float)fadeTime;
+	if (best == fade->current || (!best && !sameRoom))
+		return 1.0f;
+	// not back and forth halfway between two
+	if (best && fade->current && bestDistance >= distanceTo(fade->current) * 0.85f)
+		return 1.0f;
+
+	// water shows its first one at once, a room without any has nothing to fade from
+	fade->old = fade->current || sameRoom ? fade->current : best;
+	fade->current = best;
+	fade->time = now;
+	return 0.0f;
+}
+
+// Binds both cube maps of a fade. In info: origin and weight, the rest is up to the shader
+// when there is none.
+static void RB_BindCubemapFade( const cubemapFade_t *fade, float progress, int tmu, vec4_t info[2] )
+{
+	const int index[2] = { fade->current, fade->old };
+	for (int i = 0; i < 2; i++)
+	{
+		VectorSet4(info[i], 0.0f, 0.0f, 0.0f, 0.0f);
+		if (!index[i])
+			continue;
+		const cubemap_t *cubemap = &tr.cubemaps[index[i] - 1];
+		VectorCopy(cubemap->origin, info[i]);
+		info[i][3] = i == 0 ? progress : 1.0f - progress;
+		GL_BindToTMU(cubemap->image, tmu + i);
+	}
 }
 
 static bool RB_SSRWanted( drawSurf_t *drawSurfs, int numDrawSurfs )
@@ -2518,28 +2536,24 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
 
 	vec4_t half;
-	const float cubemapFade = RB_UpdateWaterCubemap();
-	const cubemap_t *cubemaps[2] = {
-		tr.waterCubemap ? &tr.cubemaps[tr.waterCubemap - 1] : nullptr,
-		tr.waterCubemapOld ? &tr.cubemaps[tr.waterCubemapOld - 1] : nullptr
-	};
-	// w: weight, the rest is up to the shader when there is none
-	vec4_t cubemapInfo[2] = {};
-	for (int i = 0; i < 2; i++)
-	{
-		if (!cubemaps[i])
-			continue;
-		VectorCopy(cubemaps[i]->origin, cubemapInfo[i]);
-		cubemapInfo[i][3] = i == 0 ? cubemapFade : 1.0f - cubemapFade;
-		GL_BindToTMU(cubemaps[i]->image, 3 + i);
-	}
+	vec4_t waterInfo[2], roomInfo[2];
+	// the ones placed right above water, if the map has any
+	const bool ownWater = tr.firstWaterCubemap < tr.numCubemaps;
+	const float waterFade = RB_UpdateCubemap(&tr.waterCubemap, ownWater ? tr.firstWaterCubemap : 0, tr.numCubemaps, false);
+	RB_BindCubemapFade(&tr.waterCubemap, waterFade, 3, waterInfo);
+	const float roomFade = RB_UpdateCubemap(&tr.roomCubemap, 0, tr.firstWaterCubemap, true);
+	RB_BindCubemapFade(&tr.roomCubemap, roomFade, 7, roomInfo);
 	GL_BindToTMU(tr.ssrSceneImage, 5);
 	GL_BindToTMU(tr.ssrMaterialImage, 6);
 	GLSL_BindProgram(&tr.ssrShader[0]);
-	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPINFO, cubemapInfo[0]);
-	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPOLDINFO, cubemapInfo[1]);
+	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPINFO, waterInfo[0]);
+	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_CUBEMAPOLDINFO, waterInfo[1]);
+	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_ROOMMAPINFO, roomInfo[0]);
+	GLSL_SetUniformVec4(&tr.ssrShader[0], UNIFORM_ROOMMAPOLDINFO, roomInfo[1]);
 
 	RB_GetSSRHalf(half);
+	// with r_cubeMapping the surfaces have the room in them already
+	half[3] = r_cubeMapping->integer ? 0.0f : r_cubeMapStrength->value;
 	for (int i = 0; i < 2; i++)
 	{
 		FBO_Bind(tr.ssrFbo[i]);

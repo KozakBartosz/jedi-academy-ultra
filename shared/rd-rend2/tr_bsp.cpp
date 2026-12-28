@@ -3446,7 +3446,7 @@ static void R_PlaceWaterCubemaps( const world_t *world )
 	}
 
 	// the biggest first, then whatever is big and far from the ones already there
-	if (r_cubeMapping->integer && tr.numCubemaps)
+	if (tr.numCubemaps)
 	{
 		// behind the ones every other surface uses
 		cubemap_t *all = (cubemap_t *)Hunk_Alloc((tr.numCubemaps + MAX_WATER_CUBEMAPS) * sizeof(*all), h_low);
@@ -3455,7 +3455,6 @@ static void R_PlaceWaterCubemaps( const world_t *world )
 	}
 	else
 	{
-		tr.numCubemaps = 0;
 		tr.cubemaps = tr.waterCubemaps;
 	}
 	const int first = tr.firstWaterCubemap = tr.numCubemaps;
@@ -4666,7 +4665,10 @@ world_t *R_LoadBSP(const char *name, int *bspIndex)
 	R_BuildLightGridTexture(worldData);
 
 	// load cubemaps
-	if (r_cubeMapping->integer && bspIndex == nullptr)
+	// without r_cubeMapping only for what screen space reflections do not find
+	if (bspIndex == nullptr)
+		tr.numCubemaps = 0;
+	if ((r_cubeMapping->integer || r_ssr->integer) && bspIndex == nullptr)
 	{
 		// Try loading an env.json file first
 		R_LoadEnvironmentJson(worldData->baseName);
@@ -4698,7 +4700,7 @@ world_t *R_LoadBSP(const char *name, int *bspIndex)
 
 		}
 
-		if (tr.numCubemaps)
+		if (r_cubeMapping->integer && tr.numCubemaps)
 		{
 			R_AssignCubemapsToWorldSurfaces(worldData);
 		}
