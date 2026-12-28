@@ -1096,7 +1096,7 @@ void main()
 		float lod = max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6)), 0.0);
 		const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
 		float around = dot(textureLod(u_DiffuseMap, texCoords, lod + 3.0).rgb, luma);
-		diffuse.rgb *= pow(clamp((dot(diffuse.rgb, luma) + 0.02) / (around + 0.02), 0.4, 2.5), u_TextureContrast);
+		diffuse.rgb *= pow(clamp((dot(diffuse.rgb, luma) + 0.02) / (around + 0.02), 0.6, 1.6), u_TextureContrast * 0.35);
 	}
 #endif
 	diffuse.a *= var_Color.a;

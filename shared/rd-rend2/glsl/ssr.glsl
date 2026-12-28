@@ -382,7 +382,7 @@ void main()
 				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
 				RawMask(var_TexCoords).z)) < 0.0)
 			slope = vec3(0.0);
-		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(wet ? 0.35 : 0.25, wet ? 0.26 : 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
+		normal = normalize(normal - slope * (ground ? 0.60 : (rough ? mix(wet ? 0.28 : 0.25, wet ? 0.18 : 0.10, slab) : 0.10)) * smoothstep(0.0, 0.35, -dot(viewDir, normal)) / (1.0 + mask.z * 0.0015));
 		if (dot(viewDir, normal) > -0.02)
 			normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
 	}
@@ -558,7 +558,7 @@ void main()
 		if (min(min(RawMask(var_TexCoords + vec2(reach.x, 0.0)).z, RawMask(var_TexCoords - vec2(reach.x, 0.0)).z),
 				min(min(RawMask(var_TexCoords + vec2(0.0, reach.y)).z, RawMask(var_TexCoords - vec2(0.0, reach.y)).z),
 				RawMask(var_TexCoords).z)) >= 0.0)
-			out_Color.rgb *= clamp((dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.002) / (around + 0.002), 0.3, 1.8);
+			out_Color.rgb *= clamp(sqrt((dot(textureLod(u_SceneMap, uv, 0.0).rgb, luma) + 0.002) / (around + 0.002)), 0.65, 1.25);
 	}
 
 	// It covers the surface, not the flashes and sparks in front, so take away only from the
