@@ -90,13 +90,14 @@ Dodać:
 Imiona i życie nad kolegami, wrogowie skalowani do liczby graczy, przełącznik `g_coopFriendlyFire`, nowe Moce w menu, polskie napisy.
 
 #### Powalenie i podnoszenie
-JACoop ma już (`g_coop.cpp`, `cg_coop.cpp`): leżenie, podnoszenie z paskiem postępu, oznaczenie leżącego kolegi, brak obrażeń w trakcie leżenia, ratunek po upadku w przepaść i przegraną drużyny z powrotem do zapisu. Przytrzymanie klawisza „użyj” działa tam obok osobnego klawisza podnoszenia.
+JACoop ma już (`g_coop.cpp`, `cg_coop.cpp`): leżenie, podnoszenie z paskiem postępu, oznaczenie leżącego kolegi, brak obrażeń od wrogów w trakcie leżenia, ratunek po upadku w przepaść i przegraną drużyny z powrotem do zapisu. Przytrzymanie klawisza „użyj” działa tam obok osobnego klawisza podnoszenia.
 
 Do zmiany:
 - **Czołganie.** W JACoop leżący nie może się ruszać. Dodać powolny ruch po ziemi, bez skoku, walki i Mocy, z niskim obrysem postaci. Ruch liczyć tak samo u hosta i gościa, żeby nie szarpało. Czołgający się nie może spaść w przepaść ani uruchamiać przejścia na następną mapę.
 - **Animacja.** W `anims.h` nie ma animacji czołgania. Najpierw spróbować spowolnionego `BOTH_SWIMFORWARD` przy ziemi, a jeśli wygląda źle, zrobić własną.
 - **Bez wykrwawiania.** JACoop po 60 s zabija leżącego i odradza go po 10 s obok drużyny. U nas leży, aż ktoś go podniesie. Usunąć też poddanie się skokiem.
-- **Klawisz E.** Wystarczy „użyj”, ale przy leżącym koledze podnoszenie ma pierwszeństwo przed drzwiami i przyciskami.
+- **Klawisz E.** Działa od razu przez „użyj”, a drzwi i przyciski są wtedy już zablokowane. Zmienić tylko podpowiedź na ekranie.
+- **Lawa, zgniatające drzwi i woda** zabijają leżącego naprawdę. U nas ma trafić, nadal powalony, na ostatnie bezpieczne miejsce, tak jak po upadku w przepaść.
 - Na start: podnoszenie 3 s, zasięg jak w JACoop, 40% życia po wstaniu. Puszczenie E lub trafienie ratującego przerywa podnoszenie.
 
 Sprawdzić: leżący w windzie, przy zamykających się drzwiach, w pojeździe, w scence i przy zmianie mapy (tam wszyscy wstają automatycznie) oraz jednoczesne powalenie całej trójki.
