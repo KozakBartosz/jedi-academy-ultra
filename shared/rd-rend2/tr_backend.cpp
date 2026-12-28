@@ -2713,6 +2713,8 @@ static bool RB_RenderBouncedLight( bool depthCopied )
 	GL_BindToTMU(tr.ssrDepthImage, 2);
 	RB_LightPass(tr.lightFbo[0], LIGHT_GI_TRACE, tr.lightSourceImage, parms);
 
+	// copying obeys the scissor box, which is still that of the small target
+	GL_SetViewportAndScissor(0, 0, tr.ssrSceneFbo->width, tr.ssrSceneFbo->height);
 	FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrSceneFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 	RB_ApplyLight(LIGHT_GI_APPLY, 2, Com_Clamp(0.0f, 2.0f, r_gi->value));
 	return true;

@@ -371,18 +371,19 @@ void main()
 		return;
 	}
 
-	// The light of the map already has plain grey light from everywhere, colours are what
-	// it lacks.
-	light -= min(light.r, min(light.g, light.b)) * 0.15;
+	// The light of the map already has plain grey light from everywhere, more of it would
+	// only make the picture brighter. Colours are what it lacks.
+	light -= min(light.r, min(light.g, light.b)) * 0.6;
 
-	// Nobody knows the colour of the paint, only how it looks lit. A dark spot is taken for
-	// one in shadow, which is where bounced light shows.
+	// Nobody knows the colour of the paint, only how it looks lit: half of the colour may be
+	// that of the lamp. A dark spot is taken for one in shadow, where bounced light shows.
 	const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
 	vec3 scene = max(texelFetch(u_ScreenImageMap, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));
 	float bright = dot(scene, luma);
-	vec3 paint = (scene + 0.01) / (bright + 0.3);
-	light *= paint * u_Color.x * 1.5;
-	light /= 1.0 + 1.5 * light;
+	vec3 paint = (mix(scene, vec3(bright), 0.5) + 0.01) / (bright + 0.3);
+	light *= paint * u_Color.x * 3.0;
+	// all channels alike, to keep the colour
+	light /= 1.0 + max(light.r, max(light.g, light.b));
 	// lamps are not lit
 	light *= 1.0 - smoothstep(0.5, 1.2, bright);
 
