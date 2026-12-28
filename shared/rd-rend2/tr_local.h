@@ -1035,6 +1035,9 @@ enum ssrFill_t
 	SSRFILL_LINES	// saber blades, into the depth copy used by the ray march
 };
 
+// how much wider than on the screen the squares of saber blades are in that copy
+#define SSR_LINE_WIDEN 2.5f
+
 struct shader_s;
 AlphaTestType R_SSRCutout( const struct shader_s *sh, const shaderStage_t *stage );
 shaderStage_t *R_SSRMarkStage( const struct shader_s *sh );

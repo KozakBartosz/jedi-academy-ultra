@@ -946,7 +946,8 @@ static void RB_SurfaceLine( void )
 	CrossProduct( v1, v2, right );
 	VectorNormalize( right );
 
-	DoLine( start, end, right, e->radius);
+	// a wider square is easier for the reflection rays to find, ssrmask.glsl keeps the blade as it is
+	DoLine( start, end, right, backEnd.ssrFill == SSRFILL_LINES ? e->radius * SSR_LINE_WIDEN : e->radius);
 }
 
 /*

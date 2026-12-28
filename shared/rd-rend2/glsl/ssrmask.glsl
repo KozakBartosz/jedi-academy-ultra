@@ -61,10 +61,10 @@ void main()
 }
 
 /*[Fragment]*/
-// x: surface class (0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade -> depth only, 10 scorch mark -> negative depth)
+// x: surface class (0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade -> depth only, y: 1 if its picture is additive, z: how much wider the square is, 10 scorch mark -> negative depth)
 // y: reflectivity
 // z: time in seconds
-// w: alpha test, same numbers as AlphaTestType in tr_local.h
+// w: alpha test, same numbers as AlphaTestType in tr_local.h, -1: a crystal
 uniform vec4 u_Color;
 #if defined(USE_ALPHA_TEST)
 uniform sampler2D u_TextureMap;
@@ -86,7 +86,7 @@ uniform vec4 u_SpecularScale;       // metal, specular, occlusion, roughness
 
 out vec4 out_Color;
 // x: 0 without material maps, otherwise roughness, plus 0.5 for metal. y, w: the flat normal.
-// z stays free, scorch marks write only there
+// z: 1 for crystals. Scorch marks write only there
 out vec4 out_Glow;
 
 vec2 OctWrap(vec2 v)
@@ -156,12 +156,17 @@ void main()
 		out_Color = vec4(0.0, 0.0, -1.0 / gl_FragCoord.w, 0.0);
 		return;
 	}
-#endif
 	if (u_Color.x > 8.5)
 	{
-		out_Color = vec4(gl_FragCoord.z);
+		// x: depth of the blade itself, y: of its whole square, see BladeHit in ssr.glsl.
+		// The square is u_Color.z times wider than the one drawn on the screen.
+		vec2 uv = vec2((var_TexCoords.x - 0.5) * u_Color.z + 0.5, var_TexCoords.y);
+		vec4 blade = textureLod(u_TextureMap, clamp(uv, 0.0, 1.0), 0.0);
+		float solid = u_Color.y > 0.5 ? max(blade.r, max(blade.g, blade.b)) : blade.a;
+		out_Color = vec4(uv.x > 0.0 && uv.x < 1.0 && solid > 0.45 ? gl_FragCoord.z : 1.0, gl_FragCoord.z, 1.0, 1.0);
 		return;
 	}
+#endif
 
 	vec3 n = normalize(cross(dFdx(var_RelPos), dFdy(var_RelPos)));
 	if (dot(n, var_RelPos) > 0.0)
@@ -222,6 +227,9 @@ void main()
 			n = normalize(tangent * slope.x + bitangent * slope.y + n * sqrt(1.0 - dot(slope, slope)));
 	}
 #endif
+
+	if (u_Color.w < -0.5)
+		out_Glow.z = 1.0;
 
 	// last, the slopes above need the neighbouring pixels
 #if defined(USE_ALPHA_TEST)

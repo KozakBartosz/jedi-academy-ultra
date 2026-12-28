@@ -160,7 +160,8 @@ void main()
 
 void main()
 {
-	out_Color = vec4(texelFetch(u_ScreenDepthMap, ivec2(gl_FragCoord.xy) * int(u_Color.x), 0).r);
+	// y: no saber blade here, ssrmask.glsl adds them
+	out_Color = vec4(texelFetch(u_ScreenDepthMap, ivec2(gl_FragCoord.xy) * int(u_Color.x), 0).r, 1.0, 1.0, 1.0);
 }
 
 #elif defined(GTAO_BLUR)

@@ -1345,6 +1345,11 @@ static unsigned int RB_CalcShaderVertexAttribs( const shader_t *shader )
 	return vertexAttribs;
 }
 
+static bool RB_IsWater( const shader_t *shader )
+{
+	return shader->ssrReflectivity > 0.0f && shader->ssrClass == SSRCLASS_WATER;
+}
+
 // Roughness and metal of a material after r_glossiness and r_metalness
 static void RB_MaterialScale( const shaderStage_t *stage, vec4_t scale )
 {
@@ -1353,7 +1358,9 @@ static void RB_MaterialScale( const shaderStage_t *stage, vec4_t scale )
 	if (stage->specularType == SPEC_SPECGLOSS)
 		return;
 	scale[0] *= Com_Clamp(0.0f, 1.0f, r_metalness->value);
-	scale[3] /= Q_max(r_glossiness->value, 0.1f);
+	// the upper half of the slider goes all the way to a mirror
+	const float gloss = Q_max(r_glossiness->value, 0.1f);
+	scale[3] /= gloss > 1.0f ? 1.0f + (gloss - 1.0f) * 5.0f : gloss;
 }
 
 static shaderProgram_t *SelectShaderProgram( int stageIndex, shaderStage_t *stage, shaderProgram_t *glslShaderGroup, bool useAlphaTestGE192, bool forceRefraction )
@@ -1874,7 +1881,8 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 		vec4_t specularScale;
 		RB_MaterialScale(pStage, specularScale);
 		uniformDataWriter.SetUniformVec4(UNIFORM_SPECULARSCALE, specularScale);
-		uniformDataWriter.SetUniformFloat(UNIFORM_TEXTURECONTRAST, r_textureContrast->value);
+		uniformDataWriter.SetUniformFloat(UNIFORM_TEXTURECONTRAST,
+			r_textureContrast->value * (RB_IsWater(input->shader) ? 0.5f : 1.0f));
 
 		const float parallaxBias = r_forceParallaxBias->value > 0.0f ? r_forceParallaxBias->value : pStage->parallaxBias;
 		uniformDataWriter.SetUniformFloat(UNIFORM_PARALLAXBIAS, parallaxBias);
@@ -2039,7 +2047,8 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 
 						samplerBindingsWriter.AddStaticImage(cubemap->image, TB_CUBEMAP);
 						samplerBindingsWriter.AddStaticImage(tr.envBrdfImage, TB_ENVBRDFMAP);
-						enableTextures[3] = r_cubeMapStrength->value;
+						// ssr.glsl already mirrors the room in water, both in full cover its texture
+						enableTextures[3] = r_cubeMapStrength->value * (RB_IsWater(input->shader) ? 0.5f : 1.0f);
 
 						VectorSubtract(cubemap->origin, backEnd.viewParms.ori.origin, vec);
 						vec[3] = 1.0f;
@@ -2165,11 +2174,24 @@ static void RB_SSRFill( shaderCommands_t *input, const VertexArraysProperties *v
 		if (cutoutType != ALPHA_TEST_NONE)
 			cutout = input->xstages[i];
 	}
+	// saber blades: only the bright middle of the picture is the blade
+	bool additive = false;
+	for (int i = 0; i < input->numPasses && lines && !cutout; i++)
+	{
+		if (!input->xstages[i] || !input->xstages[i]->bundle[0].image[0])
+			continue;
+		cutout = input->xstages[i];
+		additive = (cutout->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE;
+	}
+	if (lines && !cutout)
+		return;
+	const bool crystal = !lines && !mark && !cutout && input->shader->ssrClass == SSRCLASS_POLISHED &&
+		input->shader->sort > SS_OPAQUE && Q_stristr(input->shader->name, "crystal");
 	const vec4_t color = {
 		lines ? (float)SSRCLASS_LINES : (mark ? (float)SSRCLASS_MARK : (float)input->shader->ssrClass),
-		lines ? 0.0f : input->shader->ssrReflectivity * r_ssrSurface[input->shader->ssrClass]->value,
-		fmodf(backEnd.refdef.floatTime, 3600.0f),
-		(float)cutoutType
+		lines ? (additive ? 1.0f : 0.0f) : input->shader->ssrReflectivity * r_ssrSurface[input->shader->ssrClass]->value,
+		lines ? SSR_LINE_WIDEN : fmodf(backEnd.refdef.floatTime, 3600.0f),
+		crystal ? -1.0f : (float)cutoutType
 	};
 
 	// normal and roughness maps, if the surface has some

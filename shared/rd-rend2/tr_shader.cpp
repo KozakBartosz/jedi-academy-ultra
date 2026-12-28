@@ -4214,6 +4214,15 @@ static void R_ClassifyShaderForSSR( void )
 		return;
 	}
 
+	// cut crystals mirror the room in every facet. The name of a see-through one tells
+	// ssrmask.glsl which these are, see RB_SSRFill.
+	if (environment && shader.sort > SS_OPAQUE && Q_stristr(shader.name, "crystal"))
+	{
+		shader.ssrClass = SSRCLASS_POLISHED;
+		shader.ssrReflectivity = 0.95f;
+		return;
+	}
+
 	// window panes of models have no material, only a name and something to see through
 	if (material == SSR_MAT_GLASS || material == SSR_MAT_BPGLASS ||
 		(shader.sort > SS_OPAQUE && Q_stristr(shader.name, "glass") && !Q_stristr(shader.name, "broken")))
