@@ -2773,7 +2773,7 @@ static void RB_RenderAirLight()
 	GLSL_SetUniformVec3(program, UNIFORM_LIGHTGRIDCELLINVERSESIZE, gridInverseSize);
 
 	const vec4_t parms = {
-		Com_Clamp(0.0f, 2.0f, r_airLight->value) / 1500.0f, 0.0f, RB_LightNoise(),
+		1.0f / 1500.0f, Com_Clamp(0.0f, 2.0f, r_airLight->value), RB_LightNoise(),
 		world->hdrLightGrid ? 1.0f : 0.0f };
 	RB_LightPass(tr.lightFbo[0], LIGHT_AIR_TRACE, tr.whiteImage, parms);
 	RB_ApplyLight(LIGHT_AIR_APPLY, 1, 1.0f);

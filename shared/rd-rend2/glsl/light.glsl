@@ -18,7 +18,7 @@ uniform sampler2D u_ScreenDepthMap; // raw scene depth
 uniform sampler3D u_VolumetricLightMap; // AIR_TRACE: light grid of the map
 uniform sampler2DArrayShadow u_ShadowMap; // AIR_TRACE: sun shadows
 
-uniform vec4 u_Color;               // x: strength, y: radius, or step, z: noise offset, w: AIR_TRACE: 1 if the light grid is linear, GI_TRACE: number of slices
+uniform vec4 u_Color;               // x: strength, AIR_TRACE: scale, y: radius, or step, AIR_TRACE: strength, z: noise offset, w: AIR_TRACE: 1 if the light grid is linear, GI_TRACE: number of slices
 uniform vec4 u_BaseColor;           // AIR_TRACE: colour of the sun, w: 1 if it has shadows
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 uniform vec4 u_FogColorMask;        // GI_APPLY: colour and density of the fog all over the map
@@ -274,7 +274,11 @@ void main()
 
 		light += c * f * exp(-t / 1200.0);
 	}
-	light *= 2.0 * range / float(NUM_STEPS);
+	light *= 2.0 * range / float(NUM_STEPS) * u_Color.x;
+	// a little light in all of the air is only a grey veil that takes away the dark, keep
+	// what stands out: the air around lamps and fires, windows, rays of the sun
+	float most = max(light.r, max(light.g, light.b));
+	light *= most / (most + 0.22);
 
 	// moving lights: sabers, shots and explosions
 	vec3 moving = vec3(0.0);
@@ -295,7 +299,7 @@ void main()
 			moving += u_Lights[i].color * (Falloff(a, r2, to) - Falloff(a, r2, from));
 	}
 
-	light = (light + moving * 1.2) * u_Color.x;
+	light = (light + moving * 1.2 * u_Color.x) * u_Color.y;
 	out_Color = vec4(min(light, vec3(4.0)), z);
 }
 
