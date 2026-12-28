@@ -861,15 +861,6 @@ float CalcLightAttenuation(float normDist)
 #if defined(USE_DSHADOWS)
 #define DEPTH_MAX_ERROR 0.0000152587890625
 
-vec2 poissonDiscPolar[9] = vec2[9]
-(
-vec2(-0.7055767, 0.196515),    vec2(0.3524343, -0.7791386),
-vec2(0.2391056, 0.9189604),    vec2(-0.07580382, -0.09224417),
-vec2(0.5784913, -0.002528916), vec2(0.192888, 0.4064181),
-vec2(-0.6335801, -0.5247476),  vec2(-0.5579782, 0.7491854),
-vec2(0.7320465, 0.6317794)
-);
-
 // based on https://www.gamedev.net/forums/topic/687535-implementing-a-cube-map-lookup-function/5337472/
 vec3 sampleCube(in vec3 v)
 {
@@ -898,30 +889,6 @@ vec3 sampleCube(in vec3 v)
 	return vec3(uv * ma + 0.5, faceIndex);
 }
 
-float pcfShadow(in sampler2DArrayShadow depthMap, in vec3 L, in float distance, in int lightId)
-{
-	const int samples = 9;
-	const float diskRadius = M_PI / 512.0;
-
-	vec2 polarL = vec2(atan(L.z, L.x), acos(L.y));
-	float shadow = 0.0;
-
-	for (int i = 0; i < samples; ++i)
-	{
-		vec2 samplePolar = poissonDiscPolar[i] * diskRadius + polarL;
-		vec3 sampleVec = vec3(0.0);
-		sampleVec.x = cos(samplePolar.x) * sin(samplePolar.y);
-		sampleVec.z = sin(samplePolar.x) * sin(samplePolar.y);
-		sampleVec.y = cos(samplePolar.y);
-
-		vec3 lookup = sampleCube(sampleVec) + vec3(0.0, 0.0, lightId * 6.0);
-
-		shadow += texture(depthMap, vec4(lookup, distance));
-	}
-	shadow /= float(samples);
-	return shadow;
-}
-
 float getLightDepth(in vec3 Vec, in float f)
 {
 	vec3 AbsVec = abs(Vec);
@@ -932,6 +899,37 @@ float getLightDepth(in vec3 Vec, in float f)
 	float NormZComp = (f + n) / (f - n) - 2 * f*n / (Z* (f - n));
 
 	return ((NormZComp + 1.0) * 0.5);
+}
+
+// The lights are saber blades and flashes, far bigger than the point the shadow map is
+// rendered from: sharp shadows showed every step of the map and cut walls in half.
+// So a wide soft edge, and never all dark. T: from the surface to the light.
+float SoftShadow(in sampler2DArrayShadow depthMap, in vec3 T, in vec3 surfaceNormal, in float radius, in int lightId)
+{
+	const int samples = 14;
+	float dist = length(T);
+	vec3 L = T / dist;
+	// a saber is about 40 units long, close to it that is a very wide angle
+	float spread = clamp(7.0 / dist, 0.02, 0.09);
+
+	vec3 t = normalize(cross(L, abs(L.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 b = cross(L, t);
+	float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	float height = dot(T, surfaceNormal);
+
+	float shadow = 0.0;
+	for (int i = 0; i < samples; i++)
+	{
+		float a = (float(i) + noise) * 2.3999632;
+		float r = sqrt((float(i) + 0.5) / float(samples)) * spread;
+		vec3 dir = normalize(L + (t * cos(a) + b * sin(a)) * r);
+		// how far away this very surface is there, or it would shadow itself
+		float own = height / max(dot(dir, surfaceNormal), 0.05);
+		own = clamp(own, dist * 0.5, dist * 1.5);
+		float depth = getLightDepth(dir * (own * 0.985 - 1.0), radius);
+		shadow += texture(depthMap, vec4(sampleCube(dir) + vec3(0.0, 0.0, lightId * 6.0), depth));
+	}
+	return mix(0.2, 1.0, shadow / float(samples));
 }
 #endif
 
@@ -972,9 +970,7 @@ vec3 CalcDynamicLightContribution(
 		// w: this light has a shadow map
 		if (light.origin.w > 0.5)
 		{
-			vec3 sampleVector = toLight + L * tan(acos(dot(vertexNormal, -L)));
-			float distance = getLightDepth(sampleVector, light.radius);
-			attenuation *= pcfShadow(u_ShadowMap2, L, distance, i);
+			attenuation *= SoftShadow(u_ShadowMap2, toLight, vertexNormal, light.radius, i);
 		}
 		#endif
 
