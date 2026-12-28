@@ -86,7 +86,7 @@ void RB_ToneMap(FBO_t *hdrFbo, vec4i_t hdrBox, FBO_t *ldrFbo, vec4i_t ldrBox, in
 	color[0] =
 	color[1] =
 	color[2] = powf(2.0f, r_cameraExposure->value + tr.overbrightBits); //exp2(r_cameraExposure->value);
-	color[3] = 1.0f;
+	color[3] = glConfig.deviceSupportsGamma ? 1.0f : Com_Clamp(0.5f, 3.0f, r_gamma->value);
 
 	if (autoExposure)
 		GL_BindToTMU(tr.calcLevelsImage[tr.currentLevels], TB_LEVELSMAP);

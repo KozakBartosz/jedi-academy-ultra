@@ -3719,8 +3719,9 @@ void R_SetColorMappings( void ) {
 
 	g = r_gamma->value;
 
+	// without a gamma ramp RB_ToneMap does it, not the textures
 	for ( i = 0; i < 256; i++ ) {
-		if ( g == 1 ) {
+		if ( g == 1 || !glConfig.deviceSupportsGamma ) {
 			inf = i;
 		} else {
 			inf = 255 * pow ( i/255.0f, 1.0f / g ) + 0.5f;

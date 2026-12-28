@@ -278,5 +278,7 @@ void main()
 	if (u_PostFX.x > 0.5)
 		color.rgb = PostFX_Grade(color.rgb);
 
-	out_Color = clamp(color, 0.0, 1.0);
+	// a: gamma
+	color.rgb = pow(clamp(color.rgb, 0.0, 1.0), vec3(1.0 / u_Color.a));
+	out_Color = vec4(color.rgb, clamp(color.a / u_Color.a, 0.0, 1.0));
 }

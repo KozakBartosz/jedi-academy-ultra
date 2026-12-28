@@ -783,8 +783,14 @@ window_t WIN_Init( const windowDesc_t *windowDesc, glconfig_t *glConfig )
 		}
 	}
 
+#if defined(__APPLE__)
+	// The gamma ramp belongs to the whole screen here, every other window would change
+	// along with the game. The renderers change only their own picture.
+	glConfig->deviceSupportsGamma = qfalse;
+#else
 	glConfig->deviceSupportsGamma =
 		(qboolean)(!r_ignorehwgamma->integer && SDL_SetWindowBrightness( screen, 1.0f ) >= 0);
+#endif
 
 	// This depends on SDL_INIT_VIDEO, hence having it here
 	IN_Init( screen );
