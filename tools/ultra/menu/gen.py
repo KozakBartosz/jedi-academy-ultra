@@ -44,6 +44,8 @@ GAME=[
 ("Camera Movement:","How closely the camera follows your moves.","m","cg_thirdPersonCameraDamp",'{ "Smooth" 0.15 "Normal" 0.3 "Quick" 0.6 "Instant" 1 }'),
 ("Swap Shoulder:","Key that moves the camera to the other shoulder.","b","swapshoulder",""),
 ("Movement Speed:","How fast you run. Walking and enemies stay the same. 100% is the original.","s","g_playerSpeed","0.85 .5 1.5"),
+("Wall Running:","Fluid: jump at a wall and run on it, jump off to the next one. Original: the old move.","m","g_wallRun",'{ "Original" 0 "Fluid" 1 }'),
+("Crouch Slide:","Crouch while running: tap to roll, hold to slide. Original: always roll.","m","g_slide",'{ "Original" 0 "Slide" 1 }'),
 ("Crosshair Size:","How big the crosshair is.","s","cg_crosshairSize","24 8 48"),
 ("Status Display:","Health, armor, ammo and Force. Off gives a clean screen.","m","cg_drawStatus",OFF),
 ("Bodies Stay:","How long dead enemies stay. Forever can slow down big fights.","m","g_corpseRemovalTime",'{ "10 Seconds" 10 "1 Minute" 60 "5 Minutes" 300 "Forever" 0 }')]
@@ -56,7 +58,7 @@ COMBAT=[
 ("Pistol with Saber:","Key that draws a pistol in your other hand and fires it. Hold it to keep shooting.","b","+saber_pistol",""),
 ("Lightsaber Damage:","Realistic and Deadly make every hit count, for you and for enemies.","m","g_saberMoreRealistic",'{ "Normal" 0 "Realistic" 1 "Deadly" 2 }'),
 ("Laser Damage:","How much blaster shots hurt you and enemies. Not sniper rifles or explosions. 1 is the original.","s","g_laserDamage","1.5 .5 3"),
-("Roll Dodge:","Chance that shots go right through you while you roll. Zero is the original.","s","g_rollEvade","0.3 0 1"),
+("Roll Dodge:","Chance that shots go through you while you roll, flip or run on walls. Zero is the original.","s","g_rollEvade","0.3 0 1"),
 ("Realistic Cuts:","Lightsaber cuts limbs off where it hits.","m","g_dismemberRealistic",'{ @MENUS_OFF 0 "Killing Hits" 1 "Also Bodies" 2 }'),
 ("Saber Locks:","How often lightsabers lock in a duel.","m","g_saberLockRandomNess",'{ "Often" 0 "Normal" 2 "Rare" 8 }'),
 ("Force Recharge:","How fast the Force comes back.","m","g_forceRegenTime",'{ "Slow" 200 "Normal" 100 "Fast" 50 "Very Fast" 20 }'),

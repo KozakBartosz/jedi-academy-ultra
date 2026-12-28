@@ -37,6 +37,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "../qcommon/q_shared.h"
 #include "g_shared.h"
 #include "bg_local.h"
+#include "bg_wallmove.h"
+#include "bg_crouchslide.h"
 #include "g_local.h"
 #include "g_functions.h"
 #include "anims.h"
@@ -901,6 +903,9 @@ qboolean PM_InSpecialJump( int anim )
 {
 	switch ( anim )
 	{
+	case WALLANIM_RUN:
+	case WALLANIM_RUN_SABER:
+	case WALLANIM_CLIMB:
 	case BOTH_WALL_RUN_RIGHT:
 	case BOTH_WALL_RUN_RIGHT_STOP:
 	case BOTH_WALL_RUN_RIGHT_FLIP:
@@ -1607,7 +1612,8 @@ static qboolean PM_CheckJump( void )
 			{//strafing right
 				if ( pm->cmd.forwardmove > 0 )
 				{//wall-run
-					if ( !(pm->ps->saber[0].saberFlags&SFL_NO_WALL_RUNS)
+					if ( !PM_WallMoveEnabled( pm->ps )//the player jumps normally and runs from the air
+						&& !(pm->ps->saber[0].saberFlags&SFL_NO_WALL_RUNS)
 						&& (!pm->ps->dualSabers || !(pm->ps->saber[1].saberFlags&SFL_NO_WALL_RUNS)) )
 					{//okay to do wall-runs with this saber
 						vertPush = forceJumpStrength[FORCE_LEVEL_2]/2.0f;
@@ -1628,7 +1634,8 @@ static qboolean PM_CheckJump( void )
 			{//strafing left
 				if ( pm->cmd.forwardmove > 0 )
 				{//wall-run
-					if ( !(pm->ps->saber[0].saberFlags&SFL_NO_WALL_RUNS)
+					if ( !PM_WallMoveEnabled( pm->ps )//the player jumps normally and runs from the air
+						&& !(pm->ps->saber[0].saberFlags&SFL_NO_WALL_RUNS)
 						&& (!pm->ps->dualSabers || !(pm->ps->saber[1].saberFlags&SFL_NO_WALL_RUNS)) )
 					{//okay to do wall-runs with this saber
 						vertPush = forceJumpStrength[FORCE_LEVEL_2]/2.0f;
@@ -1914,6 +1921,13 @@ static qboolean PM_CheckJump( void )
 							}
 						}
 					}
+				}
+				if ( PM_WallMoveEnabled( pm->ps )
+					&& ( anim == BOTH_FORCEWALLRUNFLIP_START || anim == BOTH_WALL_FLIP_BACK1 )
+					&& trace.fraction < 1.0f
+					&& !( trace.contents&CONTENTS_BODY ) )
+				{//the player jumps normally and runs up the wall from the air
+					trace.fraction = 1.0f;
 				}
 				gentity_t *traceEnt = &g_entities[trace.entityNum];
 
@@ -2286,6 +2300,7 @@ static qboolean PM_CheckJump( void )
 						||PM_InReboundJump( legsAnim )//we're already in a rebound
 						||PM_InBackFlip( legsAnim ) )//a backflip (needed so you can jump off a wall behind you)
 					//&& pm->ps->velocity[2] <= 0
+					&& !PM_WallMoveEnabled( pm->ps )//the player holds on to walls in PM_WallMove
 					&& pm->ps->velocity[2] > -1200 //not falling down very fast
 					&& !(pm->ps->pm_flags&PMF_JUMP_HELD)//have to have released jump since last press
 					&& (pm->cmd.forwardmove||pm->cmd.rightmove)//pushing in a direction
@@ -3024,6 +3039,7 @@ static void PM_AirMove( void ) {
 	{
 		gravMod = 0.0f;
 	}
+	gravMod *= PM_WallJumpGravity( pm->ps );
 	PM_StepSlideMove( gravMod );
 
   	if (pVeh && pm->ps->pm_flags&PMF_BUMPED)
@@ -3796,7 +3812,7 @@ void G_StartRoll( gentity_t *ent, int anim )
 	ent->client->ps.saberMove = LS_NONE;
 }
 
-static qboolean PM_TryRoll( void )
+qboolean PM_TryRoll( void )
 {
 	float rollDist = 192;//was 64;
 	if ( PM_SaberInAttack( pm->ps->saberMove ) || PM_SaberInSpecialAttack( pm->ps->torsoAnim )
@@ -4092,7 +4108,7 @@ static void PM_CrashLand( void )
 	{//must be crouched and have been inthe air for half a second minimum
 		if( !PM_InOnGroundAnim( pm->ps ) && !PM_InKnockDown( pm->ps ) )
 		{//roll!
-			if ( PM_TryRoll() )
+			if ( PM_CrouchSlideReady( pm->ps ) || PM_TryRoll() )
 			{//absorb some impact
 				delta *= 0.5f;
 			}
@@ -4148,7 +4164,7 @@ static void PM_CrashLand( void )
 				}
 			}
 		}
-		else if ( pm->cmd.upmove >= 0 && !PM_InKnockDown( pm->ps ) && !PM_InRoll( pm->ps ))
+		else if ( pm->cmd.upmove >= 0 && !PM_InKnockDown( pm->ps ) && !PM_InRoll( pm->ps ) && !PM_CrouchSlideActive( pm->ps ) )
 		{//not crouching
 			if ( delta > 10
 				|| pm->ps->pm_flags & PMF_BACKWARDS_JUMP
@@ -4964,6 +4980,7 @@ static void PM_GroundTraceMissed( void ) {
 			if ( !cliff_fall )
 			{
 				if ( pm->ps->legsAnim == BOTH_FORCELONGLEAP_START
+					|| PM_CrouchSlideActive( pm->ps )
 					|| pm->ps->legsAnim == BOTH_FORCELONGLEAP_ATTACK
 					|| pm->ps->legsAnim == BOTH_FORCEWALLRUNFLIP_START
 					|| pm->ps->legsAnim == BOTH_FLIP_LAND )
@@ -4984,10 +5001,11 @@ static void PM_GroundTraceMissed( void ) {
 					|| pm->ps->legsAnim == BOTH_FORCEWALLREBOUND_LEFT
 					|| pm->ps->legsAnim == BOTH_FORCEWALLREBOUND_BACK
 					|| pm->ps->legsAnim == BOTH_FORCEWALLREBOUND_RIGHT
-					|| pm->ps->legsAnim == BOTH_CEILING_DROP )
+					|| pm->ps->legsAnim == BOTH_CEILING_DROP
+					|| ( PM_WallMoveEnabled( pm->ps ) && !PM_WallMoveActive( pm->ps ) && PM_WallMoveAnim( pm->ps->legsAnim ) ) )
 					&& !pm->ps->legsAnimTimer )
 				{//if flip anim is done, okay to use inair
-					PM_SetAnim( pm, SETANIM_LEGS, BOTH_FORCEINAIR1, SETANIM_FLAG_OVERRIDE, 350 );	// Only blend over 100ms
+					PM_SetAnim( pm, SETANIM_LEGS, PM_WallJumpFlight( pm->ps ) ? BOTH_INAIR1 : BOTH_FORCEINAIR1, SETANIM_FLAG_OVERRIDE, 350 );	// Only blend over 100ms
 				}
 				else if ( pm->ps->legsAnim == BOTH_FLIP_ATTACK7
 					|| pm->ps->legsAnim == BOTH_FLIP_HOLD7  )
@@ -6916,6 +6934,9 @@ qboolean PM_FlippingAnim( int anim )
 	case BOTH_WALL_FLIP_BACK1:
 	case BOTH_ALORA_FLIP_B:
 	//Not really flips, but...
+	case WALLANIM_RUN:
+	case WALLANIM_RUN_SABER:
+	case WALLANIM_CLIMB:
 	case BOTH_WALL_RUN_RIGHT:
 	case BOTH_WALL_RUN_LEFT:
 	case BOTH_WALL_RUN_RIGHT_STOP:
@@ -8008,6 +8029,10 @@ static void PM_Footsteps( void )
 	}
 	if ( PM_InKnockDown( pm->ps ) || PM_InRoll( pm->ps ))
 	{//in knockdown
+		return;
+	}
+	if ( PM_CrouchSlideActive( pm->ps ) || PM_CrouchSlideReady( pm->ps ) )
+	{//no steps and no roll
 		return;
 	}
 	if ( (pm->ps->eFlags&EF_FORCE_DRAINED) )
@@ -15338,6 +15363,7 @@ void Pmove( pmove_t *pmove )
 
 	if ( !Flying && !(pm->watertype & CONTENTS_LADDER) && pm->ps->pm_type != PM_DEAD )
 	{//NOTE: noclippers shouldn't jump or duck either, no?
+		PM_CrouchSlideInput();
 		PM_CheckDuck();
 	}
 
@@ -15384,6 +15410,12 @@ void Pmove( pmove_t *pmove )
 	{//force-jumping NPCs should
 		// swimming or in ladder
 		PM_WaterMove();
+	}
+	else if ( PM_WallMove() )
+	{//the player runs on a wall, holds on to one or climbs over a ledge
+	}
+	else if ( PM_CrouchSlide() )
+	{//the player slides on the ground
 	}
 	else if (pm->gent && pm->gent->NPC && pm->gent->NPC->jumpTime!=0)
 	{

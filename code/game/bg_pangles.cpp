@@ -30,6 +30,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "../qcommon/q_shared.h"
 #include "g_shared.h"
 #include "bg_local.h"
+#include "bg_wallmove.h"
 #include "anims.h"
 #include "wp_saber.h"
 #include "g_vehicles.h"
@@ -974,6 +975,10 @@ float G_ForceWallJumpStrength( void )
 
 qboolean PM_AdjustAngleForWallJump( gentity_t *ent, usercmd_t *ucmd, qboolean doMove )
 {
+	if ( PM_WallMoveActive( &ent->client->ps ) )
+	{//moved by PM_WallMove, the view stays free
+		return qfalse;
+	}
 	if ( PM_InReboundJump( ent->client->ps.legsAnim )
 		|| PM_InReboundHold( ent->client->ps.legsAnim ) )
 	{//hugging wall, getting ready to jump off

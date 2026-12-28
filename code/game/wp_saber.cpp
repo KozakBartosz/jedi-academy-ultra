@@ -24,6 +24,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "anims.h"
 #include "b_local.h"
 #include "bg_local.h"
+#include "bg_wallmove.h"
+#include "bg_crouchslide.h"
 #include "g_functions.h"
 #include "wp_saber.h"
 #include "g_vehicles.h"
@@ -3623,10 +3625,19 @@ static struct
 	qboolean	evaded;
 } rollEvades[MAX_GENTITIES];
 
+// Rolls, runs on walls, flips, cartwheels and other acrobatics make the player hard to hit.
+static qboolean WP_PlayerEvading( playerState_t *ps )
+{
+	return (qboolean)( PM_InRoll( ps )
+		|| PM_WallRunning( ps )
+		|| PM_WallJumpFlight( ps )
+		|| ( ps->legsAnimTimer > 0 && !PM_WallMoveAnim( ps->legsAnim ) && PM_FlippingAnim( ps->legsAnim ) ) );
+}
+
 // Does this shot go right through the rolling player? Every call is a new throw of the dice.
 qboolean WP_RollEvades( gentity_t *self )
 {
-	if ( !self || !self->client || self->s.number != 0 || self->health <= 0 || !PM_InRoll( &self->client->ps ) )
+	if ( !self || !self->client || self->s.number != 0 || self->health <= 0 || !WP_PlayerEvading( &self->client->ps ) )
 	{
 		return qfalse;
 	}
@@ -3653,7 +3664,7 @@ qboolean WP_RollEvadesMissile( gentity_t *self, const gentity_t *missile )
 
 	if ( !time || time > level.time || level.time - time > MANUALBLOCK_REMEMBER )
 	{
-		if ( !self || !self->client || !PM_InRoll( &self->client->ps ) )
+		if ( !self || !self->client || !WP_PlayerEvading( &self->client->ps ) )
 		{
 			return qfalse;
 		}
@@ -3808,6 +3819,7 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
 	if ( pressed
 		&& blocking
 		&& g_dash->integer
+		&& !PM_WallMoveActive( ps )//the key jumps off the wall
 		&& ( ucmd->forwardmove || ucmd->rightmove ) )
 	{
 		playerAction.jumpIgnored = qtrue;
@@ -5963,6 +5975,10 @@ qboolean G_TryingJumpForwardAttack( gentity_t *self, usercmd_t *cmd )
 
 qboolean G_TryingLungeAttack( gentity_t *self, usercmd_t *cmd )
 {
+	if ( self && self->client && PM_CrouchSlideActive( &self->client->ps ) )
+	{//just a usual swing
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )

@@ -31,6 +31,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "../qcommon/q_shared.h"
 #include "g_shared.h"
 #include "bg_local.h"
+#include "bg_wallmove.h"
+#include "bg_crouchslide.h"
 #include "../cgame/cg_local.h"
 #include "anims.h"
 #include "Q3_Interface.h"
@@ -2436,7 +2438,7 @@ saberMoveName_t PM_AttackForEnemyPos( qboolean allowFB, qboolean allowStabDown )
 		if ( !(pm->ps->saber[0].saberFlags&SFL_NO_BACK_ATTACK)
 			&& (!pm->ps->dualSabers || !(pm->ps->saber[1].saberFlags&SFL_NO_BACK_ATTACK)) )
 		{//okay to do backstabs with this saber
-			if ( pm->ps->groundEntityNum != ENTITYNUM_NONE )
+			if ( pm->ps->groundEntityNum != ENTITYNUM_NONE && !PM_CrouchSlideActive( pm->ps ) )
 			{//only when on ground
 				if ( !pm->gent->enemy->client || pm->gent->enemy->client->ps.groundEntityNum != ENTITYNUM_NONE )
 				{//enemy not a client or is a client and on ground
@@ -3783,7 +3785,7 @@ saberMoveName_t PM_SaberAttackForMovement( int forwardmove, int rightmove, int c
 				if ( !(pm->ps->saber[0].saberFlags&SFL_NO_BACK_ATTACK)
 					&& (!pm->ps->dualSabers || !(pm->ps->saber[1].saberFlags&SFL_NO_BACK_ATTACK)) )
 				{//okay to do backstabs with this saber
-					if ( pm->ps->groundEntityNum != ENTITYNUM_NONE )
+					if ( pm->ps->groundEntityNum != ENTITYNUM_NONE && !PM_CrouchSlideActive( pm->ps ) )
 					{//only when on ground
 						if ( pm->gent && pm->gent->enemy )
 						{//FIXME: or just trace for a valid enemy standing behind me?  And no enemy in front?
@@ -4849,6 +4851,7 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 			animSpeed = maxPlaybackSpeed;
 		}
 	}
+	animSpeed *= PM_WallAnimSpeed( gent, anim );
 
 
 // GET VALUES FOR EXISTING BODY ANIMATION

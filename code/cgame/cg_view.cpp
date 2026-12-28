@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "FxScheduler.h"
 #include "../game/wp_saber.h"
 #include "../game/g_vehicles.h"
+#include "../game/bg_wallmove.h"
 
 #define MASK_CAMERACLIP (MASK_SOLID)
 #define CAMERA_SIZE	4
@@ -1629,6 +1630,36 @@ void CG_SaberClashFlare( void )
 
 /*
 ===============
+CG_WallTilt
+
+The view leans away from the wall the player runs on, a bit already before the feet touch it
+===============
+*/
+static void CG_WallTilt( void )
+{
+	static float	tilt;
+	static int		tiltTime;
+	const int		passed = cg.time - tiltTime;
+	float			wanted = 0;
+
+	if ( !in_camera && cg.snap && ( cg.snap->ps.viewEntity <= 0 || cg.snap->ps.viewEntity >= ENTITYNUM_WORLD ) )
+	{
+		wanted = PM_WallMoveTilt( &g_entities[0] ) * ( cg.renderingThirdPerson ? 5.0f : 8.0f );
+	}
+	tiltTime = cg.time;
+	if ( passed < 0 || passed > 500 )
+	{
+		tilt = 0;
+	}
+	else
+	{
+		tilt += ( wanted - tilt ) * ( 1.0f - exp( -passed / 110.0f ) );
+	}
+	cg.refdefViewAngles[ROLL] += tilt;
+}
+
+/*
+===============
 CG_CalcViewValues
 
 Sets cg.refdef view values
@@ -1800,6 +1831,7 @@ static qboolean CG_CalcViewValues( void ) {
 		cg.refdefViewAngles[PITCH] += ( 26.0f * perc + sin( cg.time * 0.0011f ) * 3.0f * perc );
 	}
 
+	CG_WallTilt();
 	AnglesToAxis( cg.refdefViewAngles, cg.refdef.viewaxis );
 
 	if ( cg.hyperspace )

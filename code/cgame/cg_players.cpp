@@ -30,6 +30,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "../game/anims.h"
 #include "../game/wp_saber.h"
 #include "../game/g_vehicles.h"
+#include "../game/bg_wallmove.h"
+#include "../game/bg_crouchslide.h"
 #include "../Rufl/hstring.h"
 
 #define	LOOK_SWING_SCALE	0.5f
@@ -2071,11 +2073,127 @@ static CGhoul2Info_v	dummyGhoul2;
 static int				dummyRootBone;
 static int				dummyHipsBolt;
 static float			throwLegsYaw;	// the player stands sideways to throw the saber
+
+// On a wall the body turns with the run and stays close to the wall, wherever the player looks. A slide on
+// the ground turns it the same way.
+static struct
+{
+	int		time;
+	float	weight;		// 0 = drawn as usual, 1 = as the wall wants it
+	vec3_t	forward;
+	vec3_t	up;
+	float	twist;		// 0 = only the body, 1 = the arms aim where the player looks
+	vec3_t	shift;
+} wallBody;
+
+// Turns the usual angles of the legs, returns how much the yaw changed
+static float CG_WallBodyAngles( vec3_t angles )
+{
+	const float	weight = wallBody.weight * wallBody.weight * ( 3.0f - 2.0f * wallBody.weight );
+	const vec3_t level = { 0, angles[YAW], 0 };
+	vec3_t		forward, up, zeroRight, zeroUp, turned;
+
+	if ( weight < 0.005f )
+	{
+		return 0;
+	}
+	AngleVectors( level, forward, NULL, NULL );
+	VectorScale( forward, 1.0f - weight, forward );
+	VectorMA( forward, weight, wallBody.forward, forward );
+	VectorScale( wallBody.up, weight, up );
+	up[2] += 1.0f - weight;
+	VectorNormalize( up );
+	VectorMA( forward, -DotProduct( forward, up ), up, forward );
+	if ( VectorNormalize( forward ) < 0.05f )
+	{//exactly the other way
+		VectorCopy( wallBody.forward, forward );
+	}
+	VectorSet( turned, -RAD2DEG( asin( Com_Clamp( -1.0f, 1.0f, forward[2] ) ) ), RAD2DEG( atan2( forward[1], forward[0] ) ), 0 );
+	AngleVectors( turned, NULL, zeroRight, zeroUp );
+	turned[ROLL] = RAD2DEG( atan2( DotProduct( up, zeroRight ), DotProduct( up, zeroUp ) ) );
+
+	const float change = AngleNormalize180( turned[YAW] - angles[YAW] );
+
+	VectorCopy( turned, angles );
+	return change;
+}
+
+static void CG_WallBodyUpdate( centity_t *cent )
+{
+	vec3_t		forward, up, shift;
+	const int	passed = cg.time - wallBody.time;
+
+	if ( passed < 0 || passed > 500 )
+	{
+		memset( &wallBody, 0, sizeof( wallBody ) );
+		wallBody.twist = 1.0f;
+		wallBody.time = cg.time;
+		return;
+	}
+	if ( passed == 0 )
+	{
+		return;
+	}
+	wallBody.time = cg.time;
+
+	const qboolean active = (qboolean)( PM_WallMoveBody( cent->gent, forward, up, shift ) || PM_CrouchSlideBody( cent->gent, forward, up, shift ) );
+	const qboolean busy = (qboolean)( cent->gent->client->ps.legsAnim != cent->gent->client->ps.torsoAnim );
+	const float part = 1.0f - exp( -passed / 70.0f );
+
+	if ( active )
+	{
+		if ( wallBody.weight < 0.02f )
+		{
+			VectorCopy( forward, wallBody.forward );
+			VectorCopy( up, wallBody.up );
+		}
+		else
+		{
+			for ( int i = 0; i < 3; i++ )
+			{
+				wallBody.forward[i] += ( forward[i] - wallBody.forward[i] ) * part;
+				wallBody.up[i] += ( up[i] - wallBody.up[i] ) * part;
+			}
+			if ( VectorNormalize( wallBody.forward ) < 0.05f )
+			{
+				VectorCopy( forward, wallBody.forward );
+			}
+			VectorNormalize( wallBody.up );
+		}
+		wallBody.weight = Q_min( 1.0f, wallBody.weight + passed / 160.0f );
+	}
+	else
+	{
+		VectorClear( shift );
+		wallBody.weight = Q_max( 0.0f, wallBody.weight - passed / 280.0f );
+	}
+	wallBody.twist += ( ( active && !busy ? 0.3f : 1.0f ) - wallBody.twist ) * part;
+	for ( int i = 0; i < 3; i++ )
+	{
+		wallBody.shift[i] += ( shift[i] - wallBody.shift[i] ) * part;
+	}
+}
+
 static void CG_G2ClientSpineAngles( centity_t *cent, vec3_t viewAngles, const vec3_t angles, vec3_t thoracicAngles, vec3_t ulAngles, vec3_t llAngles )
 {
 	vec3_t	motionBoneCorrectAngles = {0};
 	cent->pe.torso.pitchAngle = viewAngles[PITCH];
 	viewAngles[YAW] = AngleDelta( cent->lerpAngles[YAW], angles[YAW] );
+	if ( !cent->currentState.number )
+	{//a spine turns only so far
+		vec3_t		turned = { 0, angles[YAW], 0 };
+
+		CG_WallBodyUpdate( cent );
+
+		const float offset = CG_WallBodyAngles( turned );
+		const float limit = 25.0f + 50.0f * wallBody.twist;
+
+		if ( wallBody.weight > 0 )
+		{
+			cent->pe.torso.pitchAngle = viewAngles[PITCH] *= 1.0f - 0.7f * wallBody.weight;
+			viewAngles[YAW] = Com_Clamp( -limit, limit, AngleNormalize180( viewAngles[YAW] - offset ) * wallBody.twist );
+		}
+	}
 	cent->pe.torso.yawAngle = viewAngles[YAW];
 
 	/*
@@ -2945,6 +3063,7 @@ static void CG_G2PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t angles )
 			if ( !cent->currentState.number )
 			{
 				angles[YAW] = AngleNormalize360( angles[YAW] + throwLegsYaw );
+				CG_WallBodyAngles( angles );
 			}
 			if ( ((cent->gent->client->ps.eFlags&EF_FORCE_GRIPPED)||((cent->gent->client->NPC_class == CLASS_BOBAFETT||cent->gent->client->NPC_class == CLASS_ROCKETTROOPER)&&cent->gent->client->moveType==MT_FLYSWIM))
 				&& cent->gent->client->ps.groundEntityNum == ENTITYNUM_NONE )
@@ -8484,6 +8603,24 @@ extern void CG_AddRadarEnt(centity_t *cent);
 int	cg_saberOnSoundTime[MAX_GENTITIES] = {0};
 
 void CG_Player( centity_t *cent ) {
+	struct wallShift_t
+	{//only for drawing
+		centity_t	*cent;
+		vec3_t		origin;
+
+		wallShift_t( centity_t *shifted ) : cent( shifted )
+		{
+			VectorCopy( cent->lerpOrigin, origin );
+			if ( !cent->currentState.number && cg.time - wallBody.time < 500 )
+			{
+				VectorAdd( cent->lerpOrigin, wallBody.shift, cent->lerpOrigin );
+			}
+		}
+		~wallShift_t()
+		{
+			VectorCopy( origin, cent->lerpOrigin );
+		}
+	} wallShift( cent );
 	clientInfo_t	*ci;
 	qboolean		shadow, staticScale = qfalse;
 	float			shadowPlane;

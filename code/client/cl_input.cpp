@@ -450,6 +450,10 @@ void CL_KeyMove( usercmd_t *cmd ) {
 
 	up += movespeed * CL_KeyState (&in_up);
 	up -= movespeed * CL_KeyState (&in_down);
+	if ( in_up.active && in_down.active && Cvar_VariableIntegerValue( "g_slide" ) )
+	{//jumps out of a slide with crouch still held
+		up = movespeed;
+	}
 
 	forward += movespeed * CL_KeyState (&in_forward);
 	forward -= movespeed * CL_KeyState (&in_back);

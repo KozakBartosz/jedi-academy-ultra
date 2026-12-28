@@ -204,6 +204,16 @@ cvar_t	*g_saberBlockDamage;
 cvar_t	*g_laserDamage;
 cvar_t	*g_playerSpeed;
 cvar_t	*g_rollEvade;
+cvar_t	*g_wallRun;
+cvar_t	*g_wallRunTime;
+cvar_t	*g_wallRunSpeed;
+cvar_t	*g_wallRunMin;
+cvar_t	*g_wallRunDebug;
+cvar_t	*g_ledgeClimb;
+cvar_t	*g_slide;
+cvar_t	*g_slideBoost;
+cvar_t	*g_slideFriction;
+cvar_t	*g_slideDebug;
 cvar_t	*g_saberBlockLightning;
 cvar_t	*g_saberThrowStaff;
 cvar_t	*g_saberThrowWindup;
@@ -754,6 +764,16 @@ void G_InitCvars( void ) {
 	g_saberBlockDamage = gi.cvar( "g_saberBlockDamage", "2", 0, "" );//how many times stronger a shot returned by a perfect block is
 	g_playerSpeed = gi.cvar( "g_playerSpeed", "0.85", CVAR_ARCHIVE, "" );//how fast the player runs, 1 = original
 	g_rollEvade = gi.cvar( "g_rollEvade", "0.3", CVAR_ARCHIVE, "" );//chance that a shot goes through the player during a roll, 0 = original
+	g_wallRun = gi.cvar( "g_wallRun", "1", CVAR_ARCHIVE, "" );//1 = the player sticks to walls in the air and runs on them, 0 = original wall run animation
+	g_wallRunTime = gi.cvar( "g_wallRunTime", "1750", 0, "" );//ms on one wall with Force Jump level 3
+	g_wallRunSpeed = gi.cvar( "g_wallRunSpeed", "1.4", 0, "" );//fastest run on a wall, 1 = the speed on the ground
+	g_wallRunMin = gi.cvar( "g_wallRunMin", "0.65", 0, "" );//part of the speed on the ground needed to stick to a wall
+	g_wallRunDebug = gi.cvar( "g_wallRunDebug", "0", 0, "" );
+	g_ledgeClimb = gi.cvar( "g_ledgeClimb", "1", CVAR_ARCHIVE, "" );//1 = a jump against an edge climbs over it
+	g_slide = gi.cvar( "g_slide", "1", CVAR_ARCHIVE, "" );//1 = holding crouch at a run slides, a tap rolls, 0 = original crouching
+	g_slideBoost = gi.cvar( "g_slideBoost", "0.25", 0, "" );//push at the start, part of the running speed
+	g_slideFriction = gi.cvar( "g_slideFriction", "25", 0, "" );//speed lost per second
+	g_slideDebug = gi.cvar( "g_slideDebug", "0", 0, "" );
 	g_laserDamage = gi.cvar( "g_laserDamage", "1.5", CVAR_ARCHIVE, "" );//damage of all blaster shots, not sniper or explosive ones, 1 = original
 	g_saberBlockLightning = gi.cvar( "g_saberBlockLightning", "60", 0, "" );//% of the Force lightning damage stopped by holding the block
 	g_saberThrowWindup = gi.cvar( "g_saberThrowWindup", "300", 0, "" );//ms the player swings the arm before the saber leaves the hand, 0 = original
