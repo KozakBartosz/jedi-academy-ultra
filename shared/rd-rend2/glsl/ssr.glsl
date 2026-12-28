@@ -89,6 +89,12 @@ bool IsCrystal(vec2 uv)
 	return texelFetch(u_MaterialMap, clamp(ivec2(ToTexture(uv) * vec2(size)), ivec2(0), size - 1), 0).z > 0.5;
 }
 
+// 1: so smooth that SSR_BLUR must leave it sharp
+float Sharp(vec3 material)
+{
+	return material.z * u_Color.w * (1.0 - smoothstep(0.08, 0.30, material.x));
+}
+
 #if defined(SSR_TRACE)
 
 out vec4 out_Glow;                  // linear depth, class + reflectivity
@@ -460,6 +466,8 @@ void main()
 	bool crystal = glass && IsCrystal(var_TexCoords);
 	vec2 flatNormal;
 	vec3 material = Material(var_TexCoords, flatNormal);
+	// nothing averages the noise there, it showed as a grid of dots on doors and polished walls
+	noise = mix(noise, vec3(0.5, 0.0, 0.5), smoothstep(0.0, 0.08, Sharp(material)));
 	float follow = material.z * u_Color.w;
 	// smooth enough to be a mirror
 	float mirror = surfaceClass > 0.5 ? Mirror(material) : 0.0;
@@ -525,7 +533,7 @@ void main()
 	vec2 hitUV;
 	if (fresnel * reflectivity * gain * u_Color.x < 0.004)
 		return;
-	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 ? 24 : NUM_STEPS, noise.z, glass && !crystal, hitUV);
+	float weight = Trace(relPos, pixelDepth, normal, dir, rough && slab < 0.5 ? 1500.0 : 4000.0, textured && slab < 0.5 && mirror < 0.3 ? 24 : NUM_STEPS, noise.z, glass && !crystal, hitUV);
 	vec3 color;
 	if (((surfaceClass > 0.5 && surfaceClass < 1.5 && !crystal) || slab > 0.5 || mirror > 0.3) && weight > 0.0)
 		color = PolishedColor(hitUV, relPos, noise, (glass ? 0.3 : 1.0) * mix(1.0, clamp((material.x - 0.06) / 0.36, 0.0, 1.5), follow));
@@ -631,7 +639,7 @@ void main()
 	vec3 material = Material(var_TexCoords, flatNormal);
 	if (surfaceClass > 0.5 && surfaceClass < 1.5 && IsCrystal(var_TexCoords))
 		falloff = 2.0;
-	falloff = mix(falloff, 5.0, material.z * u_Color.w * (1.0 - smoothstep(0.08, 0.30, material.x)));
+	falloff = mix(falloff, 5.0, Sharp(material));
 
 	vec4 sum = vec4(0.0);
 	float total = 0.0;
