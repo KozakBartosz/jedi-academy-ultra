@@ -1,10 +1,10 @@
 """Robi zZz_ultra_water.pk3: woda bez niebieskiego, z tekstur w folderze gry. Wymaga ffmpeg.
 
-woda.py -> build/ultra/zZz_ultra_water.pk3
+water.py -> build/ultra/zZz_ultra_water.pk3
 """
 import glob,os,subprocess,tempfile,zipfile
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
-GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
+GAME_DIR=os.environ.get("GAME_DIR",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 # tekstura, ciemny i jasny kolor, zakres jasnosci oryginalu
 TEXTURES=[
     ("textures/common/water3.jpg",(14,32,30),(100,132,124),(120,235)),

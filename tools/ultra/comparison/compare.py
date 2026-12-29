@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Zdjecia tych samych scen w oryginalnej grze i w Ultra, z postaciami w srodku walki.
 
-porownaj.py                  Ultra od nowa, oryginal tylko gdy brakuje zdjec, potem strona
-porownaj.py --oryginal       oryginal tez od nowa
-porownaj.py --instalowana    Ultra z /Applications, bez tego z build/
-porownaj.py --pbr            zdjecia z sama paczka PBR od nowa (tylko sceny z pbr=True)
-porownaj.py miasto reaktor   tylko te sceny
-porownaj.py --strona         sama strona, z tego co juz jest
-porownaj.py --github         sama strona i kopia zdjec do docs/images (README i strona na GitHubie)
+compare.py                  Ultra od nowa, oryginal tylko gdy brakuje zdjec, potem strona
+compare.py --original       oryginal tez od nowa
+compare.py --installed    Ultra z /Applications, bez tego z build/
+compare.py --pbr            zdjecia z sama paczka PBR od nowa (tylko sceny z pbr=True)
+compare.py city reactor     tylko te sceny
+compare.py --page         sama strona, z tego co juz jest
+compare.py --github         sama strona i kopia zdjec do docs/images (README i strona na GitHubie)
 
-Wynik: build/porownanie/porownanie.html i pary zdjec w build/porownanie/pary/.
-Poprzednie zdjecia Ultra ida do build/porownanie/historia/, na stronie mozna je wybrac.
+Wynik: build/comparison/comparison.html i pary zdjec w build/comparison/pairs/.
+Poprzednie zdjecia Ultra ida do build/comparison/history/, na stronie mozna je wybrac.
 
 Oryginal to pliki gry bez modow, z rendererem z 2003 roku. Uruchamia go silnik
 z "Jedi Academy Enhanced.app", bo wersja ze Steama jest 32-bitowa i macOS jej nie wlacza.
@@ -20,46 +20,46 @@ import base64, io, json, math, os, re, shutil, struct, subprocess, sys, time, zi
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../..'))
-GAME = os.environ.get('GRA', os.path.expanduser('~/Library/Application Support/JAEnhanced-Rend2'))
-OUT = ROOT + '/build/porownanie'
+GAME = os.environ.get('GAME_DIR', os.path.expanduser('~/Library/Application Support/JAEnhanced-Rend2'))
+OUT = ROOT + '/build/comparison'
 ULTRA_APP = '/Applications/Jedi Academy Ultra.app'
 ORIG_APP = '/Applications/Jedi Academy Enhanced.app'
 PBR_APP = '/Applications/Jedi Academy Rend2.app'   # Rend2 bez naszych zmian
-SIZE = os.environ.get('ROZMIAR', '2560x1440').split('x')
+SIZE = os.environ.get('SIZE', '2560x1440').split('x')
 BURST = 8   # zdjec na scene, zostaje to z najwieksza iloscia swiatla mieczy i strzalow
 
 # kamera: x y z kierunek pochylenie (w gore na plusie)
 # postacie: kto, ile przed kamera, ile w prawo, kierunek wzgledem kamery (0 = plecami do niej), ile w gore
 SCENES = [
-    dict(id='akademia', name='Akademia, światło między kolumnami', map='academy1',
+    dict(id='academy', name='Akademia, światło między kolumnami', map='academy1',
          cam=(-1000, -500, 690, -130, 0), actors=[]),
-    dict(id='reaktor', name='Vjun, pojedynek przy reaktorze', map='vjun3',
+    dict(id='reactor', name='Vjun, pojedynek przy reaktorze', map='vjun3',
          cam=(-10440, -3860, 4150, 62, 0),
          actors=[('luke', 340, 30, -90), ('rebornmaster', 340, 130, 90)]),
-    dict(id='miasto', name='Nar Shaddaa, szturmowcy strzelają', map='t2_rogue',
+    dict(id='city', name='Nar Shaddaa, szturmowcy strzelają', map='t2_rogue',
          cam=(1950, -1984, -525, 0, 0),
          actors=[('jedi', 260, -60, -90), ('stormtrooper', 330, 120, 90),
                  ('stormtrooper', 400, 170, 100), ('stormtrooper', 480, 90, 100)]),
-    dict(id='grobowiec', name='Korriban, walka w grobowcu', map='kor2',
+    dict(id='tomb', name='Korriban, walka w grobowcu', map='kor2',
          cam=(3240, 3032, -2490, 0, 0),
          actors=[('jedi', 260, -80, -90), ('reborn_staff', 260, 40, 90), ('reborn_dual', 340, 90, 120)]),
-    dict(id='dzungla', name='Yavin, nad wodą', map='yavin1b',
+    dict(id='jungle', name='Yavin, nad wodą', map='yavin1b',
          cam=(2900, 2954, 400, 6, 0),
          actors=[('jedi', 240, -80, -90), ('reborn', 240, 20, 90)]),
-    dict(id='energia', name='Kolumna energii', map='t3_hevil',
+    dict(id='energy', name='Kolumna energii', map='t3_hevil',
          cam=(2960, 2136, 640, 263, 0),
          actors=[('luke', 400, -115, -25), ('tavion_new', 640, -10, 160)]),
-    # cel=True: wrogowie widza gracza i strzelaja prosto w kamere
-    dict(id='arena', name='Vjun, szturmowcy strzelają do nas', map='vjun3', cel=True, wait=130, serie=20, kadr=(0.13, 0.80),
+    # hostile=True: wrogowie widza gracza i strzelaja prosto w kamere
+    dict(id='arena', name='Vjun, szturmowcy strzelają do nas', map='vjun3', hostile=True, wait=130, shots=20, crop_x=(0.13, 0.80),
          cam=(-8448, -500, 3425, 45, 0),
          actors=[('stormtrooper', 330, -130, 170), ('stormtrooper', 300, 90, 190), ('stormtrooper', 460, -20, 180),
                  ('stormtrooper', 520, 190, 200), ('stormtrooper', 540, -230, 165)]),
-    # miecz=True: ostatnia postac stoi z wlaczonym mieczem
-    dict(id='posag', name='Vjun, powalony posąg Vadera', map='vjun3', miecz=True, wait=200, serie=4,
+    # saber_on=True: ostatnia postac stoi z wlaczonym mieczem
+    dict(id='statue', name='Vjun, powalony posąg Vadera', map='vjun3', saber_on=True, wait=200, shots=4,
          cam=(-11080, 40, 3540, 210, 0),
          actors=[('luke', 190, 12, 45, 30)]),
     # pbr=True: jeszcze trzecie zdjecie, sama paczka PBR na zwyklym Rend2; wytnij: tylko ten kawalek zdjecia 2560x1440
-    dict(id='posadzka', name='Akademia, płyty z bliska', map='academy1', pbr=True, wytnij=(980, 1080, 1620, 1440),
+    dict(id='floor', name='Akademia, płyty z bliska', map='academy1', pbr=True, crop=(980, 1080, 1620, 1440),
          cam=(-1000, -500, 690, -130, 0), actors=[]),
 ]
 
@@ -96,20 +96,20 @@ def write_cfgs(folder, scenes):
         o = ['helpusobi 1', 'wait 300', '+use', 'wait 20', '-use', 'wait 200', 'helpusobi 1', 'god', 'notarget', 'give all', 'wait 20', 'weapon 2', 'wait 60',
              'cg_draw2d 0', 'cg_drawGun 0', 'cg_thirdperson 0', 'cg_drawCrosshair 0', 'noclip', 'wait 20']
         for a in s['actors']:
-            if a is s['actors'][-1] and s.get('cel'): o += ['notarget']
-            o += [place(cam, *a[1:]), 'wait 10', f'npc spawn {a[0]}' + (' stoi' if s.get('miecz') else ''), 'wait 16']
-        if s.get('miecz'): o += ['wait 24', 'runscript stoi miecz']
+            if a is s['actors'][-1] and s.get('hostile'): o += ['notarget']
+            o += [place(cam, *a[1:]), 'wait 10', f'npc spawn {a[0]}' + (' stand' if s.get('saber_on') else ''), 'wait 16']
+        if s.get('saber_on'): o += ['wait 24', 'runscript stand saber_on']
         o += [f'setviewpos {cam[0]} {cam[1]} {cam[2]} {cam[3]}', 'wait 10']
         if cam[4]:
             key = '+lookup' if cam[4] > 0 else '+lookdown'
             o += [key, f'wait {abs(cam[4])}', key.replace('+', '-')]
         o += [f"wait {s.get('wait', 60 if s['actors'] else 200)}"]
-        n = s.get('serie', BURST) if s['actors'] else 1
+        n = s.get('shots', BURST) if s['actors'] else 1
         for k in range(n):
             o += [f"screenshot shot_{s['id']}_{k}", 'wait 24']
         nxt = scenes[i + 1] if i + 1 < len(scenes) else None
-        o += [f"devmap {nxt['map']}", f"exec por_{nxt['id']}.cfg"] if nxt else ['quit']
-        open(f"{folder}/por_{s['id']}.cfg", 'w').write('\n'.join(o) + '\n')
+        o += [f"devmap {nxt['map']}", f"exec cmp_{nxt['id']}.cfg"] if nxt else ['quit']
+        open(f"{folder}/cmp_{s['id']}.cfg", 'w').write('\n'.join(o) + '\n')
 
 
 def running():
@@ -133,12 +133,12 @@ def link(src, dst):
 
 
 def run(kind, scenes, installed):
-    T = f'{OUT}/profil-{kind}'; H = T + '/dom'
+    T = f'{OUT}/profile-{kind}'; H = T + '/home'
     shutil.rmtree(T, ignore_errors=True)
     os.makedirs(H + '/base'); os.makedirs(H + '/jaenhanced/screenshots')
-    app = T + '/Gra.app'
+    app = T + '/Game.app'
     subprocess.run(['cp', '-Rc', dict(ultra=ULTRA_APP, pbr=PBR_APP).get(kind, ORIG_APP), app], check=True)
-    for k, v in (('CFBundleIdentifier', 'local.jaenhanced.porownanie'), ('CFBundleName', 'Porownanie'), ('CFBundleDisplayName', 'Porownanie')):
+    for k, v in (('CFBundleIdentifier', 'local.jaenhanced.comparison'), ('CFBundleName', 'Comparison'), ('CFBundleDisplayName', 'Comparison')):
         subprocess.run(['plutil', '-replace', k, '-string', v, app + '/Contents/Info.plist'], check=True)
     if kind == 'ultra':
         for d in ('base', 'jaenhanced'):
@@ -148,28 +148,28 @@ def run(kind, scenes, installed):
         if not installed:
             for f in os.listdir(ROOT + '/build/ultra'):
                 if re.fullmatch(r'zZz_ultra_\w+\.pk3', f): link(f'{ROOT}/build/ultra/{f}', f'{H}/jaenhanced/{f}')
-            subprocess.run(['zsh', '-c', f'. "$0/tools/ultra/lib.sh"; R="$0"; wgraj "$1"', ROOT, app], check=True)
+            subprocess.run(['zsh', '-c', f'. "$0/tools/ultra/lib.sh"; R="$0"; install_into "$1"', ROOT, app], check=True)
     else:
         for f in ('assets0.pk3', 'assets1.pk3', 'assets2.pk3', 'assets3.pk3'): link(f'{GAME}/base/{f}', f'{H}/base/{f}')
         if kind == 'pbr':
             for f in os.listdir(GAME + '/base'):
                 if re.fullmatch(r'assets8_pbr\d\.pk3', f): link(f'{GAME}/base/{f}', f'{H}/base/{f}')
         # silnik zna wiecej broni niz oryginal i bez ich spisu nie wczyta postaci; same liczby, bez grafiki
-        with zipfile.ZipFile(GAME + '/jaenhanced/zZz_ja_enhanced.pk3') as src, zipfile.ZipFile(H + '/jaenhanced/zZz_spis.pk3', 'w') as z:
+        with zipfile.ZipFile(GAME + '/jaenhanced/zZz_ja_enhanced.pk3') as src, zipfile.ZipFile(H + '/jaenhanced/zZz_compare_items.pk3', 'w') as z:
             for f in ('ext_data/items.dat', 'ext_data/weapons.dat'): z.writestr(f, src.read(f))
     if kind != 'ultra' or installed:
         subprocess.run(['codesign', '--force', '-s', '-', app], check=True, capture_output=True)
     write_cfgs(H + '/jaenhanced', scenes)
     # skrypt gry: postac stoi w miejscu i wlacza miecz
-    with zipfile.ZipFile(H + '/jaenhanced/zZz_miecz.pk3', 'w') as z:
-        z.writestr('scripts/miecz.ibi', b'IBI\0' + struct.pack('<f', 1.57) + b''.join(
+    with zipfile.ZipFile(H + '/jaenhanced/zZz_compare_script.pk3', 'w') as z:
+        z.writestr('scripts/saber_on.ibi', b'IBI\0' + struct.pack('<f', 1.57) + b''.join(
             struct.pack('<iiB', 0x1a, 2, 0) + b''.join(struct.pack('<ii', 4, len(x) + 1) + x + b'\0' for x in p)
             for p in ((b'SET_BEHAVIOR_STATE', b'BS_CINEMATIC'), (b'SET_SABERACTIVE', b'true'))))
     args = [app + '/Contents/MacOS/ja_enhanced.arm64', '+set', 'fs_homepath', H, '+set', 'fs_basepath', H]
     # w pliku, bo silnik czyta najwyzej 32 polecenia z wiersza
     with open(H + '/jaenhanced/autoexec_sp.cfg', 'w') as f:
         for k, v in {**COMMON, **dict(ultra=ULTRA, pbr=PBR).get(kind, ORIG)}.items(): f.write(f'seta {k} "{v}"\n')
-    args += ['+devmap', scenes[0]['map'], '+exec', f"por_{scenes[0]['id']}.cfg"]
+    args += ['+devmap', scenes[0]['map'], '+exec', f"cmp_{scenes[0]['id']}.cfg"]
     wait_free()
     print(kind, 'start', flush=True)
     with open(T + '/log.txt', 'w') as log:
@@ -179,18 +179,18 @@ def run(kind, scenes, installed):
     shots = H + '/jaenhanced/screenshots'
     dst = f'{OUT}/{kind}'
     if kind == 'ultra' and os.path.exists(dst + '/info.json'):
-        old = json.load(open(dst + '/info.json'))['data'].replace(':', '').replace(' ', '_')
-        if not os.path.exists(f'{OUT}/historia/{old}'): shutil.copytree(dst, f'{OUT}/historia/{old}')
-    os.makedirs(dst, exist_ok=True); os.makedirs(f'{OUT}/seria/{kind}', exist_ok=True)
+        old = json.load(open(dst + '/info.json'))['date'].replace(':', '').replace(' ', '_')
+        if not os.path.exists(f'{OUT}/history/{old}'): shutil.copytree(dst, f'{OUT}/history/{old}')
+    os.makedirs(dst, exist_ok=True); os.makedirs(f'{OUT}/series/{kind}', exist_ok=True)
     for s in scenes:
         F = [f'{shots}/{f}' for f in sorted(os.listdir(shots)) if f.startswith(f"shot_{s['id']}_")]
         if not F: print('BRAK ZDJEC', kind, s['id']); continue
-        for f in F: shutil.copy(f, f'{OUT}/seria/{kind}/')
-        best = max(F, key=lambda f: glow(f, *s.get('kadr', (0, 1)))); shutil.copy(best, f"{dst}/{s['id']}.jpg")
-        if s.get('wytnij'): Image.open(best).crop(s['wytnij']).save(f"{dst}/{s['id']}.jpg", quality=95)
+        for f in F: shutil.copy(f, f'{OUT}/series/{kind}/')
+        best = max(F, key=lambda f: glow(f, *s.get('crop_x', (0, 1)))); shutil.copy(best, f"{dst}/{s['id']}.jpg")
+        if s.get('crop'): Image.open(best).crop(s['crop']).save(f"{dst}/{s['id']}.jpg", quality=95)
         print(kind, s['id'], os.path.basename(best), Image.open(best).size)
     git = subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%h %s'], capture_output=True, text=True).stdout.strip()
-    json.dump(dict(data=time.strftime('%Y-%m-%d %H:%M'), wersja=git), open(dst + '/info.json', 'w'), ensure_ascii=False)
+    json.dump(dict(date=time.strftime('%Y-%m-%d %H:%M'), version=git), open(dst + '/info.json', 'w'), ensure_ascii=False)
 
 
 def glow(path, left=0, right=1):
@@ -200,12 +200,12 @@ def glow(path, left=0, right=1):
 
 
 def page():
-    os.makedirs(OUT + '/pary', exist_ok=True)
+    os.makedirs(OUT + '/pairs', exist_ok=True)
     font = ImageFont.truetype('/System/Library/Fonts/Helvetica.ttc', 44)
     items = []
-    hist = sorted(os.listdir(OUT + '/historia')) if os.path.isdir(OUT + '/historia') else []
+    hist = sorted(os.listdir(OUT + '/history')) if os.path.isdir(OUT + '/history') else []
     for s in SCENES:
-        a, b = f"oryginal/{s['id']}.jpg", f"ultra/{s['id']}.jpg"
+        a, b = f"original/{s['id']}.jpg", f"ultra/{s['id']}.jpg"
         if not (os.path.exists(f'{OUT}/{a}') and os.path.exists(f'{OUT}/{b}')): continue
         A, B = Image.open(f'{OUT}/{a}').convert('RGB'), Image.open(f'{OUT}/{b}').convert('RGB')
         row = [('ORYGINAŁ', A), ('ULTRA', B)]
@@ -214,25 +214,25 @@ def page():
         for i, (t, im) in enumerate(row):
             P.paste(im.resize((w, h)), (i * (w + 12), 0))
             d.text((i * (w + 12) + 30, h - 80), t, font=font, fill='white', stroke_width=3, stroke_fill='black')
-        P.save(f"{OUT}/pary/{s['id']}.jpg", quality=92)
+        P.save(f"{OUT}/pairs/{s['id']}.jpg", quality=92)
         items.append(dict(id=s['id'], name=s['name'], pbr=os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"),
-                          old=[x for x in hist if os.path.exists(f"{OUT}/historia/{x}/{s['id']}.jpg")]))
+                          old=[x for x in hist if os.path.exists(f"{OUT}/history/{x}/{s['id']}.jpg")]))
     # zdjecia siedza w samej stronie, zeby dalo sie ja otworzyc i wyslac jako jeden plik
     pics = {}
     for s in items:
-        for p in [f"oryginal/{s['id']}.jpg", f"ultra/{s['id']}.jpg"] + [f"pbr/{s['id']}.jpg"] * s['pbr'] + [f"historia/{x}/{s['id']}.jpg" for x in s['old']]:
+        for p in [f"original/{s['id']}.jpg", f"ultra/{s['id']}.jpg"] + [f"pbr/{s['id']}.jpg"] * s['pbr'] + [f"history/{x}/{s['id']}.jpg" for x in s['old']]:
             b = io.BytesIO(); Image.open(f'{OUT}/{p}').convert('RGB').resize((1920, 1080), Image.LANCZOS).save(b, 'JPEG', quality=86)
             pics[p] = 'data:image/jpeg;base64,' + base64.b64encode(b.getvalue()).decode()
     info = json.load(open(OUT + '/ultra/info.json')) if os.path.exists(OUT + '/ultra/info.json') else {}
-    html = open(os.path.dirname(os.path.abspath(__file__)) + '/strona.html').read()
-    html = html.replace('/*DANE*/', 'const SCENY=' + json.dumps(items, ensure_ascii=False) + ',INFO=' + json.dumps(info, ensure_ascii=False) + ',IMG=' + json.dumps(pics) + ';')
-    open(OUT + '/porownanie.html', 'w').write(html); print(OUT + '/porownanie.html')
+    html = open(os.path.dirname(os.path.abspath(__file__)) + '/page.html').read()
+    html = html.replace('/*DATA*/', 'const SCENES=' + json.dumps(items, ensure_ascii=False) + ',INFO=' + json.dumps(info, ensure_ascii=False) + ',IMG=' + json.dumps(pics) + ';')
+    open(OUT + '/comparison.html', 'w').write(html); print(OUT + '/comparison.html')
 
 
 def github():
     d = ROOT + '/docs/images'; os.makedirs(d, exist_ok=True)
     for s in SCENES:
-        for a, b in (('oryginal', 'original'), ('pbr', 'pbr'), ('ultra', 'ultra')):
+        for a, b in (('original', 'original'), ('pbr', 'pbr'), ('ultra', 'ultra')):
             if a == 'pbr' and not s.get('pbr'): continue
             im = Image.open(f"{OUT}/{a}/{s['id']}.jpg").convert('RGB').resize((1920, 1080), Image.LANCZOS)
             im.save(f"{d}/{s['id']}-{b}.jpg", quality=86, optimize=True)
@@ -241,16 +241,16 @@ def github():
 
 def main():
     opts = {a for a in sys.argv[1:] if a.startswith('--')}; names = [a for a in sys.argv[1:] if not a.startswith('--')]
-    bad = opts - {'--oryginal', '--instalowana', '--strona', '--tylko-oryginal', '--github', '--pbr'} | set(names) - {s['id'] for s in SCENES}
+    bad = opts - {'--original', '--installed', '--page', '--only-original', '--github', '--pbr'} | set(names) - {s['id'] for s in SCENES}
     if bad: sys.exit(f'Nie znam: {" ".join(sorted(bad))}\n' + __doc__)
     scenes = [s for s in SCENES if not names or s['id'] in names]
-    if not opts & {'--strona', '--github'}:
-        full = opts & {'--oryginal', '--tylko-oryginal'}
-        missing = [s for s in scenes if full or not os.path.exists(f"{OUT}/oryginal/{s['id']}.jpg")]
-        if missing: run('oryginal', missing, True)
+    if not opts & {'--page', '--github'}:
+        full = opts & {'--original', '--only-original'}
+        missing = [s for s in scenes if full or not os.path.exists(f"{OUT}/original/{s['id']}.jpg")]
+        if missing: run('original', missing, True)
         extra = [s for s in scenes if s.get('pbr') and ('--pbr' in opts or not os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"))]
         if extra: run('pbr', extra, True)
-        if not opts & {'--tylko-oryginal', '--pbr'}: run('ultra', scenes, '--instalowana' in opts)
+        if not opts & {'--only-original', '--pbr'}: run('ultra', scenes, '--installed' in opts)
     page()
     if '--github' in opts: github()
 

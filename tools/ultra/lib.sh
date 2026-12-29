@@ -1,9 +1,9 @@
 # wspolne dla instaluj.sh i testuj.sh
 R=${0:A:h:h:h}
 APP="/Applications/Jedi Academy Ultra.app"
-GRA=${GRA:-$HOME/Library/Application Support/JAEnhanced-Rend2}
-gra_dziala() { pgrep -x ja_enhanced.arm64 >/dev/null }
-wgraj() { # wgraj <app>: pliki z build/ do aplikacji i nowy podpis
+GAME_DIR=${GAME_DIR:-$HOME/Library/Application Support/JAEnhanced-Rend2}
+game_running() { pgrep -x ja_enhanced.arm64 >/dev/null }
+install_into() { # install_into <app>: pliki z build/ do aplikacji i nowy podpis
   local m="$1/Contents/MacOS" p
   for p in ja_enhanced.arm64.app/Contents/MacOS/ja_enhanced.arm64:ja_enhanced.arm64 \
            code/game/jaenhancedgamearm64.dylib:jaenhanced/jaenhancedgamearm64.dylib \

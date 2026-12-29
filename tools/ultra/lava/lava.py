@@ -1,7 +1,7 @@
 """Robi zZz_ultra_maps.pk3: lawa z zastygla skorupa i jarzacymi sie szczelinami oraz ciemniejsza mgla na taspir1.
 Tekstury sa liczone od zera (numpy, Pillow). Pliki shaders/ultra_* maja w tym rendererze pierwszenstwo.
 
-lawa.py [podglad.png] -> build/ultra/zZz_ultra_maps.pk3
+lava.py [preview.png] -> build/ultra/zZz_ultra_maps.pk3
 """
 import io, os, sys, zipfile
 import numpy as np

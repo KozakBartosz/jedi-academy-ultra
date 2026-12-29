@@ -1,9 +1,9 @@
 """Robi zZz_ultra_pbr.pk3: mapy wypuklosci i materialu (_n, _rmo) dla tekstur bez PBR.
 
-pbr.py -> build/ultra/zZz_ultra_pbr.pk3   (najpierw tekstury.py)
+pbr.py -> build/ultra/zZz_ultra_pbr.pk3   (najpierw textures.py)
 
 Mapy licza lokalnie modele PBRify (CC0, https://github.com/Kim2091/PBRify_Remix),
-pobierane raz do build/modele. Wymaga: pip install torch torchvision spandrel packaging pillow numpy
+pobierane raz do build/models. Wymaga: pip install torch torchvision spandrel packaging pillow numpy
 Pomija wszystko, co swieci, jest przezroczyste albo nie dostaje swiatla.
 _rmo: R szorstkosc, G metal (zawsze 0, modele go nie licza), B zacienienie zaglebien.
 """
@@ -12,7 +12,7 @@ import numpy as np
 import torch,spandrel
 from PIL import Image,ImageFilter
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
-GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
+GAME_DIR=os.environ.get("GAME_DIR",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 EXT=(".jpg",".png",".tga")
 MAPS=("_n","_nh","_rmo","_orm","_specgloss")
 MODELS={"n":"1x-PBRify_NormalV3","r":"1x-PBRify_RoughnessV2","h":"1x-PBRify_Height"}
@@ -74,10 +74,10 @@ def wanted():
 
 # --- modele ---
 device="mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
-os.makedirs(ROOT+"/build/modele",exist_ok=True)
+os.makedirs(ROOT+"/build/models",exist_ok=True)
 nets={}
 for k,name in MODELS.items():
-    path=f"{ROOT}/build/modele/{name}.pth"
+    path=f"{ROOT}/build/models/{name}.pth"
     if not os.path.exists(path): urllib.request.urlretrieve(URL%name,path+".new"); os.replace(path+".new",path)
     nets[k]=spandrel.ModelLoader().load_from_file(path).to(device).eval()
 def run(k,im,tile=512,pad=32):

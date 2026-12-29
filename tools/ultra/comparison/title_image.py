@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Obrazek na gore README i strony: pusta arena z Vjun i napis JEDI ACADEMY ULTRA, ktory odbija sie w podlodze.
 
-napis.py zdjecie.jpg wynik.jpg
+title_image.py picture.jpg result.jpg
 Zdjecie 2560x1440: devmap vjun3, noclip, setviewpos -8060 -78 3440 203.
 Litery sa narysowane tutaj, bez cudzej czcionki i bez logo z filmu.
 """

@@ -49,35 +49,35 @@ W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
 | `shared/rd-rend2`, `code/rd-rend2` | grafika, efekty w `glsl/ssr.glsl`, `ssrmask.glsl`, `gtao.glsl`, `tonemap.glsl` |
 | `code/game`, `code/cgame` | walka i kamera |
 | `code/ui`, `tools/ultra/menu/gen.py` | menu, zakładki są opisane na górze `gen.py` |
-| `tools/ultra/woda/woda.py` | przerabia tekstury wody |
-| `tools/ultra/iskry/iskry.py` | tworzy efekty iskier od miecza |
-| `tools/ultra/tekstury/tekstury.py` | wybiera z Texture Overhaul tekstury HD tam, gdzie nie ma PBR |
-| `tools/ultra/tekstury/pbr.py` | liczy modelem AI mapy wypukłości i szorstkości dla tekstur bez PBR |
-| `tools/ultra/tekstury/ziemia.py` | parallax na ziemi z liśćmi na Yavin (w paczce PBR wysokość jest w złej skali) |
+| `tools/ultra/water/water.py` | przerabia tekstury wody |
+| `tools/ultra/sparks/sparks.py` | tworzy efekty iskier od miecza |
+| `tools/ultra/textures/textures.py` | wybiera z Texture Overhaul tekstury HD tam, gdzie nie ma PBR |
+| `tools/ultra/textures/pbr.py` | liczy modelem AI mapy wypukłości i szorstkości dla tekstur bez PBR |
+| `tools/ultra/textures/ground.py` | parallax na ziemi z liśćmi na Yavin (w paczce PBR wysokość jest w złej skali) |
 | `tools/ultra/launcher` | mały program startowy, wybiera zewnętrzny monitor |
-| `tools/ultra/testy` | skrypty testowe i klawisze `M`/`O` (`autoexec_sp.cfg`) |
-| `tools/ultra/porownanie/porownaj.py` | zdjęcia tych samych miejsc w oryginale i w Ultra, wynik w `build/porownanie/porownanie.html`; `--github` odświeża zdjęcia w README i na stronie z `docs/` |
+| `tools/ultra/tests` | skrypty testowe i klawisze `M`/`O` (`autoexec_sp.cfg`) |
+| `tools/ultra/comparison/compare.py` | zdjęcia tych samych miejsc w oryginale i w Ultra, wynik w `build/comparison/comparison.html`; `--github` odświeża zdjęcia w README i na stronie z `docs/` |
 
 ## Budowanie
 
 Raz: `brew install cmake ninja ffmpeg`
 
 ```sh
-tools/ultra/buduj.sh              # gra i renderery, wynik w build/
+tools/ultra/build.sh              # gra i renderery, wynik w build/
 python3 tools/ultra/menu/gen.py   # menu, tylko po zmianie gen.py
-python3 tools/ultra/woda/woda.py  # woda, tylko po zmianie woda.py
-python3 tools/ultra/iskry/iskry.py # iskry, tylko po zmianie iskry.py
-python3 tools/ultra/tekstury/tekstury.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip # tekstury HD, raz; pip install pillow numpy
-python3 tools/ultra/tekstury/pbr.py # mapy dla tekstur bez PBR, po tekstury.py, ok. 5 min; pip install torch torchvision spandrel packaging
-python3 tools/ultra/tekstury/ziemia.py # ziemia z liśćmi, tylko po zmianie ziemia.py
+python3 tools/ultra/water/water.py  # woda, tylko po zmianie water.py
+python3 tools/ultra/sparks/sparks.py # iskry, tylko po zmianie sparks.py
+python3 tools/ultra/textures/textures.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip # tekstury HD, raz; pip install pillow numpy
+python3 tools/ultra/textures/pbr.py # mapy dla tekstur bez PBR, po textures.py, ok. 5 min; pip install torch torchvision spandrel packaging
+python3 tools/ultra/textures/ground.py # ziemia z liśćmi, tylko po zmianie ground.py
 ```
 
-Menu i woda powstają z plików gry w `~/Library/Application Support/JAEnhanced-Rend2`. Inny folder podaje się przez `GRA=/sciezka`.
+Menu i woda powstają z plików gry w `~/Library/Application Support/JAEnhanced-Rend2`. Inny folder podaje się przez `GAME_DIR=/sciezka`.
 
 ## Test
 
 ```sh
-tools/ultra/testuj.sh sokol.cfg auto_t1_fatal   # skrypt i zapis albo mapa
+tools/ultra/test.sh falcon.cfg auto_t1_fatal   # skrypt i zapis albo mapa
 ```
 
 Działa na osobnym profilu w `build/test`, więc nie rusza zapisów ani ustawień. Skrypt musi kończyć się `quit`.
@@ -85,13 +85,13 @@ Działa na osobnym profilu w `build/test`, więc nie rusza zapisów ani ustawie�
 ## Instalacja i powrót
 
 ```sh
-tools/ultra/instaluj.sh
+tools/ultra/install.sh
 ```
 
 Aktualizuje istniejącą aplikację `/Applications/Jedi Academy Ultra.app`. Nie ruszy, gdy gra działa.
 Nie zrobi aplikacji od zera, na nowym Macu trzeba ją skopiować razem z folderem gry.
 
-Poprzednia wersja trafia do `build/kopie/<data>`. Żeby wrócić, przenieś stamtąd aplikację do `/Applications`, a pliki `zZz_ultra_*.pk3` do `jaenhanced` w folderze gry.
+Poprzednia wersja trafia do `build/backups/<data>`. Żeby wrócić, przenieś stamtąd aplikację do `/Applications`, a pliki `zZz_ultra_*.pk3` do `jaenhanced` w folderze gry.
 
 ## Zasady
 

@@ -41,7 +41,7 @@ Każdy z Windowsem może zagrać od razu gotową wersję, 1–2 misje. Sprawdzi�
 
 ### 1. Ultra solo na Windowsie
 - Zbudować x64. Baza `d0539df5` kompiluje się na Windowsa w CI JAEnhanced, samej Ultra jeszcze nikt tam nie budował.
-- Odpowiedniki `buduj.sh`, `instaluj.sh`, `testuj.sh` i launchera, bo obecne są tylko na Maca. Generatory w Pythonie biorą folder gry ze zmiennej `GRA`.
+- Odpowiedniki `build.sh`, `install.sh`, `test.sh` i launchera, bo obecne są tylko na Maca. Generatory w Pythonie biorą folder gry ze zmiennej `GAME_DIR`.
 - Sprawdzić grafikę, dźwięk, walkę, wydajność i przeniesienie zapisów.
 
 ### 2. Scalenie JACoop, osobna gałąź

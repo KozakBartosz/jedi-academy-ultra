@@ -1,6 +1,6 @@
 """Robi zZz_ultra_ground.pk3: parallax na ziemi z liscmi (yavin1, yavin1b, yavin2).
 
-ziemia.py [podglad.png] -> build/ultra/zZz_ultra_ground.pk3
+ground.py [preview.png] -> build/ultra/zZz_ultra_ground.pk3
 
 W paczce PBR ground_nh.tga ma wysokosc w innej skali niz kolor, a yavin.mtr kaze uzyc plaskiego ground_n.
 Tu wysokosc jest policzona z ground_n (pasuje do koloru), a shadery znowu biora ground_nh.
@@ -9,7 +9,7 @@ import io,os,sys,zipfile
 import numpy as np
 from PIL import Image
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
-GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
+GAME_DIR=os.environ.get("GAME_DIR",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 LOW,HIGH=1.0,99.0                                       # skrajne procenty wysokosci, reszta przycieta
 FLOOR=90                                                # najglebsze miejsce, 255 = powierzchnia
 DEPTH="0.013"                                           # czesc kafla (257 jednostek), silnik domyslnie bierze 0.05

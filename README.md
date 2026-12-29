@@ -12,14 +12,14 @@ It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhance
 
 | Original | Ultra |
 |---|---|
-| ![](docs/images/akademia-original.jpg) | ![](docs/images/akademia-ultra.jpg) |
-| ![](docs/images/grobowiec-original.jpg) | ![](docs/images/grobowiec-ultra.jpg) |
-| ![](docs/images/dzungla-original.jpg) | ![](docs/images/dzungla-ultra.jpg) |
-| ![](docs/images/miasto-original.jpg) | ![](docs/images/miasto-ultra.jpg) |
-| ![](docs/images/reaktor-original.jpg) | ![](docs/images/reaktor-ultra.jpg) |
-| ![](docs/images/energia-original.jpg) | ![](docs/images/energia-ultra.jpg) |
+| ![](docs/images/academy-original.jpg) | ![](docs/images/academy-ultra.jpg) |
+| ![](docs/images/tomb-original.jpg) | ![](docs/images/tomb-ultra.jpg) |
+| ![](docs/images/jungle-original.jpg) | ![](docs/images/jungle-ultra.jpg) |
+| ![](docs/images/city-original.jpg) | ![](docs/images/city-ultra.jpg) |
+| ![](docs/images/reactor-original.jpg) | ![](docs/images/reactor-ultra.jpg) |
+| ![](docs/images/energy-original.jpg) | ![](docs/images/energy-ultra.jpg) |
 | ![](docs/images/arena-original.jpg) | ![](docs/images/arena-ultra.jpg) |
-| ![](docs/images/posag-original.jpg) | ![](docs/images/posag-ultra.jpg) |
+| ![](docs/images/statue-original.jpg) | ![](docs/images/statue-ultra.jpg) |
 
 ### The PBR textures are fixed, not just used
 
@@ -27,7 +27,7 @@ In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ul
 
 | Original | PBR pack in plain Rend2 | Ultra |
 |---|---|---|
-| ![](docs/images/posadzka-original.jpg) | ![](docs/images/posadzka-pbr.jpg) | ![](docs/images/posadzka-ultra.jpg) |
+| ![](docs/images/floor-original.jpg) | ![](docs/images/floor-pbr.jpg) | ![](docs/images/floor-ultra.jpg) |
 
 "Original" is the untouched game data with the classic renderer, running on the Enhanced engine, because the 32-bit Steam build no longer starts on current macOS. "Ultra" runs at 2560x1440 with everything at maximum and the mods listed below. Fights are not scripted, so poses differ.
 
@@ -78,11 +78,11 @@ There is no ready-to-play download yet. You need your own copy of Jedi Academy (
 
 ```sh
 brew install cmake ninja ffmpeg
-tools/ultra/buduj.sh                 # builds the engine, game and renderers into build/
+tools/ultra/build.sh                 # builds the engine, game and renderers into build/
 python3 tools/ultra/menu/gen.py      # builds the settings menus from your Enhanced files
 ```
 
-`tools/ultra/instaluj.sh` updates an existing `/Applications/Jedi Academy Ultra.app`. It does not create the app from scratch.
+`tools/ultra/install.sh` updates an existing `/Applications/Jedi Academy Ultra.app`. It does not create the app from scratch.
 
 Only macOS on Apple Silicon has been built and tested. The full guide, all settings and the layout of the code are in [ULTRA.md](ULTRA.md) (in Polish).
 

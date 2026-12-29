@@ -1,6 +1,6 @@
 """Robi zZz_ultra_textures.pk3: tekstury HD tam, gdzie paczka PBR nic nie ma.
 
-tekstury.py <paczka HD: .pk3 albo .zip z pk3 w srodku>
+textures.py <paczka HD: .pk3 albo .zip z pk3 w srodku>
 
 Paczka: The Jedi Academy Texture Overhaul 0.3,
 https://www.moddb.com/mods/the-jedi-academy-texture-overhaul
@@ -10,7 +10,7 @@ import collections,glob,io,os,re,shutil,sys,tempfile,zipfile
 import numpy as np
 from PIL import Image
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
-GAME_DIR=os.environ.get("GRA",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
+GAME_DIR=os.environ.get("GAME_DIR",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 EXT=(".jpg",".png",".tga")                              # kolejnosc szukania w silniku
 MAPS=("_n","_nh","_rmo","_orm","_specgloss")            # materialy PBR
 # autor zrobil z nich cos innego (granit zamiast skaly, trawa zamiast blota), nie pasuja do reszty poziomu
