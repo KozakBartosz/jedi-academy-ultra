@@ -28,6 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_nav.h"
 #include "anims.h"
 #include "g_navigator.h"
+#include "g_outcast.h"
 
 extern qboolean NPC_ClearPathToGoal( vec3_t dir, gentity_t *goal );
 extern qboolean NAV_MoveDirSafe( gentity_t *self, usercmd_t *cmd, float distScale = 1.0f );
@@ -809,6 +810,11 @@ qboolean NPC_MoveToGoal( qboolean tryStraight ) //FIXME: tryStraight not even us
 		if (!moveSuccess)
 		{
 			moveSuccess = NAV::GoTo(NPC, NPCInfo->goalEntity);
+			if (!moveSuccess && NPCInfo->behaviorState == BS_CINEMATIC && G_OutcastMap())
+			{// Academy finds no path for Galak's suit on doom_shields. A scene waits until he arrives, so walk straight.
+				STEER::Persue(NPC, NPCInfo->goalEntity, NPCInfo->goalRadius*4.0f);
+				moveSuccess = true;
+			}
 			if (!moveSuccess)
 			{
 				STEER::Stop(NPC);

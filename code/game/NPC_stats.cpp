@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "anims.h"
 #include "wp_saber.h"
 #include "g_vehicles.h"
+#include "g_outcast.h"
 #include "../cgame/cg_local.h"
 #if !defined(RUFL_HSTRING_INC)
 	#include "../Rufl/hstring.h"
@@ -1159,7 +1160,10 @@ int		G_ParseAnimFileSet(const char *skeletonName, const char *modelName=0)
 			G_ParseAnimationFile(0,    skeletonName, fileIndex);
 			G_ParseAnimationEvtFile(0, skeletonName, fileIndex, normalGLAIndex, false/*flag for model specific*/);
 
-			const int cineGLAIndex = gi.G2API_PrecacheGhoul2Model( va("models/players/%s/%s.gla", skeletonMapName, skeletonMapName));
+			// with the map name twice the path of many Outcast maps is longer than MAX_QPATH, and then the file does not load
+			const int cineGLAIndex = gi.G2API_PrecacheGhoul2Model( G_OutcastMap()
+				? va("models/players/%s/scenes.gla", skeletonMapName)
+				: va("models/players/%s/%s.gla", skeletonMapName, skeletonMapName));
 			if (cineGLAIndex)
 			{
 				assert(cineGLAIndex == normalGLAIndex+1);

@@ -35,6 +35,7 @@ we need it...
 #include "b_local.h"
 #include "g_functions.h"
 #include "g_nav.h"
+#include "g_outcast.h"
 
 extern cvar_t	*g_AIsurrender;
 extern	qboolean	showBBoxes;
@@ -1243,6 +1244,12 @@ void NPC_BSNoClip ( void )
 		ucmd.forwardmove = floor(fDot);
 		ucmd.rightmove = floor(rDot);
 		ucmd.upmove = floor(uDot);
+
+		if ( G_OutcastMap() )
+		{// Academy takes the speed from the steering code, which this state never calls. Without it the
+		 // character stands still and the scene waits for ever.
+			NPC->client->ps.speed = (NPCInfo->scriptFlags & SCF_WALKING) ? NPCInfo->stats.walkSpeed : NPCInfo->stats.runSpeed;
+		}
 	}
 	else
 	{

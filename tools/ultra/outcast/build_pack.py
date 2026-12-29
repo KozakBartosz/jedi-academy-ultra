@@ -8,9 +8,11 @@ its files, so it stays in build/ and must not be shared.
 Only files that Academy does not have go in, so Academy itself looks and sounds the same with the pack.
 These things need converting:
 - Animations. Outcast has a skeleton with 72 bones and scenes that use about 120 animations which Academy
-  dropped. They are moved to the 53 bones of Academy and saved as models/players/_humanoid_<map>, which the
-  game loads on its own. Academy keeps free names for them, BOTH_CIN_1 to 50, and the scripts are changed
-  to use these names. The animation table of the game does not grow, so old saves still load.
+  dropped. They are moved to the 53 bones of Academy and saved as models/players/_humanoid_<map>/scenes.gla,
+  which the game loads on its own. A file named after the map, as in Academy, would often have a path longer
+  than the limit of 63. Academy keeps free names for them, BOTH_CIN_1 to 50, and the scripts are changed to
+  use these names. The animation table of the game does not grow, so old saves still load.
+  A talking face always plays frames 0 to 17 of the file that the body plays, so each file starts with them.
 - The player. Outcast scripts call them "kyle", Academy ones "player". With an unknown name the rest of
   the scene is lost, camera moves included.
 - Texts. The old .sp files become .str ones, and the objectives join the list of Academy. The loading screen
@@ -28,6 +30,7 @@ OUTCAST_DIR = os.environ.get("OUTCAST_DIR", os.path.expanduser(
 OUT = ROOT + "/build/ultra_outcast"
 HUMANOID = "models/players/_humanoid/"
 SLOTS = 50  # BOTH_CIN_1 to BOTH_CIN_50
+FACES = 18  # frames with faces at the start of every .gla of Academy
 MAPS = """kejim_post kejim_base artus_mine artus_detention artus_topside valley yavin_temple yavin_trial ns_streets
 ns_hideout ns_starpad bespin_undercity bespin_streets bespin_platform cairn_bay cairn_assembly cairn_reactor cairn_dock1
 doom_comm doom_detention doom_shields yavin_swamp yavin_canyon yavin_courtyard yavin_final pit""".split()
@@ -66,12 +69,16 @@ class Skeleton:
             self.base.append(m[0])
             self.inverse.append(m[1])
 
-    def world(self, frames):
-        """[frame, bone, 4, 4]: how each bone moved from the base pose, in the space of the model"""
+    def local(self, frames):
+        """[frame, bone, 4, 4]: how each bone moved, in the space of its parent"""
         index = np.frombuffer(self.data, np.uint8, self.frames * self.bones * 3, self.ofs_frames).reshape(self.frames, self.bones, 3)[frames].astype(np.int64)
         index = index[..., 0] | index[..., 1] << 8 | index[..., 2] << 16
         pool = np.frombuffer(self.data, "<u2", (self.end - self.ofs_pool) // 14 * 7, self.ofs_pool).reshape(-1, 7)
-        local, done = unpack(pool[index]), {}
+        return unpack(pool[index])
+
+    def world(self, frames):
+        """[frame, bone, 4, 4]: how each bone moved from the base pose, in the space of the model"""
+        local, done = self.local(frames), {}
 
         def bone(i):
             if i not in done:
@@ -107,7 +114,7 @@ def pack(m):
 
 
 def convert(source, target, ranges, name):
-    """a .gla with the bones of target and the given (first, count) frames of source"""
+    """a .gla with the bones and the faces of target and the given (first, count) frames of source"""
     frames = np.concatenate([np.arange(a, a + n) for a, n in ranges])
     posed = source.world(frames)
     local = np.zeros((len(frames), target.bones, 4, 4))
@@ -121,6 +128,7 @@ def convert(source, target, ranges, name):
     for i in range(target.bones):
         p = target.parent[i]
         local[:, i] = bone(i) if p < 0 else np.linalg.inv(bone(p)) @ bone(i)
+    local = np.concatenate([target.local(np.arange(FACES)), local])
     pool, index = np.unique(pack(local).reshape(-1, 7), axis=0, return_inverse=True)
     index = index.reshape(-1).astype("<u4")
     skeleton_end = target.ofs_frames
@@ -128,7 +136,7 @@ def convert(source, target, ranges, name):
     index += b"\0" * (-len(index) % 4)
     ofs_pool = skeleton_end + len(index)
     head = struct.pack("<4si64sf6i", b"2LGA", 6, name.encode(), struct.unpack_from("<f", target.data, 72)[0],
-                       len(frames), skeleton_end, target.bones, ofs_pool, target.ofs_skel, ofs_pool + len(pool) * 14)
+                       len(local), skeleton_end, target.bones, ofs_pool, target.ofs_skel, ofs_pool + len(pool) * 14)
     return head + target.data[100:skeleton_end] + index + pool.tobytes()
 
 
@@ -267,8 +275,8 @@ def main():
         if not used:
             continue
         name = f"_humanoid_{m}"
-        made[f"models/players/{name}/{name}.gla"] = convert(source, target, [tuple(map(int, old[a][:2])) for a in used], f"models/players/{name}/{name}")
-        first, rows = 0, []
+        made[f"models/players/{name}/scenes.gla"] = convert(source, target, [tuple(map(int, old[a][:2])) for a in used], f"models/players/{name}/scenes")
+        first, rows = FACES, []
         for a in used:
             _, count, loop, fps = old[a]
             rows.append(f"BOTH_CIN_{slot[a]}\t{first}\t{count}\t{loop}\t{fps}\t// {a}")

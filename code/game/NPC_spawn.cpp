@@ -30,6 +30,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_functions.h"
 #include "wp_saber.h"
 #include "g_vehicles.h"
+#include "g_outcast.h"
 
 extern qboolean G_CheckInSolid (gentity_t *self, qboolean fix);
 extern void ClientUserinfoChanged( int clientNum );
@@ -441,7 +442,9 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 			|| ent->client->NPC_class == CLASS_LUKE )
 		{//good jedi
 			ent->client->enemyTeam = TEAM_ENEMY;
-			if ( ent->spawnflags & JSF_AMBUSH )
+			// On Outcast maps this flag means "drop to the floor" for Kyle. Hanging in the air, he never
+			// reaches the spot his scene sends him to, and the scene waits for ever.
+			if ( (ent->spawnflags & JSF_AMBUSH) && !(ent->client->NPC_class == CLASS_KYLE && G_OutcastMap()) )
 			{//ambusher
 				ent->NPC->scriptFlags |= SCF_IGNORE_ALERTS;
 				ent->client->noclip = true;//hang
@@ -642,6 +645,13 @@ void NPC_SetMiscDefaultData( gentity_t *ent )
 		break;
 	}
 
+
+	// Academy sets up Galak's suit only when he is on the player's side. As an enemy he would fight
+	// without his shield, and his helmet would be empty in the scenes.
+	if ( ent->client->playerTeam == TEAM_ENEMY && !Q_stricmp( "galak_mech", ent->NPC_type ) && G_OutcastMap() )
+	{
+		NPC_GalakMech_Init( ent );
+	}
 
 	if ( ent->client->NPC_class == CLASS_ATST || ent->client->NPC_class == CLASS_MARK1 ) // chris/steve/kevin requested that the mark1 be shielded also
 	{
@@ -2005,6 +2015,11 @@ void SP_NPC_spawner( gentity_t *self)
 		self->count = 1;
 	}
 
+	if ( G_OutcastMap() && self->NPC_type && !Q_stricmp( "Remote", self->NPC_type ) )
+	{//the training droid of the Outcast maps, "remote" has no model in Academy
+		self->NPC_type = "remote_sp";
+	}
+
 	//NOTE: bounceCount is transferred to the spawned NPC's NPC->aiFlags
 	self->bounceCount = 0;
 
@@ -2373,6 +2388,22 @@ SHY - Spawner is shy
 */
 void SP_NPC_Galak( gentity_t *self)
 {
+	if ( !G_OutcastMap() )
+	{// Academy has no Galak
+		return;
+	}
+
+	// The scenes and the boss fight on doom_shields wait for him. Flag 1 is the armoured suit.
+	if ( self->spawnflags & 1 )
+	{
+		self->NPC_type = "galak_mech";
+	}
+	else
+	{
+		self->NPC_type = "galak";
+	}
+
+	SP_NPC_spawner( self );
 }
 
 /*QUAKED NPC_Desann(1 0 0) (-16 -16 -24) (16 16 40) x x x x CEILING CINEMATIC NOTSOLID STARTINSOLID SHY
