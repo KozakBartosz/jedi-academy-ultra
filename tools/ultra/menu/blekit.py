@@ -98,6 +98,9 @@ def add_letters(s):
     return s[:m.end()]+item("ultra_text_l","20 0 160 480","ultra_text_l",.3)+item("ultra_text_r","460 0 160 480","ultra_text_r",.3)+s[m.end():]
 N=r"(\d*\.?\d+)"
 def menu(s):
+    # mission briefing and colour slider boxes: dark, with a border like the screen frames, otherwise they outshine everything around
+    s=re.sub(r"(?s)(name\s+briefing_background\s.*?backcolor\s+)[\d. ]+(.*?bordercolor\s+)[\d. ]+",r"\g<1>.008 .05 .062 .88\g<2>.125 .49 .56 1",s)
+    s=re.sub(r"(?s)(name\s+\w*rgb\w*box\s.*?backcolor\s+)[\d. ]+(.*?border\s+)0(.*?bordercolor\s+)[\d. ]+",r"\g<1>.008 .05 .062 .94\g<2>1\g<3>.125 .49 .56 1",s)
     def f(m):
         c=[float(m[i]) for i in(3,5,7)]
         if c==[1,.682,0]: return m[1]+m[2]+YELLOW
