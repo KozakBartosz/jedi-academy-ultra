@@ -372,7 +372,9 @@ void SV_SpawnServer( const char *server, ForceReload_e eForceReload, qboolean bA
 	Com_Printf ("-----------------------------------\n");
 }
 
-#define G2_VERT_SPACE_SIZE 256
+// In KB, 20 bytes a vertex: one character has to fit with everything it holds, all in full detail.
+// The original 256 was too little for an academy hero with the detailed E-11 in the beam of a trip mine.
+#define G2_VERT_SPACE_SIZE 4096
 #define G2_MINIHEAP_SIZE	G2_VERT_SPACE_SIZE*1024
 
 /*
