@@ -12,6 +12,7 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - soft shadows in corners, also called ambient occlusion (`O` turns them on and off),
 - colour styles, sharpening and darker edges of the picture,
 - separate resolution for the 3D world, reflections and shadows, while the menus stay sharp,
+- a lower 3D resolution stays sharp, because several frames are joined at the size of the screen (`r_taaUpscale`, 0 stretches the picture as before; needs Smooth Picture),
 - sabers light up the whole room, not just what is next to the blade (slider in Light & Materials, `cg_saberLight`, 0 = as in the original),
 - water is no longer blue and reflects its surroundings,
 - lava with a solid crust and glowing cracks.
