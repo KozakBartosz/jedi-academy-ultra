@@ -210,7 +210,7 @@ def page():
         if not (os.path.exists(f'{OUT}/{a}') and os.path.exists(f'{OUT}/{b}')): continue
         A, B = Image.open(f'{OUT}/{a}').convert('RGB'), Image.open(f'{OUT}/{b}').convert('RGB')
         row = [('ORYGINAŁ', A), ('ULTRA', B)]
-        if os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"): row.insert(1, ('SAMO PBR', Image.open(f"{OUT}/pbr/{s['id']}.jpg").convert('RGB')))
+        if os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"): row.insert(1, ('SAMA PACZKA PBR', Image.open(f"{OUT}/pbr/{s['id']}.jpg").convert('RGB')))
         w, h = A.size; P = Image.new('RGB', ((w + 12) * len(row) - 12, h), 'black'); d = ImageDraw.Draw(P)
         for i, (t, im) in enumerate(row):
             P.paste(im.resize((w, h)), (i * (w + 12), 0))
