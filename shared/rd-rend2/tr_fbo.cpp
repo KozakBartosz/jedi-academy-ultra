@@ -761,6 +761,13 @@ void FBO_Init(void)
 			R_CheckFBO(tr.taaFbo[i]);
 		}
 
+		tr.ssrWaterCopyFbo = FBO_Create(
+			"_ssrWaterCopy", tr.ssrWaterCopyImage->width, tr.ssrWaterCopyImage->height);
+		FBO_Bind(tr.ssrWaterCopyFbo);
+		FBO_AttachTextureImage(tr.ssrWaterCopyImage, 0);
+		FBO_SetupDrawBuffers();
+		R_CheckFBO(tr.ssrWaterCopyFbo);
+
 		tr.lightSourceFbo = FBO_Create(
 			"_lightSource", tr.lightSourceImage->width, tr.lightSourceImage->height);
 		FBO_Bind(tr.lightSourceFbo);

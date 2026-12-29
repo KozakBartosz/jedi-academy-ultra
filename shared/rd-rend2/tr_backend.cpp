@@ -2624,13 +2624,12 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene )
 	{
 		if (waterScene)
 		{
-			// the shader can't read what it draws to. RB_TemporalAA overwrites this one later
-			FBO_t *spare = tr.taaFbo[tr.taa.current ^ 1];
-			FBO_FastBlit(tr.sceneColorFbo, NULL, spare, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			// the shader can't read what it draws to
+			FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrWaterCopyFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 			FBO_Bind(tr.sceneColorFbo);
 			SetViewportAndScissor();
 			GL_BindToTMU(tr.ssrWaterSceneImage, 7);
-			GL_BindToTMU(tr.taaImage[tr.taa.current ^ 1], 8);
+			GL_BindToTMU(tr.ssrWaterCopyImage, 8);
 		}
 		// SSR_APPLY uses negative values where it can, and only an HDR target can hold them
 		const vec4_t parms = { r_ssrStrength->value,
@@ -2809,10 +2808,11 @@ static void RB_RenderAirLight()
 RB_RenderTAA
 
 Joins the new frame with the ones before, which were each drawn shifted by a different
-part of a pixel (R_GatherFrameViews).
+part of a pixel (R_GatherFrameViews). When upscaling, the result has the size of the screen
+and stays in taaFbo, returns true then. Otherwise it goes back to where the frame was.
 =================
 */
-static void RB_RenderTAA()
+static bool RB_RenderTAA( const vec4i_t screenBox )
 {
 	const viewParms_t *view = &backEnd.viewParms;
 	if (!r_taa->integer || r_smaa->integer == 2 || !tr.renderFbo || tr.msaaResolveFbo ||
@@ -2821,16 +2821,17 @@ static void RB_RenderTAA()
 	{
 		if (!r_taa->integer)
 			tr.taa.world = NULL;
-		return;
+		return false;
 	}
 
+	const bool upscale = tr.taa.upscale;
 	const int frame = backEndData->realFrameNumber;
 	const vec4_t parms = {
 		view->projectionMatrix[8] * -0.5f * tr.renderFbo->width,
 		view->projectionMatrix[9] * -0.5f * tr.renderFbo->height,
 		tr.world && tr.taa.world == tr.world && frame - tr.taa.frame <= 2 &&
 			Distance(tr.taa.eye, view->ori.origin) < 256.0f ? 1.0f : 0.0f,
-		0.0f };
+		upscale ? screenBox[3] / (float)view->viewportHeight : 1.0f };
 
 	// positions are relative to the eye, so far from the middle of the map nothing shakes
 	matrix_t reproject;
@@ -2846,7 +2847,11 @@ static void RB_RenderTAA()
 	const int target = tr.taa.current ^ 1;
 	RB_BindCameraBlock();
 	FBO_Bind(tr.taaFbo[target]);
-	GL_SetViewportAndScissor(view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight);
+	vec4i_t box = { view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight };
+	if (upscale)
+		VectorSet4(box, screenBox[0], screenBox[1], screenBox[2], screenBox[3]);
+	const vec4_t output = { (float)box[0], (float)box[1], (float)box[2], (float)box[3] };
+	GL_SetViewportAndScissor(box[0], box[1], box[2], box[3]);
 	GL_DepthRange(0.0f, 1.0f);
 	GL_State(GLS_DEPTHTEST_DISABLE);
 	GL_Cull(CT_TWO_SIDED);
@@ -2856,11 +2861,12 @@ static void RB_RenderTAA()
 	GL_BindToTMU(tr.renderDepthImage, 2);
 	GLSL_SetUniformVec4(&tr.taaShader, UNIFORM_COLOR, parms);
 	GLSL_SetUniformVec4(&tr.taaShader, UNIFORM_NORMALSCALE, viewToTexture);
+	GLSL_SetUniformVec4(&tr.taaShader, UNIFORM_OUTPUTBOX, output);
 	GLSL_SetUniformMatrix4x4(&tr.taaShader, UNIFORM_MODELVIEWPROJECTIONMATRIX, reproject);
 	RB_InstantTriangle();
 
-	vec4i_t box = { view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight };
-	FBO_FastBlit(tr.taaFbo[target], box, tr.sceneColorFbo, box, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	if (!upscale)
+		FBO_FastBlit(tr.taaFbo[target], box, tr.sceneColorFbo, box, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
 	// for the next frame: the turned but not moved view, without the shift
 	matrix_t projection, turned;
@@ -2873,6 +2879,7 @@ static void RB_RenderTAA()
 	tr.taa.world = tr.world;
 	tr.taa.frame = frame;
 	tr.taa.current = target;
+	return upscale;
 }
 
 static void RB_RenderDepthOnly( drawSurf_t *drawSurfs, int numDrawSurfs )
@@ -3947,10 +3954,6 @@ const void *RB_PostProcess(const void *data)
 	dstBox[1] = backEnd.refdef.y;
 	dstBox[2] = backEnd.refdef.width;
 	dstBox[3] = backEnd.refdef.height;
-	const vec4_t smaaMetrics = {
-		1.0f / tr.renderFbo->width, 1.0f / tr.renderFbo->height,
-		(float)tr.renderFbo->width, (float)tr.renderFbo->height
-	};
 
 #if 0
 	if (r_ssao->integer)
@@ -3972,7 +3975,22 @@ const void *RB_PostProcess(const void *data)
 	}
 #endif
 
-	RB_RenderTAA();
+	srcBox[0] = backEnd.viewParms.viewportX;
+	srcBox[1] = backEnd.viewParms.viewportY;
+	srcBox[2] = backEnd.viewParms.viewportWidth;
+	srcBox[3] = backEnd.viewParms.viewportHeight;
+
+	tr.finalSceneImage = tr.renderImage;
+	if (RB_RenderTAA(dstBox))
+	{
+		srcFbo = tr.taaFbo[tr.taa.current];
+		tr.finalSceneImage = tr.taaImage[tr.taa.current];
+		VectorCopy4(dstBox, srcBox);
+	}
+	const vec4_t smaaMetrics = {
+		1.0f / tr.finalSceneImage->width, 1.0f / tr.finalSceneImage->height,
+		(float)tr.finalSceneImage->width, (float)tr.finalSceneImage->height
+	};
 
 	if (r_dynamicGlow->integer || r_bloom->value > 0.0f)
 	{
@@ -3988,7 +4006,7 @@ const void *RB_PostProcess(const void *data)
 			GL_SetViewportAndScissor(0, 0, tr.renderFbo->width, tr.renderFbo->height);
 
 			GLSL_BindProgram(&tr.highpassShader);
-			GL_BindToTMU(tr.renderImage, 0);
+			GL_BindToTMU(tr.finalSceneImage, 0);
 			GL_BindToTMU(r_hdr->integer && r_toneMap->integer && r_autoExposure->value > 0.0f ?
 				tr.calcLevelsImage[tr.currentLevels] : tr.fixedLevelsImage, TB_LEVELSMAP);
 			GLSL_SetUniformFloat(&tr.highpassShader, UNIFORM_BLOOMSTRENGTH, Com_Clamp(0.0f, 2.0f, r_bloom->value) * 0.4f);
@@ -4004,10 +4022,6 @@ const void *RB_PostProcess(const void *data)
 		for ( int i = numPasses - 2; i >= 0; i-- )
 			RB_BloomUpscale(tr.glowFboScaled[i + 1], tr.glowFboScaled[i]);
 	}
-	srcBox[0] = backEnd.viewParms.viewportX;
-	srcBox[1] = backEnd.viewParms.viewportY;
-	srcBox[2] = backEnd.viewParms.viewportWidth;
-	srcBox[3] = backEnd.viewParms.viewportHeight;
 
 	if (r_smaa->integer)
 	{
@@ -4019,7 +4033,7 @@ const void *RB_PostProcess(const void *data)
 		qglClearBufferfv(GL_COLOR, 0, colorBlack);
 		GLSL_BindProgram(&tr.smaaEdgeShader);
 		GLSL_SetUniformVec4(&tr.smaaEdgeShader, UNIFORM_SMAAMETRICS, smaaMetrics);
-		GL_BindToTMU(tr.renderImage, 0);
+		GL_BindToTMU(tr.finalSceneImage, 0);
 		qglDrawArrays(GL_TRIANGLES, 0, 3);
 
 		FBO_Bind(tr.smaaBlendFbo);
@@ -4049,7 +4063,7 @@ const void *RB_PostProcess(const void *data)
 			GL_SetViewportAndScissor(0, 0, tr.smaaResolveFbo->width, tr.smaaResolveFbo->height);
 			GLSL_BindProgram(&tr.smaaResolveShader);
 			GLSL_SetUniformVec4(&tr.smaaResolveShader, UNIFORM_SMAAMETRICS, smaaMetrics);
-			GL_BindToTMU(tr.renderImage, 0);
+			GL_BindToTMU(tr.finalSceneImage, 0);
 			GL_BindToTMU(tr.smaaBlendImage, 1);
 			GL_BindToTMU(tr.velocityImage, 2);
 			GLSL_SetUniformVec4(&tr.smaaResolveShader, UNIFORM_COLOR, colorWhite);
@@ -4083,7 +4097,7 @@ const void *RB_PostProcess(const void *data)
 			GL_SetViewportAndScissor(dstBox[0], dstBox[1], dstBox[2], dstBox[3]);
 			GLSL_BindProgram(&tr.smaaResolveShader);
 			GLSL_SetUniformVec4(&tr.smaaResolveShader, UNIFORM_SMAAMETRICS, smaaMetrics);
-			GL_BindToTMU(tr.renderImage, 0);
+			GL_BindToTMU(tr.finalSceneImage, 0);
 			GL_BindToTMU(tr.smaaBlendImage, 1);
 			GL_BindToTMU(tr.velocityImage, 2);
 			if (exposure == 0.0f)

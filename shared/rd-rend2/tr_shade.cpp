@@ -1897,7 +1897,8 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 			if (tr.msaaResolveFbo)
 				srcFbo = tr.msaaResolveFbo;
 
-			samplerBindingsWriter.AddStaticImage(srcFbo->colorImage[0], TB_COLORMAP);
+			samplerBindingsWriter.AddStaticImage(tr.taa.upscale && tr.finalSceneImage ?
+				tr.finalSceneImage : srcFbo->colorImage[0], TB_COLORMAP);
 			samplerBindingsWriter.AddStaticImage(tr.renderDepthImage, TB_SHADOWMAP);
 			qboolean autoExposure = (qboolean)(r_autoExposure->value > 0.0f || r_forceAutoExposure->integer);
 			uniformDataWriter.SetUniformFloat(UNIFORM_CHROMATICABERRATIONDELTA, r_refractionChromaticAberration->value);

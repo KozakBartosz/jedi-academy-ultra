@@ -1565,6 +1565,7 @@ typedef enum
 	UNIFORM_BLOOMSTRENGTH,
 	UNIFORM_POSTFX,
 	UNIFORM_SMAAMETRICS,
+	UNIFORM_OUTPUTBOX,
 
 	UNIFORM_COUNT
 } uniform_t;
@@ -2641,6 +2642,7 @@ typedef struct trGlobals_s {
 	image_t                 *lightSourceImage;	// small copy of the scene for bounced light
 	image_t                 *lightImage[2];	// bounced light, then light in the air
 	image_t                 *taaImage[2];
+	image_t                 *ssrWaterCopyImage;
 	image_t					*hdrDepthImage;
 	image_t                 *renderCubeImage;
 	image_t                 *renderCubeDepthImage;
@@ -2678,6 +2680,7 @@ typedef struct trGlobals_s {
 	FBO_t					*lightSourceFbo;
 	FBO_t					*lightFbo[2];
 	FBO_t					*taaFbo[2];
+	FBO_t					*ssrWaterCopyFbo;
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo[6];
 	FBO_t                   *filterCubeFbo;
@@ -2850,7 +2853,10 @@ typedef struct trGlobals_s {
 		int					current;	// index of the newest in taaImage
 		vec3_t				eye;
 		matrix_t			viewProjection;	// without the shift
+		bool				upscale;	// taaImage has the size of the screen, not of the 3D view
 	} taa;
+	image_t					*finalSceneImage;	// the finished 3D view, before tone mapping
+	float					textureLodBias;
 	bool					noViewScale;	// drawing into a cubemap
 
 	int						numFBOs;
@@ -3021,6 +3027,7 @@ extern  cvar_t  *r_ssrStrength;
 extern  cvar_t  *r_ssrDebug;
 extern  cvar_t  *r_ao;
 extern  cvar_t  *r_taa;
+extern  cvar_t  *r_taaUpscale;
 extern  cvar_t  *r_gi;
 extern  cvar_t  *r_airLight;
 extern  cvar_t  *r_bloom;

@@ -2207,6 +2207,9 @@ done:
 
 	if (flags & IMGFLAG_MIPMAP)
 	{
+		if ((flags & IMGFLAG_PICMIP) && tr.textureLodBias != 0.0f)
+			qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, tr.textureLodBias);
+
 		if (r_ext_texture_filter_anisotropic->value > 1.0f && glConfig.maxTextureFilterAnisotropy > 0.0f)
 		{
 			qglTexParameterf ( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
@@ -3617,6 +3620,9 @@ void R_CreateBuiltinImages( void ) {
 			va("*taa%d", i), NULL, width, height, IMGTYPE_COLORALPHA,
 			IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
 	}
+	tr.ssrWaterCopyImage = R_CreateImage(
+		"*ssrWaterCopy", NULL, width, height, IMGTYPE_COLORALPHA,
+		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, hdrFormat);
 	tr.lightSourceImage = R_CreateImage(
 		"*lightSource", NULL, width / 4, height / 4, IMGTYPE_COLORALPHA,
 		IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MUTABLE, GL_RGBA16F);
@@ -3814,6 +3820,25 @@ void R_DeleteTextures( void ) {
 	qglBindTexture( GL_TEXTURE_2D, 0 );
 }
 
+// The 3D view picks blurrier textures the smaller it is, but upscaling can show the detail of the
+// full size. Textures of the 2D parts are drawn at the full size anyway.
+static void R_SetTextureLodBias( float bias )
+{
+	if (bias == tr.textureLodBias)
+		return;
+
+	tr.textureLodBias = bias;
+	image_t *image = tr.images;
+	for (int i = 0; i < tr.numImages; i++, image = image->poolNext)
+	{
+		if (!(image->flags & IMGFLAG_MIPMAP) || !(image->flags & IMGFLAG_PICMIP) ||
+			(image->flags & (IMGFLAG_CUBEMAP | IMGFLAG_2D_ARRAY | IMGFLAG_3D)))
+			continue;
+		GL_Bind(image);
+		qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, bias);
+	}
+}
+
 /*
 ==================
 R_UpdateRenderSize
@@ -3850,7 +3875,9 @@ void R_UpdateRenderSize( void )
 		height = Q_max(8, (height * percent / 100) & ~7);
 	}
 
-	if (width == tr.renderWidth && height == tr.renderHeight &&
+	const bool upscale = percent < 100 && r_taa->integer && r_taaUpscale->integer && r_smaa->integer != 2;
+
+	if (width == tr.renderWidth && height == tr.renderHeight && upscale == tr.taa.upscale &&
 		aoPercent == tr.aoPercent && ssrPercent == tr.ssrPercent &&
 		depthPercent == tr.ssrDepthPercent)
 	{
@@ -3860,16 +3887,9 @@ void R_UpdateRenderSize( void )
 	R_IssuePendingRenderCommands();
 	GL_SelectTexture(0);
 
-	auto resize = [&](image_t *image, int imagePercent, int shift = 0, bool even = false)
+	auto resizeTo = [&](image_t *image, int w, int h)
 	{
-		if (!image)
-			return;
-
-		int w = Q_max(1, (width * imagePercent / 100) >> shift);
-		if (even)
-			w = Q_max(2, w & ~1);
-		const int h = Q_max(1, (height * imagePercent / 100) >> shift);
-		if (image->width == w && image->height == h)
+		if (!image || (image->width == w && image->height == h))
 			return;
 
 		image->width = w;
@@ -3887,6 +3907,15 @@ void R_UpdateRenderSize( void )
 			}
 		}
 	};
+	auto resize = [&](image_t *image, int imagePercent, int shift = 0, bool even = false)
+	{
+		int w = Q_max(1, (width * imagePercent / 100) >> shift);
+		if (even)
+			w = Q_max(2, w & ~1);
+		resizeTo(image, w, Q_max(1, (height * imagePercent / 100) >> shift));
+	};
+	const int finalWidth = upscale ? glConfig.vidWidth : width;
+	const int finalHeight = upscale ? glConfig.vidHeight : height;
 
 	resize(tr.renderImage, 100);
 	resize(tr.glowImage, 100);
@@ -3895,8 +3924,8 @@ void R_UpdateRenderSize( void )
 	resize(tr.renderDepthImage, 100);
 	resize(tr.sunRaysImage, 100);
 	resize(tr.velocityImage, 100);
-	resize(tr.smaaEdgeImage, 100);
-	resize(tr.smaaBlendImage, 100);
+	resizeTo(tr.smaaEdgeImage, finalWidth, finalHeight);
+	resizeTo(tr.smaaBlendImage, finalWidth, finalHeight);
 	resize(tr.smaaResolveImage, 100);
 	resize(tr.temporalResolveImage, 100);
 	resize(tr.historyImage, 100);
@@ -3913,13 +3942,16 @@ void R_UpdateRenderSize( void )
 		resize(tr.ssrImage[i], ssrPercent, 0, true);
 		resize(tr.gtaoImage[i], aoPercent, 0, true);
 		resize(tr.lightImage[i], width > 1920 ? 35 : 50);
-		resize(tr.taaImage[i], 100);
+		resizeTo(tr.taaImage[i], finalWidth, finalHeight);
 	}
+	resize(tr.ssrWaterCopyImage, 100);
 	resize(tr.lightSourceImage, 25);
 	tr.taa.world = NULL;
 	resize(tr.screenSsaoImage, 50);
 	resize(tr.hdrDepthImage, 100);
+	R_SetTextureLodBias(upscale ? log2f(height / (float)glConfig.vidHeight) : 0.0f);
 
+	tr.taa.upscale = upscale;
 	tr.renderWidth = width;
 	tr.renderHeight = height;
 	tr.aoPercent = aoPercent;

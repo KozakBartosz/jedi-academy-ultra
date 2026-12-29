@@ -10,14 +10,16 @@ void main()
 
 /*[Fragment]*/
 // Temporal anti-aliasing. Each frame is drawn shifted by part of a pixel, and the last ones
-// together make a smooth picture that does not flicker.
+// together make a smooth picture that does not flicker. When the 3D view is smaller than the
+// screen, they are joined in the size of the screen: over time every pixel there gets its own detail.
 uniform sampler2D u_TextureMap;     // this frame
 uniform sampler2D u_ScreenImageMap; // all the frames before
 uniform sampler2D u_ScreenDepthMap;
 
 uniform mat4 u_ModelViewProjectionMatrix; // position relative to the camera -> last frame
-uniform vec4 u_Color;               // xy: shift of this frame in pixels, z: 1 if there are frames before
+uniform vec4 u_Color;               // xy: shift of this frame in pixels, z: 1 if there are frames before, w: how many times bigger the result is
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
+uniform vec4 u_OutputBox;           // the view in the result, in pixels
 
 layout(std140) uniform Camera
 {
@@ -91,10 +93,16 @@ void main()
 	vec2 size = vec2(textureSize(u_TextureMap, 0));
 	ivec2 low = ivec2(u_NormalScale.zw * size + 0.5);
 	ivec2 high = low + ivec2(u_NormalScale.xy * size + 0.5) - 1;
-	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	vec2 here = (u_NormalScale.zw + (gl_FragCoord.xy - u_OutputBox.xy) / u_OutputBox.zw * u_NormalScale.xy) * size;
+	ivec2 pixel = ivec2(here);
+	vec2 inside = here - vec2(pixel) - 0.5;
+	float sharpness = 2.3 * u_Color.w * u_Color.w;
 
-	vec3 current = vec3(0.0);
-	float total = 0.0;
+	// soft: as wide as the pixels of this frame. sharp: only as wide as those of the result
+	vec3 soft = vec3(0.0);
+	vec3 sharp = vec3(0.0);
+	float softTotal = 0.0;
+	float sharpTotal = 0.0;
 	vec3 mean = vec3(0.0);
 	vec3 square = vec3(0.0);
 	float depth = 2.0;
@@ -106,10 +114,13 @@ void main()
 			ivec2 o = ivec2(x, y);
 			ivec2 p = clamp(pixel + o, low, high);
 			vec3 c = ToYCoCg(Compress(texelFetch(u_TextureMap, p, 0).rgb));
-			vec2 d = vec2(o) - u_Color.xy;
+			vec2 d = vec2(o) - u_Color.xy - inside;
 			float w = exp(-2.3 * dot(d, d));
-			current += c * w;
-			total += w;
+			soft += c * w;
+			softTotal += w;
+			w = exp(-sharpness * dot(d, d));
+			sharp += c * w;
+			sharpTotal += w;
 			mean += c;
 			square += c * c;
 
@@ -121,11 +132,12 @@ void main()
 			}
 		}
 	}
-	current /= total;
+	soft /= softTotal;
+	sharp /= sharpTotal;
 	mean /= 9.0;
 	vec3 extent = sqrt(max(square / 9.0 - mean * mean, vec3(0.0))) * 1.25;
 
-	out_Color = vec4(Expand(FromYCoCg(current)), 1.0);
+	out_Color = vec4(Expand(FromYCoCg(soft)), 1.0);
 	if (u_Color.z == 0.0)
 		return;
 
@@ -140,21 +152,21 @@ void main()
 			vec4((u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) * z, 1.0);
 		if (last.w <= 0.0)
 			return;
-		motion = (last.xy / last.w * 0.5 + 0.5 - uv) * u_NormalScale.xy * size;
+		motion = (last.xy / last.w * 0.5 + 0.5 - uv) * u_OutputBox.zw;
 	}
 
 	vec2 position = gl_FragCoord.xy + motion;
-	if (any(lessThan(position, vec2(low))) || any(greaterThan(position, vec2(high) + 1.0)))
+	if (any(lessThan(position, u_OutputBox.xy)) || any(greaterThan(position, u_OutputBox.xy + u_OutputBox.zw)))
 		return;
 
-	vec3 history = ToYCoCg(Compress(History(position, size)));
+	vec3 history = ToYCoCg(Compress(History(position, vec2(textureSize(u_ScreenImageMap, 0)))));
 	vec3 clipped = Clip(history, mean, extent);
 	float change = distance(history, clipped);
 
 	// Whoever the camera follows stays in place while the world moves behind them
 	if (dot(motion, motion) > 0.25)
 	{
-		vec3 still = ToYCoCg(Compress(texelFetch(u_ScreenImageMap, pixel, 0).rgb));
+		vec3 still = ToYCoCg(Compress(texelFetch(u_ScreenImageMap, ivec2(gl_FragCoord.xy), 0).rgb));
 		vec3 stillClipped = Clip(still, mean, extent);
 		float stillChange = distance(still, stillClipped);
 		if (stillChange < change * 0.5)
@@ -164,7 +176,11 @@ void main()
 		}
 	}
 
-	vec3 result = mix(clipped, current, 0.09 + 0.16 * clamp(change * 8.0, 0.0, 1.0));
+	// A small pixel counts little in the frames that saw nothing close to its middle,
+	// unless what was there before is gone
+	change = clamp(change * 8.0, 0.0, 1.0);
+	float seen = u_Color.w > 1.0 ? mix(min(sharpTotal, 1.0), 1.0, change) : 1.0;
+	vec3 result = mix(clipped, mix(sharp, soft, change), (0.09 + 0.16 * change) * seen);
 	result = Expand(max(FromYCoCg(result), vec3(0.0)));
 	// one broken pixel would spread and never go away
 	if (all(lessThan(result, vec3(1000.0))))

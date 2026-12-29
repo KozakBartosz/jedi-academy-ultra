@@ -147,6 +147,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_BloomStrength",		GLSL_FLOAT, 1 },
 	{ "u_PostFX",				GLSL_VEC4, 1 },
 	{ "u_SmaaMetrics",			GLSL_VEC4, 1 },
+	{ "u_OutputBox",			GLSL_VEC4, 1 },
 };
 
 static void GLSL_PrintProgramInfoLog(GLuint object, qboolean developerOnly)

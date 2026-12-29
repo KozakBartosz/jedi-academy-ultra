@@ -40,6 +40,7 @@ In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ul
 - Soft shadows from lightsabers and other moving lights, and sabers that light up the whole room
 - Temporal anti-aliasing, colour styles, sharpening
 - Separate resolution for the 3D world, reflections and occlusion, so the menus stay sharp
+- Temporal upscaling: below the full 3D resolution several frames are joined at the size of the screen, so the picture stays sharp
 - New water and lava, and a fix for parallax mapping that Rend2 lost on some surfaces
 
 **Combat**
