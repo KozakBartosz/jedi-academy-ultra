@@ -95,6 +95,7 @@ def add_letters(s):
     """The lettering on both sides, right above the full background of the in-game screens."""
     m=re.search(r'(?i)itemDef\s*\{[^{}]*?background\s+"gfx/menus/('+"|".join(BACK)+r')"[^{}]*\}',s)
     if not m or not re.search(r"rect\s+0 0 640 480",m[0]) or m[1].lower()=="load_back": return s
+    if "briefing_background" in s: return s  # the panels of the mission screens reach the edges and the letters would cross them
     return s[:m.end()]+item("ultra_text_l","20 0 160 480","ultra_text_l",.3)+item("ultra_text_r","460 0 160 480","ultra_text_r",.3)+s[m.end():]
 N=r"(\d*\.?\d+)"
 def menu(s):
