@@ -734,38 +734,25 @@ CG_OffsetThirdPersonView
 */
 extern qboolean	MatrixMode;
 
-// 1 = the shoulder the player picked, -1 = the other one, because the player runs on a wall that is
-// on the picked side. Only for as long as that lasts, cg_cameraSide stays as it is.
+#define WALLCAMERA_PUSH	0.4f	// this part of the way back to the middle
+
+// The camera stays over the shoulder the player picked. A wall on that side only pushes it away a little.
 static float CG_WallCamera( float side, int msec )
 {
-	static qboolean	swapped = qfalse;
-	static int		wallTime = 0;
-	static float	blend = 1.0f;
+	static float	push = 0.0f;
 
 	if ( !cg_wallCamera.integer || side == 0.0f || msec < 0 || msec > 500 )
 	{
-		swapped = qfalse;
-		blend = 1.0f;
-		return blend;
+		push = 0.0f;
+		return 1.0f;
 	}
 
 	const vec3_t	angles = { 0, cg.refdefViewAngles[YAW], 0 };
 	vec3_t			right;
 	AngleVectors( angles, NULL, right, NULL );
 	const float wall = PM_WallMoveSide( &g_entities[0], right ) * ( side > 0 ? 1.0f : -1.0f );
-	if ( wall > 0.35f )
-	{
-		swapped = qtrue;
-		wallTime = cg.time;
-	}
-	else if ( wall < -0.35f || cg.time - wallTime > 250 || cg.time < wallTime )
-	{//on the other wall, or really gone from this one
-		swapped = qfalse;
-	}
-
-	const float step = msec / 125.0f;
-	blend = swapped ? Q_max( -1.0f, blend - step ) : Q_min( 1.0f, blend + step );
-	return blend;
+	push += ( WALLCAMERA_PUSH * Com_Clamp( 0.0f, 1.0f, wall ) - push ) * ( 1.0f - expf( msec / -150.0f ) );
+	return 1.0f - push;
 }
 
 // Looks over a shoulder: moves the finished view to the side. cameraCurLoc stays in the

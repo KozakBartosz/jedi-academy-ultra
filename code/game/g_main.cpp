@@ -204,10 +204,17 @@ cvar_t	*g_saberBlockDamage;
 cvar_t	*g_laserDamage;
 cvar_t	*g_playerSpeed;
 cvar_t	*g_rollEvade;
+cvar_t	*g_rollDodge;
+cvar_t	*g_roll;
+cvar_t	*g_rollBoost;
+cvar_t	*g_rollFriction;
+cvar_t	*g_rollTime;
 cvar_t	*g_wallRun;
 cvar_t	*g_wallRunTime;
 cvar_t	*g_wallRunSpeed;
 cvar_t	*g_wallRunMin;
+cvar_t	*g_wallRunDelay;
+cvar_t	*g_wallRunForce;
 cvar_t	*g_wallRunDebug;
 cvar_t	*g_ledgeClimb;
 cvar_t	*g_slide;
@@ -219,6 +226,10 @@ cvar_t	*g_saberThrowStaff;
 cvar_t	*g_saberThrowWindup;
 cvar_t	*g_saberBlockShots;
 cvar_t	*g_saberBlockShotsMax;
+cvar_t	*g_saberBlockForce;
+cvar_t	*g_saberBlockEmpty;
+cvar_t	*g_saberBlockReward;
+cvar_t	*g_dodgeReward;
 cvar_t	*g_saberBlockTire;
 cvar_t	*g_saberBlockSpread;
 cvar_t	*g_saberBlockTap;
@@ -766,16 +777,23 @@ void G_InitCvars( void ) {
 	g_saberBlockReach = gi.cvar( "g_saberBlockReach", "80", 0, "" );//how far from the body a perfect block still catches a shot that would miss
 	g_saberBlockDamage = gi.cvar( "g_saberBlockDamage", "2", 0, "" );//how many times stronger a shot returned by a perfect block is
 	g_playerSpeed = gi.cvar( "g_playerSpeed", "0.85", CVAR_ARCHIVE, "" );//how fast the player runs, 1 = original
-	g_rollEvade = gi.cvar( "g_rollEvade", "0.3", CVAR_ARCHIVE, "" );//chance that a shot goes through the player during a roll, 0 = original
+	g_rollEvade = gi.cvar( "g_rollEvade", "0.3", CVAR_ARCHIVE, "" );//chance that a shot goes through the player during flips and wall runs, 0 = original
+	g_rollDodge = gi.cvar( "g_rollDodge", "0.5", CVAR_ARCHIVE, "" );//the same at the start and end of a roll, the middle is always safe, 0 = original
+	g_roll = gi.cvar( "g_roll", "1", CVAR_ARCHIVE, "" );//1 = the player rolls in eight directions and keeps the speed, 0 = original
+	g_rollBoost = gi.cvar( "g_rollBoost", "0.65", 0, "" );//burst at the start, part of the running speed
+	g_rollFriction = gi.cvar( "g_rollFriction", "120", 0, "" );//speed lost per second
+	g_rollTime = gi.cvar( "g_rollTime", "1120", 0, "" );//ms
 	g_wallRun = gi.cvar( "g_wallRun", "1", CVAR_ARCHIVE, "" );//1 = the player sticks to walls in the air and runs on them, 0 = original wall run animation
 	g_wallRunTime = gi.cvar( "g_wallRunTime", "1750", 0, "" );//ms on one wall with Force Jump level 3
 	g_wallRunSpeed = gi.cvar( "g_wallRunSpeed", "1.4", 0, "" );//fastest run on a wall, 1 = the speed on the ground
 	g_wallRunMin = gi.cvar( "g_wallRunMin", "0.65", 0, "" );//part of the speed on the ground needed to stick to a wall
+	g_wallRunForce = gi.cvar( "g_wallRunForce", "8", 0, "" );//Force points for a second on a wall, 0 = free
+	g_wallRunDelay = gi.cvar( "g_wallRunDelay", "120", 0, "" );//ms in the air before a wall counts, twice as long after a fall without a jump
 	g_wallRunDebug = gi.cvar( "g_wallRunDebug", "0", 0, "" );
 	g_ledgeClimb = gi.cvar( "g_ledgeClimb", "1", CVAR_ARCHIVE, "" );//1 = a jump against an edge climbs over it
 	g_slide = gi.cvar( "g_slide", "1", CVAR_ARCHIVE, "" );//1 = holding crouch at a run slides, a tap rolls, 0 = original crouching
 	g_slideBoost = gi.cvar( "g_slideBoost", "0.25", 0, "" );//push at the start, part of the running speed
-	g_slideFriction = gi.cvar( "g_slideFriction", "25", 0, "" );//speed lost per second
+	g_slideFriction = gi.cvar( "g_slideFriction", "130", 0, "" );//how hard the ground brakes a slide, 0 = not at all
 	g_slideDebug = gi.cvar( "g_slideDebug", "0", 0, "" );
 	g_laserDamage = gi.cvar( "g_laserDamage", "1.5", CVAR_ARCHIVE, "" );//damage of all blaster shots, not sniper or explosive ones, 1 = original
 	g_saberBlockLightning = gi.cvar( "g_saberBlockLightning", "60", 0, "" );//% of the Force lightning damage stopped by holding the block
@@ -784,6 +802,10 @@ void G_InitCvars( void ) {
 	g_saberBlockShots = gi.cvar( "g_saberBlockShots", "50", 0, "" );//% of the shots at the body stopped by holding the button with Saber Defense 1
 	g_saberBlockTire = gi.cvar( "g_saberBlockTire", "2500", 0, "" );//ms of holding the button until the chance to block a shot falls from 100% to g_saberBlockShots
 	g_saberBlockShotsMax = gi.cvar( "g_saberBlockShotsMax", "75", 0, "" );//the same as g_saberBlockShots, with Saber Defense 3
+	g_saberBlockForce = gi.cvar( "g_saberBlockForce", "8", 0, "" );//Force points for a shot stopped without a perfect block with Saber Defense 1, one less for every level above, 0 = free
+	g_saberBlockEmpty = gi.cvar( "g_saberBlockEmpty", "25", 0, "" );//% of the shots stopped when there is no Force left for it
+	g_saberBlockReward = gi.cvar( "g_saberBlockReward", "5", 0, "" );//Force points for a perfect block, 0 = none
+	g_dodgeReward = gi.cvar( "g_dodgeReward", "3", 0, "" );//Force points for an attack dodged by a roll, a flip or on a wall, 0 = none
 	g_saberBlockSpread = gi.cvar( "g_saberBlockSpread", "60", 0, "" );//degrees off the enemy that a shot can go when the block was not perfect
 	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
 	g_saberBlockPose = gi.cvar( "g_saberBlockPose", "100", 0, "" );//ms of holding before the guard pose and the walking start, so a click does not slow the player down

@@ -29,6 +29,16 @@ qboolean	PM_CrouchSlide( void );								// moves the player and returns true, or
 qboolean	PM_CrouchSlideActive( const playerState_t *ps );
 qboolean	PM_CrouchSlideReady( const playerState_t *ps );		// about to slide, so no roll now
 
+// The roll of the player, moved by its own speed
+qboolean	PM_CrouchLanding( void );							// a tap just before the landing rolls and returns true
+qboolean	PM_CrouchWaiting( void );							// just landed, a roll or a slide comes in a moment
+qboolean	PM_PlayerRollDir( vec3_t dir, int *anim );			// false leaves the roll to the original code
+void		PM_PlayerRollStart( const vec3_t dir, int anim );
+int			PM_PlayerRollTime( void );
+float		PM_PlayerRollAnimSpeed( const gentity_t *ent, int anim );
+qboolean	PM_PlayerRollSafe( void );							// in the middle of a roll nothing can hit the player
+void		PM_PlayerFellHard( int damage );					// a roll soon after this gives half of it back
+
 // for drawing
 qboolean	PM_CrouchSlideBody( const gentity_t *ent, vec3_t forward, vec3_t up, vec3_t shift );
 

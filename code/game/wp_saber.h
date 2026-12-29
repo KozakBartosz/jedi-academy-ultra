@@ -522,5 +522,6 @@ qboolean WP_ManualBlockBodyShot( gentity_t *self, const gentity_t *missile, cons
 qboolean WP_RollEvades( gentity_t *self );
 qboolean WP_RollEvadesMissile( gentity_t *self, const gentity_t *missile );
 qboolean WP_RollEvadedMissile( const gentity_t *missile );
+qboolean WP_RollEvadesDamage( gentity_t *self, const gentity_t *attacker, int mod );
 
 #endif	// __WP_SABER_H

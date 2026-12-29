@@ -5588,6 +5588,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 		return;
 	}
 
+	if ( WP_RollEvadesDamage( targ, attacker, mod ) )
+	{
+		return;
+	}
+
 	// if we are the player and we are locked to an emplaced gun, we have to reroute damage to the gun....sigh.
 	if ( targ->s.eFlags & EF_LOCKED_TO_WEAPON
 		&& targ->s.number == 0

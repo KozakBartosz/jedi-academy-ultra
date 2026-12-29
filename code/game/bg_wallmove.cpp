@@ -37,6 +37,8 @@ extern cvar_t	*g_wallRun;
 extern cvar_t	*g_wallRunTime;
 extern cvar_t	*g_wallRunSpeed;
 extern cvar_t	*g_wallRunMin;
+extern cvar_t	*g_wallRunDelay;
+extern cvar_t	*g_wallRunForce;
 extern cvar_t	*g_wallRunDebug;
 extern cvar_t	*g_ledgeClimb;
 
@@ -52,6 +54,7 @@ extern qboolean PM_SuperBreakWinAnim( int anim );
 extern qboolean PM_InDeathAnim( void );
 extern qboolean PM_RidingVehicle( void );
 extern void		PM_SetAnim( pmove_t *pm, int setAnimParts, int anim, int setAnimFlags, int blendTime );
+extern void		WP_ForcePowerDrain( gentity_t *self, forcePowers_t forcePower, int overrideAmt );
 extern qboolean WP_PlayerDashLeap( const playerState_t *ps );
 
 // running
@@ -81,6 +84,11 @@ extern qboolean WP_PlayerDashLeap( const playerState_t *ps );
 #define WALLRUN_REACH			12.0f
 #define WALLRUN_REACH_STAY		24.0f
 #define WALLRUN_HEIGHT			20.0f	// over the ground
+#define WALLRUN_HEIGHT_FALL		40.0f	// the same without a jump, so stepping off a kerb is not enough
+#define WALLRUN_NEAR			0.1f	// seconds to the wall, the view starts to lean
+#define WALLRUN_FAR				0.25f	// and the keys start to pull towards it
+#define WALLRUN_NO_FORCE		3		// without the Force the time on a wall passes this many times faster
+#define WALLRUN_FORCE_PAUSE		200		// ms without new Force after a wall
 #define WALLRUN_SAME_LOWER		12.0f	// the same wall again only this much lower
 // jumping off
 #define WALLJUMP_OUT			275.0f
@@ -123,6 +131,7 @@ static struct
 	wallMoveType_t	type;
 	int				lastTime;
 	float			time;			// ms since it started
+	float			force;			// used, but not paid for yet, less than a point
 	int				touchTime;		// when the wall was there for the last time
 	vec3_t			normal;			// out of the wall, level
 	vec3_t			dir;			// along the wall
@@ -140,6 +149,8 @@ static struct
 	float			distance;		// from the middle of the player to the wall
 	int				anim;
 
+	int				groundTime;
+	qboolean		jumped;			// left the ground with a jump, or already was on a wall
 	qboolean		lastWall;		// the last wall since the ground
 	vec3_t			lastNormal;
 	float			lastHeight;
@@ -159,7 +170,7 @@ static void WallMove_Debug( const char *what )
 	if ( g_wallRunDebug->integer )
 	{
 		const float *v = pm->ps->velocity;
-		gi.Printf( "wall %d: %s, speed %.0f up %.0f, height %.0f, time %.0f, normal %.2f %.2f, at %.0f %.0f %.0f\n", level.time, what,
+		gi.Printf( "wall %d: %s, force %d, speed %.0f up %.0f, height %.0f, time %.0f, normal %.2f %.2f, at %.0f %.0f %.0f\n", level.time, what, pm->ps->forcePower,
 			sqrt( v[0] * v[0] + v[1] * v[1] ), v[2], pm->ps->origin[2] - pm->ps->forceJumpZStart, wallMove.time,
 			wallMove.normal[0], wallMove.normal[1], pm->ps->origin[0], pm->ps->origin[1], pm->ps->origin[2] );
 	}
@@ -463,6 +474,32 @@ static void WallMove_AnimOnce( int anim, int blend )
 	PM_SetAnim( pm, parts, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, blend );
 }
 
+// Cheaper than a Force jump, but not free. Without the Force the player gets tired of the wall sooner.
+static void WallMove_Pass( void )
+{
+	playerState_t *ps = pm->ps;
+
+	wallMove.time += pml.msec;
+	if ( g_wallRunForce->value <= 0 )
+	{
+		return;
+	}
+	wallMove.force += g_wallRunForce->value * pml.frametime;
+
+	const int points = (int)wallMove.force;
+
+	if ( points > 0 )
+	{
+		wallMove.force -= points;
+		WP_ForcePowerDrain( pm->gent, FP_LEVITATION, points );
+	}
+	if ( ps->forcePower <= 0 )
+	{
+		wallMove.time += pml.msec * ( WALLRUN_NO_FORCE - 1 );
+	}
+	ps->forcePowerRegenDebounceTime = Q_max( ps->forcePowerRegenDebounceTime, level.time + WALLRUN_FORCE_PAUSE );
+}
+
 static void WallMove_Remember( void )
 {
 	wallMove.lastWall = qtrue;
@@ -484,6 +521,7 @@ static void WallMove_Grab( void )
 	}
 	wallMove.time = 0;
 	wallMove.touchTime = level.time;
+	wallMove.jumped = qtrue;
 	wallMove.jumpFlight = qfalse;
 	wallMove.tilt = 0;
 	WallMove_Measure();
@@ -794,10 +832,14 @@ static qboolean WallMove_StartRun( const vec3_t wish )
 	{
 		return qfalse;
 	}
+	if ( level.time - wallMove.groundTime < g_wallRunDelay->integer * ( wallMove.jumped ? 1 : 2 ) )
+	{
+		return qfalse;
+	}
 	VectorSet( right, heading[1], -heading[0], 0 );
 
-	const float near = WALLRUN_REACH + speed * 0.2f;
-	const float reach = WALLRUN_REACH + speed * 0.5f;
+	const float near = WALLRUN_REACH + speed * WALLRUN_NEAR;
+	const float reach = WALLRUN_REACH + speed * WALLRUN_FAR;
 
 	for ( int i = 0; i < 3; i++ )
 	{//left, right and straight ahead
@@ -866,6 +908,15 @@ static qboolean WallMove_StartRun( const vec3_t wish )
 			}
 			continue;
 		}
+		if ( climb < 0.3f || !wallMove.jumped )
+		{//there has to be some height, or the run would hit the ground after a step or two
+			const vec3_t down = { ps->origin[0], ps->origin[1], ps->origin[2] - ( wallMove.jumped ? WALLRUN_HEIGHT : WALLRUN_HEIGHT_FALL ) };
+			pm->trace( &trace, ps->origin, pm->mins, pm->maxs, down, ps->clientNum, pm->tracemask, (EG2_Collision)0, 0 );
+			if ( trace.fraction < 1.0f )
+			{
+				return qfalse;
+			}
+		}
 		wallMove.tilt = dist < near ? side * along : 0;
 		if ( dist > WALLRUN_REACH )
 		{//not yet, but the wall already pulls
@@ -882,16 +933,6 @@ static qboolean WallMove_StartRun( const vec3_t wish )
 				wallMove.soonTime = level.time;
 			}
 			return qfalse;
-		}
-
-		if ( climb < 0.3f )
-		{//there has to be some height, or the run would hit the ground after a step or two
-			vec3_t down = { ps->origin[0], ps->origin[1], ps->origin[2] - WALLRUN_HEIGHT };
-			pm->trace( &trace, ps->origin, pm->mins, pm->maxs, down, ps->clientNum, pm->tracemask, (EG2_Collision)0, 0 );
-			if ( trace.fraction < 1.0f )
-			{
-				return qfalse;
-			}
 		}
 
 		VectorCopy( heading, wallMove.dir );
@@ -1037,7 +1078,7 @@ static qboolean WallMove_Run( const vec3_t wish )
 	trace_t			trace;
 	float			gap = 0;
 
-	wallMove.time += pml.msec;
+	WallMove_Pass();
 
 	if ( wallMove.early && pm->cmd.upmove > 0 && wallMove.time > WALLJUMP_EARLY_HOLD )
 	{
@@ -1309,7 +1350,7 @@ static qboolean WallMove_Hold( const vec3_t wish )
 	vec3_t			in, normal, leap;
 	trace_t			trace;
 
-	wallMove.time += pml.msec;
+	WallMove_Pass();
 	VectorScale( wallMove.normal, -1, in );
 
 	const qboolean found = WallMove_Find( ps->origin, in, WALLRUN_REACH_STAY, &trace, normal );
@@ -1392,8 +1433,17 @@ qboolean PM_WallMove( void )
 		wallMove.tilt = 0;
 		return qfalse;
 	}
-	if ( pm->ps->groundEntityNum != ENTITYNUM_NONE )
+	if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )
 	{
+		if ( pm->ps->velocity[2] > 100 && level.time - wallMove.groundTime < 200 )
+		{
+			wallMove.jumped = qtrue;
+		}
+	}
+	else
+	{
+		wallMove.groundTime = level.time;
+		wallMove.jumped = qfalse;
 		if ( wallMove.type != WALL_CLIMB )
 		{
 			WallMove_End( "ground" );

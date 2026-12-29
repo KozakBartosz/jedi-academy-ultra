@@ -4854,7 +4854,7 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 			animSpeed = maxPlaybackSpeed;
 		}
 	}
-	animSpeed *= PM_WallAnimSpeed( gent, anim );
+	animSpeed *= PM_WallAnimSpeed( gent, anim ) * PM_PlayerRollAnimSpeed( gent, anim );
 
 
 // GET VALUES FOR EXISTING BODY ANIMATION

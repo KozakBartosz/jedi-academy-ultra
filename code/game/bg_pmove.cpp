@@ -3539,7 +3539,12 @@ static void PM_CrashLandDamage( int damage )
 		if ( damage )
 		{
 			pm->gent->painDebounceTime = level.time + 200;	// no normal pain sound
+			const int health = pm->gent->health;
 			G_Damage( pm->gent, NULL, player, NULL, NULL, damage, dflags, MOD_FALLING );
+			if ( pm->gent == player && pm->gent->health < health )
+			{
+				PM_PlayerFellHard( health - pm->gent->health );
+			}
 		}
 	}
 }
@@ -3884,9 +3889,15 @@ qboolean PM_TryRoll( void )
 		fwdAngles = { 0, pm->ps->viewangles[YAW], 0 };
 	trace_t	trace;
 	int		anim = -1;
+	vec3_t	playerDir;
+	const qboolean playerRoll = PM_PlayerRollDir( playerDir, &anim );
 	AngleVectors( fwdAngles, fwd, right, NULL );
 	//FIXME: trace ahead for clearance to roll
-	if ( pm->cmd.forwardmove )
+	if ( playerRoll )
+	{
+		VectorMA( pm->ps->origin, rollDist, playerDir, traceto );
+	}
+	else if ( pm->cmd.forwardmove )
 	{
 		if ( pm->ps->pm_flags & PMF_BACKWARDS_RUN )
 		{
@@ -3973,7 +3984,16 @@ qboolean PM_TryRoll( void )
 		}
 		if ( roll )
 		{
+			if ( playerRoll )
+			{
+				PM_PlayerRollStart( playerDir, anim );
+			}
 			G_StartRoll( pm->gent, anim );
+			if ( playerRoll )
+			{
+				pm->ps->legsAnimTimer = pm->ps->torsoAnimTimer = PM_PlayerRollTime();
+				pm->ps->weaponTime = pm->ps->torsoAnimTimer - 200;
+			}
 			return qtrue;
 		}
 	}
@@ -4104,7 +4124,11 @@ static void PM_CrashLand( void )
 
 	PM_CrashLandEffect();
 
-	if ( (pm->ps->pm_flags&PMF_DUCKED) && (level.time-pm->ps->lastOnGround)>500 )
+	if ( PM_CrouchLanding() )
+	{//absorb some impact
+		delta *= 0.5f;
+	}
+	else if ( (pm->ps->pm_flags&PMF_DUCKED) && (level.time-pm->ps->lastOnGround)>500 && !PM_CrouchWaiting() )
 	{//must be crouched and have been inthe air for half a second minimum
 		if( !PM_InOnGroundAnim( pm->ps ) && !PM_InKnockDown( pm->ps ) )
 		{//roll!

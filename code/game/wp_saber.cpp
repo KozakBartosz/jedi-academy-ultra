@@ -162,6 +162,7 @@ void WP_SaberReturn( gentity_t *self, gentity_t *saber );
 void WP_SaberBlockNonRandom( gentity_t *self, vec3_t hitloc, qboolean missileBlock );
 qboolean WP_ForcePowerAvailable( gentity_t *self, forcePowers_t forcePower, int overrideAmt );
 void WP_ForcePowerDrain( gentity_t *self, forcePowers_t forcePower, int overrideAmt );
+void WP_ForcePowerRegenerate( gentity_t *self, int overrideAmt );
 void WP_DeactivateSaber( gentity_t *self, qboolean clearLength = qfalse );
 qboolean FP_ForceDrainGrippableEnt( gentity_t *victim );
 
@@ -2898,6 +2899,10 @@ extern cvar_t	*g_saberThrowStaff;
 extern cvar_t	*g_saberThrowWindup;
 extern cvar_t	*g_saberBlockShots;
 extern cvar_t	*g_saberBlockShotsMax;
+extern cvar_t	*g_saberBlockForce;
+extern cvar_t	*g_saberBlockEmpty;
+extern cvar_t	*g_saberBlockReward;
+extern cvar_t	*g_dodgeReward;
 extern cvar_t	*g_saberBlockTire;
 extern cvar_t	*g_saberBlockSpread;
 extern cvar_t	*g_saberBlockTap;
@@ -2910,6 +2915,7 @@ extern cvar_t	*g_saberBlockAuto;
 extern cvar_t	*g_saberBlockPause;
 extern cvar_t	*g_saberBlockDebug;
 extern cvar_t	*g_rollEvade;
+extern cvar_t	*g_rollDodge;
 extern cvar_t	*g_dash;
 extern cvar_t	*g_dashSpeed;
 extern cvar_t	*g_dashForce;
@@ -2935,10 +2941,12 @@ extern qboolean PM_KickingAnim( int anim );
 #define MANUALBLOCK_SWINGS			5		// this many swings in a row are always different
 #define MANUALBLOCK_SWING_TIME		200		// ms, the next shot does not break a swing that has just started
 #define MANUALBLOCK_REST_TIME		1500.0f	// ms of rest after which the arms are fresh again
+#define MANUALBLOCK_FORCE_PAUSE		500		// ms without new Force after a block that cost some
 #define MANUALBLOCK_FORESEE			130		// ms before a shot arrives when the hands start to move
 #define DASH_TIME					180
 #define DASH_WEAK_TIME				110
 #define DASH_AIR_TIME				250		// a strong one in the air
+#define DASH_LANDING				300		// ms, a crouch this close to the ground is for the landing
 #define DASH_AIR_LIFT				100.0f	// just enough to fly level for that long
 #define PLAYERKICK_BUFFER			400
 #define PLAYERSPECIAL_BUFFER		400
@@ -2974,6 +2982,8 @@ static struct
 	int			dashTime;
 	int			dashEnd;
 	float		dashBaseSpeed;
+	qboolean	crouchHeld;
+	qboolean	crouchIgnored;	// this press of the crouch key was used for a dash
 	int			dashLeap;		// the leaping animation of a dash in the air
 	int			perfectBlockTime;
 	float		tired;			// 0 = fresh arms, 1 = guarding for too long
@@ -3414,6 +3424,59 @@ static qboolean WP_ManualBlockCovers( gentity_t *self, vec3_t from )
 	return qfalse;
 }
 
+// Stopping a shot without a perfect block takes this much of the Force
+static int WP_ManualBlockForceCost( const gentity_t *self )
+{
+	if ( g_saberBlockForce->integer <= 0 )
+	{
+		return 0;
+	}
+	return Q_max( 1, g_saberBlockForce->integer - Q_max( 0, self->client->ps.forcePowerLevel[FP_SABER_DEFENSE] - FORCE_LEVEL_1 ) );
+}
+
+static qboolean WP_ManualBlockNoForce( const gentity_t *self )
+{
+	return (qboolean)( self->client->ps.forcePower < WP_ManualBlockForceCost( self ) );
+}
+
+static void WP_ManualBlockPay( gentity_t *self )
+{
+	playerState_t	*ps = &self->client->ps;
+	const int		cost = WP_ManualBlockForceCost( self );
+
+	if ( !cost )
+	{
+		return;
+	}
+	if ( WP_ManualBlockNoForce( self ) )
+	{//the gauge blinks, like for a power without enough Force
+		cg.forceHUDTotalFlashTime = level.time + 1000;
+	}
+	else
+	{
+		WP_ForcePowerDrain( self, FP_SABER_DEFENSE, cost );
+		ps->forcePowerRegenDebounceTime = Q_max( ps->forcePowerRegenDebounceTime, level.time + MANUALBLOCK_FORCE_PAUSE );
+	}
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "force %d: block costs %d, left %d\n", level.time, cost, ps->forcePower );
+	}
+}
+
+// Perfect blocks and dodges give some of the Force back
+static void WP_PlayerForceReward( gentity_t *self, int amount, const char *what )
+{
+	if ( amount <= 0 )
+	{
+		return;
+	}
+	WP_ForcePowerRegenerate( self, amount );
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "force %d: %s gives %d, now %d\n", level.time, what, amount, self->client->ps.forcePower );
+	}
+}
+
 // 0 to 1, says how likely it is that something not touching the blade gets blocked anyway
 static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean missile = qfalse )
 {
@@ -3446,7 +3509,11 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean 
 	}
 	if ( !WP_ManualBlockActive( self ) )
 	{
-		return g_saberBlockAuto->value * 0.01f;
+		return ( missile && WP_ManualBlockNoForce( self ) ? Q_min( g_saberBlockAuto->value, g_saberBlockEmpty->value ) : g_saberBlockAuto->value ) * 0.01f;
+	}
+	if ( missile && WP_ManualBlockNoForce( self ) )
+	{
+		return g_saberBlockEmpty->value * 0.01f;
 	}
 
 	if ( missile && ( !playerAction.early || WP_ManualBlockHolding() ) )
@@ -3499,10 +3566,11 @@ static void WP_ManualBlockDebug( gentity_t *self, const char *what, int entityNu
 	}
 }
 
-static void WP_ManualBlockDone( manualBlock_t result )
+static void WP_ManualBlockDone( gentity_t *self, manualBlock_t result )
 {//only a perfect block lets you go straight for the next one, a lucky one does not
 	if ( result == MANUALBLOCK_PERFECT )
 	{
+		WP_PlayerForceReward( self, g_saberBlockReward->integer, "perfect block" );
 		playerAction.perfectBlockTime = level.time;
 	}
 }
@@ -3761,7 +3829,7 @@ qboolean WP_ManualBlockNearShot( gentity_t *self, gentity_t *missile, const vec3
 	manualBlockRolls[missile->s.number].result = MANUALBLOCK_PERFECT;
 	manualBlockRolls[missile->s.number].resultTime = level.time;
 	WP_ManualBlockDebug( self, "near shot", missile->s.number, MANUALBLOCK_PERFECT, qfalse, qtrue );
-	WP_ManualBlockDone( MANUALBLOCK_PERFECT );
+	WP_ManualBlockDone( self, MANUALBLOCK_PERFECT );
 	return qtrue;
 }
 
@@ -3792,7 +3860,7 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 	}
 	vec3_t onBlade, onBody, far;
 	const float bladeDist = WP_ManualBlockBladeDist( self, start, end, onBlade );
-	const float touchDist = WP_ManualBlockGuarding( self ) ? MANUALBLOCK_GUARD_DIST : MANUALBLOCK_MISSILE_DIST;
+	const float touchDist = WP_ManualBlockGuarding( self ) && !WP_ManualBlockNoForce( self ) ? MANUALBLOCK_GUARD_DIST : MANUALBLOCK_MISSILE_DIST;
 
 	if ( WP_ManualBlockCovers( self, cameFrom ) )
 	{
@@ -3835,7 +3903,11 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 	}
 	manualBlockRolls[missile->s.number].result = result;
 	manualBlockRolls[missile->s.number].resultTime = level.time;
-	WP_ManualBlockDone( result );
+	WP_ManualBlockDone( self, result );
+	if ( result == MANUALBLOCK_NORMAL )
+	{
+		WP_ManualBlockPay( self );
+	}
 	return result;
 }
 
@@ -3852,6 +3924,11 @@ static struct
 	qboolean	evaded;
 } rollEvades[MAX_GENTITIES];
 
+static qboolean WP_RollSafe( void )
+{
+	return (qboolean)( g_rollDodge->value > 0 && PM_PlayerRollSafe() );
+}
+
 // Does this shot go right through the rolling player? Every call is a new throw of the dice.
 qboolean WP_RollEvades( gentity_t *self )
 {
@@ -3859,10 +3936,15 @@ qboolean WP_RollEvades( gentity_t *self )
 	{
 		return qfalse;
 	}
-	const qboolean evaded = (qboolean)( Q_flrand( 0.0f, 1.0f ) < g_rollEvade->value );
+	const float chance = WP_RollSafe() ? 1.0f : PM_InRoll( &self->client->ps ) ? g_rollDodge->value : g_rollEvade->value;
+	const qboolean evaded = (qboolean)( Q_flrand( 0.0f, 1.0f ) < chance );
 	if ( g_saberBlockDebug->integer )
 	{
-		gi.Printf( "roll: shot %s\n", evaded ? "goes through" : "hits" );
+		gi.Printf( "roll %d: chance %.2f, %s\n", level.time, chance, evaded ? "goes through" : "hits" );
+	}
+	if ( evaded )
+	{
+		WP_PlayerForceReward( self, g_dodgeReward->integer, "dodge" );
 	}
 	return evaded;
 }
@@ -3890,6 +3972,34 @@ qboolean WP_RollEvadesMissile( gentity_t *self, const gentity_t *missile )
 		rollEvades[missile->s.number].evaded = WP_RollEvades( self );
 	}
 	return rollEvades[missile->s.number].evaded;
+}
+
+// Everything that attacks the player and is not a flying shot: in the middle of a roll nothing hurts, at its
+// start and end sabers and fists may miss. Falls, lava and other dangers of the map always count.
+qboolean WP_RollEvadesDamage( gentity_t *self, const gentity_t *attacker, int mod )
+{
+	if ( !self || self->s.number || !self->client || !attacker || attacker == self
+		|| mod < MOD_SABER || ( mod >= MOD_WATER && mod != MOD_IMPACT ) )
+	{
+		return qfalse;
+	}
+	if ( WP_RollSafe() )
+	{
+		const int time = rollEvades[attacker->s.number].time;
+
+		if ( !time || time > level.time || level.time - time > MANUALBLOCK_REMEMBER )
+		{//one swing or flame counts once
+			WP_PlayerForceReward( self, g_dodgeReward->integer, "dodge" );
+		}
+		rollEvades[attacker->s.number].time = level.time;
+		rollEvades[attacker->s.number].evaded = qtrue;
+		if ( g_saberBlockDebug->integer )
+		{
+			gi.Printf( "roll %d: safe from %d\n", level.time, mod );
+		}
+		return qtrue;
+	}
+	return (qboolean)( ( mod == MOD_SABER || mod == MOD_MELEE ) && PM_InRoll( &self->client->ps ) && WP_RollEvadesMissile( self, attacker ) );
 }
 
 static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
@@ -3926,7 +4036,7 @@ static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
 	if ( entry->result != MANUALBLOCK_NONE )
 	{
 		entry->id = attacker->client->ps.saberMove;
-		WP_ManualBlockDone( entry->result );
+		WP_ManualBlockDone( self, entry->result );
 	}
 	return entry->result;
 }
@@ -4016,15 +4126,39 @@ qboolean WP_PlayerDashLeap( const playerState_t *ps )
 	return (qboolean)( playerAction.dashLeap && ps == &g_entities[0].client->ps && ps->legsAnim == playerAction.dashLeap );
 }
 
-// Block + direction + jump. Takes the jump key away from the normal jump.
-static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
+static qboolean WP_PlayerLandsSoon( gentity_t *self )
+{
+	const float		time = DASH_LANDING * 0.001f;
+	const float		fall = -self->client->ps.velocity[2] * time + 0.5f * self->client->ps.gravity * time * time;
+	const vec3_t	end = { self->currentOrigin[0], self->currentOrigin[1], self->currentOrigin[2] - fall };
+	trace_t			trace;
+
+	if ( fall <= 0 )
+	{
+		return qfalse;
+	}
+	gi.trace( &trace, self->currentOrigin, self->mins, self->maxs, end, self->s.number, MASK_PLAYERSOLID, (EG2_Collision)0, 0 );
+	return (qboolean)( trace.fraction < 1.0f && trace.plane.normal[2] >= MIN_WALK_NORMAL );
+}
+
+// Block + direction + jump, or crouch in the air with any weapon. Takes the key away from the normal jump or crouch.
+static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking, qboolean crouchAllowed )
 {
 	playerState_t *ps = &self->client->ps;
 	const qboolean onGround = (qboolean)( ps->groundEntityNum != ENTITYNUM_NONE );
 	const qboolean jump = (qboolean)( ucmd->upmove > 0 );
 	const qboolean pressed = (qboolean)( jump && !playerAction.jumpHeld );
 
+	const qboolean crouch = (qboolean)( ucmd->upmove < 0 );
+	const qboolean crouched = (qboolean)( crouch && !playerAction.crouchHeld && crouchAllowed && !onGround
+		&& g_dash->integer && !playerAction.dashedInAir && !PM_WallMoveActive( ps ) && !WP_PlayerLandsSoon( self ) );
+
+	playerAction.crouchHeld = crouch;
 	playerAction.jumpHeld = jump;
+	if ( !crouch || onGround || !playerAction.dashEnd )
+	{
+		playerAction.crouchIgnored = qfalse;
+	}
 	if ( !jump )
 	{
 		playerAction.jumpIgnored = qfalse;
@@ -4060,13 +4194,17 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
 		}
 	}
 
-	if ( pressed
-		&& blocking
-		&& g_dash->integer
-		&& !PM_WallMoveActive( ps )//the key jumps off the wall
-		&& ( ucmd->forwardmove || ucmd->rightmove ) )
+	if ( crouched
+		|| ( pressed
+			&& blocking
+			&& g_dash->integer
+			&& !PM_WallMoveActive( ps )//the key jumps off the wall
+			&& ( ucmd->forwardmove || ucmd->rightmove ) ) )
 	{
-		playerAction.jumpIgnored = qtrue;
+		if ( !crouched )
+		{
+			playerAction.jumpIgnored = qtrue;
+		}
 		if ( ( !playerAction.dashTime || level.time - playerAction.dashTime >= g_dashPause->integer )
 			&& ( onGround || !playerAction.dashedInAir )
 			&& self->waterlevel < 2
@@ -4097,7 +4235,11 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
 			AngleVectors( angles, forward, right, NULL );
 			VectorScale( forward, ucmd->forwardmove, dir );
 			VectorMA( dir, ucmd->rightmove, right, dir );
-			VectorNormalize( dir );
+			if ( VectorNormalize( dir ) <= 0 )
+			{//no direction, so where the player looks
+				VectorCopy( forward, dir );
+			}
+			playerAction.crouchIgnored = crouched;
 
 			playerAction.dashBaseSpeed = sqrt( ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1] );
 			playerAction.dashTime = level.time;
@@ -4118,12 +4260,12 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
 				if ( strong )
 				{
 					ps->velocity[2] = Q_max( ps->velocity[2], DASH_AIR_LIFT );
-					anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_FORCEJUMPRIGHT1 : BOTH_FORCEJUMPLEFT1 ) : ( ucmd->forwardmove > 0 ? BOTH_FORCELONGLEAP_START : BOTH_FORCEJUMPBACK1 );
+					anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_FORCEJUMPRIGHT1 : BOTH_FORCEJUMPLEFT1 ) : ( ucmd->forwardmove >= 0 ? BOTH_FORCELONGLEAP_START : BOTH_FORCEJUMPBACK1 );
 					playerAction.dashLeap = anim;
 				}
 				else
 				{
-					anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_FORCEINAIRRIGHT1 : BOTH_FORCEINAIRLEFT1 ) : ( ucmd->forwardmove > 0 ? BOTH_FORCEINAIR1 : BOTH_FORCEINAIRBACK1 );
+					anim = sideways ? ( ucmd->rightmove > 0 ? BOTH_FORCEINAIRRIGHT1 : BOTH_FORCEINAIRLEFT1 ) : ( ucmd->forwardmove >= 0 ? BOTH_FORCEINAIR1 : BOTH_FORCEINAIRBACK1 );
 				}
 			}
 			NPC_SetAnim( self, SETANIM_LEGS, anim, SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD|SETANIM_FLAG_RESTART, 100 );
@@ -4140,7 +4282,7 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking )
 			}
 		}
 	}
-	if ( playerAction.jumpIgnored )
+	if ( playerAction.jumpIgnored || ( playerAction.crouchIgnored && crouch ) )
 	{
 		ucmd->upmove = 0;
 	}
@@ -4210,6 +4352,10 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		}
 	}
 
+	WP_PlayerDash( self, ucmd,
+		(qboolean)( ps->weapon == WP_SABER && !zoomed && !saberLocked && g_saberManualBlock->integer && ( ucmd->buttons&BUTTON_ALT_ATTACK ) ),
+		(qboolean)( !zoomed && !saberLocked ) );
+
 	if ( ps->weapon != WP_SABER || zoomed )
 	{
 		playerAction.held = qfalse;
@@ -4242,7 +4388,6 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		WP_ManualBlockUpdateSide( ucmd );
 		WP_ManualBlockTire( self );
 		WP_ManualBlockForesee( self );
-		WP_PlayerDash( self, ucmd, (qboolean)( pressed && !saberLocked ) );
 		if ( !pressed && ( ucmd->buttons&BUTTON_ATTACK ) )
 		{//attacking ends a clicked guard
 			playerAction.tapUntil = 0;

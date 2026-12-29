@@ -470,7 +470,7 @@ static cvarTable_t cvarTable[] = {
 
 	{ &cg_thirdPersonHorzOffset, "cg_thirdPersonHorzOffset", "0", 0},
 	{ &cg_cameraSide, "cg_cameraSide", "0", CVAR_ARCHIVE },	// shoulder camera, right is positive
-	{ &cg_wallCamera, "cg_wallCamera", "1", CVAR_ARCHIVE },	// on a wall the camera goes to the free shoulder
+	{ &cg_wallCamera, "cg_wallCamera", "1", CVAR_ARCHIVE },	// a wall pushes the shoulder camera away a little
 	{ &cg_thirdPersonAlpha, "cg_thirdPersonAlpha", "1.0", CVAR_ARCHIVE },
 	{ &cg_thirdPersonAutoAlpha,	"cg_thirdPersonAutoAlpha",	"0", 0 },
 	// NOTE: also declare this in UI_Init

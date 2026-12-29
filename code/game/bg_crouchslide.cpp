@@ -18,9 +18,14 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 // bg_crouchslide.cpp -- crouching at a run: a tap rolls, holding the key slides
 //
-// The slide begins at once, with a small push. After that the ground hardly slows it down, it follows the
-// keys and gains speed downhill. Only the legs and the body belong to it, the arms stay free for the saber,
-// guns, blocking and the Force. If the key is released again right away, the slide turns into a roll.
+// Nothing happens until it is clear which of the two it is, so a roll never shows a piece of a slide.
+//
+// The slide starts with a small push and mostly keeps its direction. On flat ground it is over after about
+// a second: the slower and the longer it goes, the harder the ground brakes. Downhill it goes on. Only the
+// legs and the body belong to it, the arms stay free for the saber, guns, blocking and the Force.
+//
+// The roll takes the speed the player already has, adds a burst and then just carries it along, in any of
+// the eight directions of the keys.
 
 #include "../cgame/cg_local.h"
 #include "g_local.h"
@@ -35,6 +40,10 @@ extern cvar_t	*g_slide;
 extern cvar_t	*g_slideBoost;
 extern cvar_t	*g_slideFriction;
 extern cvar_t	*g_slideDebug;
+extern cvar_t	*g_roll;
+extern cvar_t	*g_rollBoost;
+extern cvar_t	*g_rollFriction;
+extern cvar_t	*g_rollTime;
 
 extern qboolean PM_InKnockDown( playerState_t *ps );
 extern qboolean PM_InRoll( playerState_t *ps );
@@ -49,40 +58,68 @@ extern qboolean PM_SuperBreakWinAnim( int anim );
 extern qboolean PM_RidingVehicle( void );
 extern void		PM_SetAnim( pmove_t *pm, int setAnimParts, int anim, int setAnimFlags, int blendTime );
 extern qboolean PM_TryRoll( void );
+extern int		PM_AnimLength( int index, animNumber_t anim );
 
-#define SLIDE_TAP				180		// ms, a key released sooner than this means a roll
+#define SLIDE_TAP				150		// ms, a key released sooner than this means a roll
 #define SLIDE_START				0.6f	// slower than this part of the running speed just crouches
-#define SLIDE_STOP				0.5f	// here the slide becomes walking crouched
+#define SLIDE_STOP				0.4f	// here the momentum is gone and the player walks crouched
 #define SLIDE_BOOST_ACCEL		420.0f
 #define SLIDE_BOOST_MAX			1.45f	// above this part of the running speed the push adds nothing
 #define SLIDE_BOOST_PAUSE		1500	// ms before the next push
 #define SLIDE_SPEED_MAX			600.0f
-#define SLIDE_TURN				130.0f	// degrees per second
+#define SLIDE_TURN				35.0f	// degrees per second
+#define SLIDE_DRAG_FAST			0.5f	// part of g_slideFriction at full speed
+#define SLIDE_DRAG_SLOW			3.5f	// added to it with the square of the lost speed
+#define SLIDE_DRAG_TIME			0.7f	// and it all grows by this much every second on flat ground
+#define SLIDE_DRAG_SLOPE		0.12f	// on this slope (about 7 degrees) nothing brakes any more
 #define SLIDE_BRAKE				500.0f
 #define SLIDE_DOWNHILL			0.6f	// part of the gravity
 #define SLIDE_UPHILL			0.35f
 #define SLIDE_SNAP				10.0f	// stays on the ground where it falls away this much
 #define SLIDE_AIR_TIME			350		// ms in the air before it is a fall
+// rolling
+#define ROLL_BOOST_ACCEL		2000.0f
+#define ROLL_SPEED_MAX			1.65f	// the burst does not go above this part of the running speed
+#define ROLL_LAND_EARLY			400		// ms, a tap this long before the landing still rolls
+#define ROLL_LAND_LATE			700		// ms, a roll this long after a fall still softens it
+#define ROLL_SAFE_FROM			0.2f	// between these parts of the roll nothing can hit the player
+#define ROLL_SAFE_TO			0.8f
 
 // Not in playerState_t on purpose, that would break the saved games.
 static struct
 {
 	int			lastTime;
 	qboolean	held;		// the key
-	int			pressTime;
+	int			heldTime;	// ms, level.time only moves in steps of 50
 	int			pressForward, pressRight;
 	qboolean	fresh;		// this press has not been used yet
+	qboolean	wait;		// a tap or a hold?
 	qboolean	roll;
+	int			tapTime;	// a tap in the air, for the landing
 
 	qboolean	active;
 	int			groundTime;
 	int			boostTime;
 	float		boostTo;
+	float		flatTime;	// seconds
 	vec3_t		dir;		// level
 	vec3_t		normal;
 	float		lean;		// into a turn
 	int			dustTime;
 } slide;
+
+static struct
+{
+	qboolean	active;
+	int			anim;
+	int			startTime;
+	int			time;
+	float		boostTo;
+	vec3_t		dir;		// level
+
+	int			fallTime;	// the last fall that hurt
+	int			fallDamage;
+} roll;
 
 static void Slide_Debug( const char *what )
 {
@@ -93,6 +130,8 @@ static void Slide_Debug( const char *what )
 			sqrt( v[0] * v[0] + v[1] * v[1] ), pm->ps->origin[0], pm->ps->origin[1], pm->ps->origin[2] );
 	}
 }
+
+static qboolean Roll_FellHard( void );
 
 static qboolean Slide_IsPlayer( const playerState_t *ps )
 {
@@ -186,7 +225,7 @@ static qboolean Slide_CanStart( void )
 	const vec3_t		angles = { 0, ps->viewangles[YAW], 0 };
 	vec3_t				dir = { ps->velocity[0], ps->velocity[1], 0 }, forward;
 
-	if ( !slide.held || !slide.fresh || pm->cmd.forwardmove < 0 || VectorNormalize( dir ) < Slide_RunSpeed() * SLIDE_START )
+	if ( !slide.held || !slide.fresh || slide.wait || pm->cmd.forwardmove < 0 || VectorNormalize( dir ) < Slide_RunSpeed() * SLIDE_START )
 	{
 		return qfalse;
 	}
@@ -251,6 +290,7 @@ void PM_CrouchSlideInput( void )
 	if ( level.time < slide.lastTime || level.time - slide.lastTime > 1000 )
 	{//another map or a loaded game
 		memset( &slide, 0, sizeof( slide ) );
+		memset( &roll, 0, sizeof( roll ) );
 	}
 	slide.lastTime = level.time;
 
@@ -258,15 +298,40 @@ void PM_CrouchSlideInput( void )
 
 	if ( held && !slide.held )
 	{
-		slide.pressTime = level.time;
+		slide.heldTime = 0;
 		slide.pressForward = pm->cmd.forwardmove;
 		slide.pressRight = pm->cmd.rightmove;
 		slide.fresh = qtrue;
+		slide.held = qtrue;
+		slide.wait = (qboolean)( pm->ps->groundEntityNum != ENTITYNUM_NONE
+			&& ( Slide_CanStart() || ( Roll_FellHard() && ( pm->cmd.forwardmove || pm->cmd.rightmove ) && Slide_Allowed() ) ) );
 	}
-	else if ( !held && slide.held && slide.active && !pm->cmd.upmove && level.time - slide.pressTime <= SLIDE_TAP )
-	{//stays low, the roll comes in this very frame
-		slide.roll = qtrue;
-		pm->cmd.upmove = -127;
+	else if ( !held && slide.held && !pm->cmd.upmove )
+	{
+		if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )
+		{
+			if ( g_slide->integer && !slide.active && slide.heldTime < 300 )
+			{
+				slide.tapTime = level.time;
+			}
+		}
+		else if ( slide.wait )
+		{//gets low, the roll comes in this very frame
+			slide.roll = qtrue;
+			pm->cmd.upmove = -127;
+		}
+	}
+	if ( held )
+	{
+		slide.heldTime += pml.msec;
+	}
+	if ( !held || slide.heldTime > SLIDE_TAP )
+	{
+		slide.wait = qfalse;
+	}
+	if ( slide.wait )
+	{//just runs on
+		pm->cmd.upmove = 0;
 	}
 	slide.held = held;
 }
@@ -279,6 +344,7 @@ static void Slide_Start( void )
 	slide.fresh = qfalse;
 	slide.lean = 0;
 	slide.boostTo = 0;
+	slide.flatTime = 0;
 	slide.dustTime = 0;
 	if ( !slide.boostTime || level.time - slide.boostTime > SLIDE_BOOST_PAUSE )
 	{
@@ -289,6 +355,40 @@ static void Slide_Start( void )
 	G_SoundOnEnt( pm->gent, CHAN_BODY, "sound/effects/boot_slide.wav" );
 	AddSoundEvent( pm->gent, pm->ps->origin, 128, AEL_MINOR, qtrue, qtrue );
 	Slide_Debug( "start" );
+}
+
+// What the slope adds to the speed in a second
+static float Slide_Slope( const vec3_t dir )
+{
+	const float *normal = pml.groundTrace.plane.normal;
+
+	return pm->ps->gravity * normal[2] * ( dir[0] * normal[0] + dir[1] * normal[1] );
+}
+
+// Along the ground, also where it falls away a bit
+static void Slide_Along( const vec3_t dir, float speed )
+{
+	playerState_t	*ps = pm->ps;
+	const float		*normal = pml.groundTrace.plane.normal;
+	vec3_t			move;
+
+	VectorCopy( dir, move );
+	move[2] = -DotProduct( dir, normal ) / Q_max( 0.3f, normal[2] );
+	VectorNormalize( move );
+	VectorScale( move, speed, ps->velocity );
+	PM_StepSlideMove( 0 );
+
+	if ( ps->velocity[2] < 100 )
+	{
+		trace_t			trace;
+		const vec3_t	down = { ps->origin[0], ps->origin[1], ps->origin[2] - SLIDE_SNAP };
+
+		pm->trace( &trace, ps->origin, pm->mins, pm->maxs, down, ps->clientNum, pm->tracemask, (EG2_Collision)0, 0 );
+		if ( !trace.allsolid && !trace.startsolid && trace.fraction < 1.0f && trace.plane.normal[2] >= MIN_WALK_NORMAL )
+		{
+			VectorCopy( trace.endpos, ps->origin );
+		}
+	}
 }
 
 static void Slide_Move( void )
@@ -309,7 +409,7 @@ static void Slide_Move( void )
 		VectorCopy( move, slide.dir );
 	}
 
-	//turn towards the keys, the speed stays
+	//the keys only bend the way a little, the speed stays
 	float turned = 0;
 
 	AngleVectors( angles, forward, right, NULL );
@@ -334,19 +434,25 @@ static void Slide_Move( void )
 	}
 	slide.lean += ( ( dt > 0 ? turned / ( SLIDE_TURN * dt ) : 0 ) - slide.lean ) * ( 1.0f - exp( -dt / 0.1f ) );
 
-	//the push, then almost nothing
+	const float slope = Slide_Slope( slide.dir );
+	//1 on flat ground and uphill, 0 on a real slope
+	const float flat = Com_Clamp( 0.0f, 1.0f, 1.0f - slope / ( ps->gravity * SLIDE_DRAG_SLOPE ) );
+
+	//the push, then the ground brakes
 	if ( slide.boostTo > 0 && level.time - slide.boostTime < 400 && speed < slide.boostTo )
 	{
 		speed = Q_min( slide.boostTo, speed + SLIDE_BOOST_ACCEL * dt );
 	}
 	else
 	{
+		const float lost = Q_max( 0.0f, 1.0f - speed / ( Slide_RunSpeed() * SLIDE_BOOST_MAX ) );
+		const float drag = ( SLIDE_DRAG_FAST + SLIDE_DRAG_SLOW * lost * lost ) * ( 1.0f + SLIDE_DRAG_TIME * slide.flatTime );
+
 		slide.boostTo = 0;
-		speed -= Q_max( 0.0f, g_slideFriction->value ) * dt;
+		speed -= Q_max( 0.0f, g_slideFriction->value ) * drag * flat * dt;
+		slide.flatTime = flat > 0 ? slide.flatTime + flat * dt : Q_max( 0.0f, slide.flatTime - 2.0f * dt );
 	}
 	//slopes
-	const float slope = ps->gravity * normal[2] * ( slide.dir[0] * normal[0] + slide.dir[1] * normal[1] );
-
 	if ( slope > 0 )
 	{
 		if ( speed < SLIDE_SPEED_MAX )
@@ -359,25 +465,7 @@ static void Slide_Move( void )
 		speed += slope * SLIDE_UPHILL * dt;
 	}
 	speed = Q_max( 0.0f, speed );
-
-	VectorCopy( slide.dir, move );
-	move[2] = -DotProduct( slide.dir, normal ) / Q_max( 0.3f, normal[2] );
-	VectorNormalize( move );
-	VectorScale( move, speed, ps->velocity );
-	PM_StepSlideMove( 0 );
-
-	//the ground falls away a bit
-	if ( ps->velocity[2] < 100 )
-	{
-		trace_t			trace;
-		const vec3_t	down = { ps->origin[0], ps->origin[1], ps->origin[2] - SLIDE_SNAP };
-
-		pm->trace( &trace, ps->origin, pm->mins, pm->maxs, down, ps->clientNum, pm->tracemask, (EG2_Collision)0, 0 );
-		if ( !trace.allsolid && !trace.startsolid && trace.fraction < 1.0f && trace.plane.normal[2] >= MIN_WALK_NORMAL )
-		{
-			VectorCopy( trace.endpos, ps->origin );
-		}
-	}
+	Slide_Along( slide.dir, speed );
 
 	if ( level.time - slide.dustTime >= 90 )
 	{
@@ -394,6 +482,204 @@ static void Slide_Move( void )
 	}
 }
 
+/*
+===============
+Rolling
+===============
+*/
+static qboolean Roll_FellHard( void )
+{
+	return (qboolean)( roll.fallDamage > 0 && level.time >= roll.fallTime && level.time - roll.fallTime < ROLL_LAND_LATE );
+}
+
+void PM_PlayerFellHard( int damage )
+{
+	roll.fallTime = level.time;
+	roll.fallDamage = damage;
+	if ( g_slideDebug->integer )
+	{
+		gi.Printf( "fall %d: damage %d, health %d\n", level.time, damage, player->health );
+	}
+}
+
+// Which way, and with which animation? Between two directions the body turns and uses the nearest one.
+qboolean PM_PlayerRollDir( vec3_t dir, int *anim )
+{
+	const playerState_t *ps = pm->ps;
+
+	if ( !Slide_IsPlayer( ps ) || !g_roll->integer )
+	{
+		return qfalse;
+	}
+
+	const vec3_t	angles = { 0, ps->viewangles[YAW], 0 };
+	vec3_t			forward, right;
+
+	AngleVectors( angles, forward, right, NULL );
+	VectorScale( forward, pm->cmd.forwardmove, dir );
+	VectorMA( dir, pm->cmd.rightmove, right, dir );
+	if ( VectorNormalize( dir ) <= 0 )
+	{
+		return qfalse;
+	}
+	*anim = pm->cmd.forwardmove > 0 ? BOTH_ROLL_F : pm->cmd.forwardmove < 0 ? BOTH_ROLL_B : pm->cmd.rightmove > 0 ? BOTH_ROLL_R : BOTH_ROLL_L;
+	return qtrue;
+}
+
+// Before the animation starts, because its speed depends on this
+void PM_PlayerRollStart( const vec3_t dir, int anim )
+{
+	const playerState_t	*ps = pm->ps;
+	const float			run = Slide_RunSpeed();
+	const float			speed = Q_max( run, DotProduct( ps->velocity, dir ) );
+
+	roll.active = qtrue;
+	roll.anim = anim;
+	roll.startTime = level.time;
+	roll.time = Com_Clampi( 300, 3000, g_rollTime->integer );
+	roll.boostTo = Q_max( speed, Q_min( speed + run * g_rollBoost->value, run * ROLL_SPEED_MAX ) );
+	VectorCopy( dir, roll.dir );
+	if ( Roll_FellHard() && player->health > 0 )
+	{//rolled off a part of the fall
+		const int back = Q_min( roll.fallDamage / 2, ps->stats[STAT_MAX_HEALTH] - player->health );
+
+		if ( back > 0 )
+		{
+			player->health += back;
+			pm->ps->stats[STAT_HEALTH] = player->health;
+		}
+		if ( g_slideDebug->integer )
+		{
+			gi.Printf( "roll %d: fall damage %d, given back %d\n", level.time, roll.fallDamage, back );
+		}
+	}
+	roll.fallDamage = 0;
+}
+
+float PM_PlayerRollAnimSpeed( const gentity_t *ent, int anim )
+{
+	if ( ent != player || !roll.active || anim != roll.anim || level.time - roll.startTime > 50 )
+	{
+		return 1.0f;
+	}
+	return PM_AnimLength( ent->client->clientInfo.animFileIndex, (animNumber_t)anim ) / (float)roll.time;
+}
+
+int PM_PlayerRollTime( void )
+{
+	return roll.time;
+}
+
+// All keys released together still means the way they pointed, and no key at all the way the player flies
+static qboolean Roll_Try( void )
+{
+	const usercmd_t	cmd = pm->cmd;
+	const float		*velocity = pm->ps->velocity;
+
+	if ( !pm->cmd.forwardmove && !pm->cmd.rightmove )
+	{
+		pm->cmd.forwardmove = slide.pressForward;
+		pm->cmd.rightmove = slide.pressRight;
+	}
+	if ( !pm->cmd.forwardmove && !pm->cmd.rightmove && velocity[0] * velocity[0] + velocity[1] * velocity[1] > 80 * 80 )
+	{
+		const vec3_t	angles = { 0, pm->ps->viewangles[YAW], 0 };
+		vec3_t			dir = { velocity[0], velocity[1], 0 }, forward, right;
+
+		VectorNormalize( dir );
+		AngleVectors( angles, forward, right, NULL );
+		pm->cmd.forwardmove = (signed char)( 127 * DotProduct( dir, forward ) );
+		pm->cmd.rightmove = (signed char)( 127 * DotProduct( dir, right ) );
+	}
+
+	const qboolean rolled = PM_TryRoll();
+
+	if ( rolled )
+	{
+		AddSoundEvent( pm->gent, pm->ps->origin, 128, AEL_MINOR, qtrue, qtrue );
+	}
+	pm->cmd = cmd;
+	return rolled;
+}
+
+qboolean PM_CrouchLanding( void )
+{
+	if ( !Slide_IsPlayer( pm->ps ) || !g_slide->integer )
+	{
+		return qfalse;
+	}
+	if ( slide.held && slide.heldTime <= SLIDE_TAP )
+	{//not clear yet, the roll will still count
+		slide.wait = qtrue;
+		return qfalse;
+	}
+	if ( !slide.held && slide.tapTime && level.time - slide.tapTime < ROLL_LAND_EARLY )
+	{
+		slide.tapTime = 0;
+		return (qboolean)( Slide_Allowed() && Roll_Try() );
+	}
+	return qfalse;
+}
+
+qboolean PM_CrouchWaiting( void )
+{
+	return (qboolean)( slide.wait && Slide_IsPlayer( pm->ps ) );
+}
+
+static qboolean Roll_Move( void )
+{
+	playerState_t	*ps = pm->ps;
+	const float		dt = pml.frametime;
+
+	if ( ps->legsAnim != roll.anim || !ps->legsAnimTimer || level.time < roll.startTime )
+	{
+		roll.active = qfalse;
+		Slide_Debug( "roll over" );
+		return qfalse;
+	}
+	if ( ps->groundEntityNum == ENTITYNUM_NONE || !pml.walking )
+	{//flies on without steering
+		roll.boostTo = 0;
+		pm->cmd.forwardmove = pm->cmd.rightmove = 0;
+		return qfalse;
+	}
+	PM_ClipVelocity( ps->velocity, pml.groundTrace.plane.normal, ps->velocity, OVERCLIP );
+	float speed = VectorLength( ps->velocity );
+
+	if ( roll.boostTo > 0 && level.time - roll.startTime < 250 && speed < roll.boostTo )
+	{
+		speed = Q_min( roll.boostTo, Q_max( speed, DotProduct( ps->velocity, roll.dir ) ) + ROLL_BOOST_ACCEL * dt );
+	}
+	else
+	{
+		vec3_t dir = { ps->velocity[0], ps->velocity[1], 0 };
+
+		roll.boostTo = 0;
+		if ( VectorNormalize( dir ) > 30 )
+		{//walls bend it
+			VectorCopy( dir, roll.dir );
+		}
+		speed -= Q_max( 0.0f, g_rollFriction->value ) * dt;
+	}
+	const float slope = Slide_Slope( roll.dir );
+
+	speed += slope * ( slope > 0 ? SLIDE_DOWNHILL : SLIDE_UPHILL ) * dt;
+	Slide_Along( roll.dir, Com_Clamp( 0.0f, SLIDE_SPEED_MAX, speed ) );
+	if ( g_slideDebug->integer > 1 )
+	{
+		Slide_Debug( "roll" );
+	}
+	return qtrue;
+}
+
+qboolean PM_PlayerRollSafe( void )
+{
+	const float part = ( level.time - roll.startTime ) / (float)Q_max( 1, roll.time );
+
+	return (qboolean)( roll.active && part >= ROLL_SAFE_FROM && part <= ROLL_SAFE_TO
+		&& player && player->client && player->client->ps.legsAnim == roll.anim && player->client->ps.legsAnimTimer > 0 );
+}
+
 qboolean PM_CrouchSlide( void )
 {
 	playerState_t *ps = pm->ps;
@@ -408,23 +694,14 @@ qboolean PM_CrouchSlide( void )
 	if ( slide.roll )
 	{
 		slide.roll = qfalse;
-		if ( slide.active )
+		if ( ground && !slide.active && !PM_InRoll( ps ) )
 		{
-			const usercmd_t cmd = pm->cmd;
-
-			Slide_End( "roll" );
-			if ( !pm->cmd.forwardmove && !pm->cmd.rightmove )
-			{//all keys released together
-				pm->cmd.forwardmove = slide.pressForward;
-				pm->cmd.rightmove = slide.pressRight;
-			}
-			if ( ground && PM_TryRoll() )
-			{
-				AddSoundEvent( pm->gent, ps->origin, 128, AEL_MINOR, qtrue, qtrue );
-			}
-			pm->cmd = cmd;
+			Roll_Try();
 		}
-		return qfalse;
+	}
+	if ( roll.active )
+	{
+		return Roll_Move();
 	}
 
 	if ( slide.active )
@@ -460,13 +737,13 @@ qboolean PM_CrouchSlide( void )
 			}
 			return qfalse;
 		}
-		if ( !slide.held )
+		if ( !slide.held || slide.wait )
 		{
 			return qfalse;
 		}
 		if ( !Slide_CanStart() )
 		{
-			if ( !PM_InRoll( ps ) && level.time - slide.pressTime > 200 )
+			if ( !PM_InRoll( ps ) && slide.heldTime > 200 )
 			{//just crouching, so no slide may start later on its own
 				slide.fresh = qfalse;
 			}
@@ -509,11 +786,35 @@ qboolean PM_CrouchSlideBody( const gentity_t *ent, vec3_t forward, vec3_t up, ve
 {
 	vec3_t right;
 
-	if ( ent != player || !ent || !ent->client || !PM_CrouchSlideActive( &ent->client->ps ) )
+	if ( ent != player || !ent || !ent->client )
 	{
 		return qfalse;
 	}
 	VectorClear( shift );
+	if ( roll.active && ent->client->ps.legsAnim == roll.anim && ent->client->ps.legsAnimTimer > 0 )
+	{//rolls where it goes, wherever the player looks
+		VectorSet( up, 0, 0, 1 );
+		switch ( roll.anim )
+		{
+		case BOTH_ROLL_B:
+			VectorScale( roll.dir, -1, forward );
+			break;
+		case BOTH_ROLL_R:
+			VectorSet( forward, -roll.dir[1], roll.dir[0], 0 );
+			break;
+		case BOTH_ROLL_L:
+			VectorSet( forward, roll.dir[1], -roll.dir[0], 0 );
+			break;
+		default:
+			VectorCopy( roll.dir, forward );
+			break;
+		}
+		return qtrue;
+	}
+	if ( !PM_CrouchSlideActive( &ent->client->ps ) )
+	{
+		return qfalse;
+	}
 	//into the turns, and never quite still
 	VectorSet( right, slide.dir[1], -slide.dir[0], 0 );
 	VectorMA( slide.normal, -0.22f * slide.lean + 0.02f * sin( level.time * 0.011f ), right, up );

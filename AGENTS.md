@@ -27,8 +27,12 @@ Defence rewards timing. A perfect block should look effortless, a normal one sho
 - Perfect block: just before the shot lands the blade makes a short move to meet it, without a swing. It then returns to the base guard pose, or goes straight to the next shot. The shot flies back at the shooter with a flash and a loud sound.
 - Normal block: a swing picked from a pool of animations, all different within five blocks, and the shot leaves in a random direction. Clips that throw an arm high up were rejected.
 - Held block against shots: starts at 100% and falls to the Saber Defense value as the character tires. Blocks against sabers have their own, separate chance.
+- Force economy: imperfect blocks of shots and time on a wall cost Force, perfect blocks and dodges give some back. A wall run has to stay cheaper than a Force jump.
 - A quick click blocks without showing the guard pose. A click that blocked nothing delays the next perfect block, so mashing the button does not pay.
 - While the saber is in hand, a shot either hurts the player or is deflected. It passes through only during rolls, flips and wall runs.
+- Roll: a tap of crouch, keeps the momentum, no slide pose may show before it. The middle is fully safe, the start and end 50%.
+- Slide: hold crouch. Little steering, short on flat ground with a clear end, long only downhill.
+- Wall run: short delay in the air and a short reach, so it never starts by accident. The camera stays on its shoulder.
 - Special attack, off-hand pistol and kick have their own keys. Saber throw is a Force power.
 
 **Rules for the code:**
@@ -37,7 +41,7 @@ Defence rewards timing. A perfect block should look effortless, a normal one sho
 - Give every new feature a cvar with a value that brings back the original behaviour. Settings for players also get a row in `tools/ultra/menu/gen.py`.
 - The defaults were tuned by playing. Change a number only when that is the task.
 
-**Where it is:** blocking, throw and dash in `code/game/wp_saber.cpp`, reflected shots in `g_missile.cpp`, wall running in `bg_wallmove.cpp`, slide in `bg_crouchslide.cpp`, guard poses and arms in `code/cgame/cg_players.cpp`.
+**Where it is:** blocking, throw and dash in `code/game/wp_saber.cpp`, reflected shots in `g_missile.cpp`, wall running in `bg_wallmove.cpp`, slide and roll in `bg_crouchslide.cpp`, guard poses and arms in `code/cgame/cg_players.cpp`.
 
 **Testing:**
 - `g_saberBlockDebug 1`, `g_wallRunDebug 1` and `g_slideDebug 1` print what happened and why. Check the log together with the screenshots.

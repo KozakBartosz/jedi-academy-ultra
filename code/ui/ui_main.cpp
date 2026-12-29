@@ -665,7 +665,8 @@ static void UI_UpdateCameraStyle( void )
 	}
 
 	UI_UpdatePercent( "g_playerSpeed", "0.85", "ui_speedInfo" );
-	UI_UpdatePercent( "g_rollEvade", "0.3", "ui_rollInfo" );
+	UI_UpdatePercent( "g_rollDodge", "0.5", "ui_rollInfo" );
+	UI_UpdatePercent( "g_rollEvade", "0.3", "ui_flipInfo" );
 }
 
 #define	UI_FPS_FRAMES	4
