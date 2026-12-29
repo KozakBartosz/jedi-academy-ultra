@@ -25,12 +25,12 @@ MAX=1024                                                # bigger maps add nothin
 
 # --- game files, in the order the engine loads them ---
 index={}
+hd=zipfile.ZipFile(ROOT+"/build/ultra/zZz_ultra_textures.pk3")
 for d in ("base","jaenhanced"):
     for path in sorted(glob.glob(f"{GAME_DIR}/{d}/*.pk3"),key=str.lower):
-        if os.path.basename(path) in ("zZz_ultra_pbr.pk3","zZz_ultra_textures.pk3"): continue
+        if os.path.basename(path).startswith(("zZz_ultra_pbr.","zZz_ultra_textures.","zzz_outcast")): continue
         z=zipfile.ZipFile(path)
         for n in z.namelist(): index[n.lower()]=(z,n)
-hd=zipfile.ZipFile(ROOT+"/build/ultra/zZz_ultra_textures.pk3")
 for n in hd.namelist(): index[n.lower()]=(hd,n)
 def read(n): z,real=index[n]; return z.read(real)
 def base(n): return n[:-4] if n[-4:] in EXT else n
@@ -39,54 +39,62 @@ def origin(n): return os.path.basename(index[n][0].filename)
 
 # --- shaders: which images are plain, lit color ---
 lit,other,shaders=set(),set(),{}
-for name in [n for n in index if re.fullmatch(r"shaders/[^/]+\.shader",n)]:
-    mtr=name[:-7]+".mtr"
-    text=read(mtr if mtr in index else name).decode("latin1")
-    text=re.sub(r"//[^\n]*","",re.sub(r"/\*.*?\*/","",text,flags=re.S)).lower()
-    for title,body in re.findall(r"([^\s{}]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}",text):
-        shaders[title]=[base(m) for m in re.findall(r"\b(?:clamp)?map\s+([^\s$*]\S*)",body)]
-        lightmap="$lightmap" in body
-        for stage in re.findall(r"\{([^{}]*)\}",body):
-            m=re.search(r"\b(?:clamp)?map\s+([^\s$*]\S*)",stage)
-            if not m: continue
-            blend=re.search(r"blendfunc\s+(\S+)[ \t]*(\S*)",stage)
-            blend=blend and " ".join(blend.groups()).strip()
-            plain=blend in (None,"gl_one gl_zero") or lightmap and blend in ("gl_dst_color gl_zero","gl_zero gl_src_color","filter")
-            light=lightmap or re.search(r"rgbgen\s+(exactvertex|vertex|lightingdiffuse)",stage)
-            good=plain and light and not re.search(r"\b(glow|tcgen|alphafunc)\b",stage)
-            (lit if good else other).add(base(m.group(1)))
+def read_shaders():
+    for name in [n for n in index if re.fullmatch(r"shaders/[^/]+\.shader",n)]:
+        mtr=name[:-7]+".mtr"
+        text=read(mtr if mtr in index else name).decode("latin1")
+        text=re.sub(r"//[^\n]*","",re.sub(r"/\*.*?\*/","",text,flags=re.S)).lower()
+        for title,body in re.findall(r"([^\s{}]+)\s*\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}",text):
+            shaders[title]=[base(m) for m in re.findall(r"\b(?:clamp)?map\s+([^\s$*]\S*)",body)]
+            lightmap="$lightmap" in body
+            for stage in re.findall(r"\{([^{}]*)\}",body):
+                m=re.search(r"\b(?:clamp)?map\s+([^\s$*]\S*)",stage)
+                if not m: continue
+                blend=re.search(r"blendfunc\s+(\S+)[ \t]*(\S*)",stage)
+                blend=blend and " ".join(blend.groups()).strip()
+                plain=blend in (None,"gl_one gl_zero") or lightmap and blend in ("gl_dst_color gl_zero","gl_zero gl_src_color","filter")
+                light=lightmap or re.search(r"rgbgen\s+(exactvertex|vertex|lightingdiffuse)",stage)
+                good=plain and light and not re.search(r"\b(glow|tcgen|alphafunc)\b",stage)
+                (lit if good else other).add(base(m.group(1)))
 
-def wanted():
-    used={base(n.lower()) for n in hd.namelist()}
-    for m in [n for n in index if re.fullmatch(r"maps/[^/]+\.bsp",n)]:
+def used_by(maps):
+    used=set()
+    for m in maps:
         d=read(m); at,size=struct.unpack_from("<ii",d,16)
         for i in range(at,at+size,72):
             s=d[i:i+64].split(b"\0")[0].decode("latin1").lower()
             used.update(shaders.get(s,[base(s)]))
+    return used
+
+def wanted(used,packs=("assets","zZz_ultra_textures"),smallest=64,unused_alpha=False):
+    """unused_alpha: accept transparency that no shader looks at"""
     for b in sorted(used):
         n=find(b)
-        if not n or any(find(b+m) for m in MAPS) or not origin(n).startswith(("assets","zZz_ultra_textures")) or "pbr" in origin(n): continue
+        if not n or any(find(b+m) for m in MAPS) or not origin(n).startswith(packs) or "pbr" in origin(n): continue
         if b.startswith(OTHER) or UNLIT.search(b.split("/")[-1]): continue
         if b not in lit and (b in shaders or b in other): continue
         im=Image.open(io.BytesIO(read(n)))
-        if min(im.size)<64 or im.mode=="RGBA" and im.getchannel("A").getextrema()[0]<250: continue
+        if min(im.size)<smallest: continue
+        if im.mode=="RGBA" and im.getchannel("A").getextrema()[0]<250 and not (unused_alpha and b in lit and b not in other): continue
         yield b,im.convert("RGB")
 
 # --- models ---
 device="mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 os.makedirs(ROOT+"/build/models",exist_ok=True)
 nets={}
-for k,name in MODELS.items():
-    path=f"{ROOT}/build/models/{name}.pth"
-    if not os.path.exists(path): urllib.request.urlretrieve(URL%name,path+".new"); os.replace(path+".new",path)
-    nets[k]=spandrel.ModelLoader().load_from_file(path).to(device).eval()
+def net(k,url=None):
+    if k not in nets:
+        url=url or URL%MODELS[k]; path=f"{ROOT}/build/models/{os.path.basename(url)}"
+        if not os.path.exists(path): urllib.request.urlretrieve(url,path+".new"); os.replace(path+".new",path)
+        nets[k]=spandrel.ModelLoader().load_from_file(path).to(device).eval()
+    return nets[k]
 def run(k,im,tile=512,pad=32):
     a=np.asarray(im,np.float32)/255; h,w=a.shape[:2]
     p=np.pad(a,((pad,pad),(pad,pad),(0,0)),"wrap"); out=np.zeros_like(a)     # wrap: the texture still tiles
     for y in range(0,h,tile):
         for x in range(0,w,tile):
             hh,ww=min(tile,h-y),min(tile,w-x); t=p[y:y+hh+2*pad,x:x+ww+2*pad]
-            with torch.no_grad(): r=nets[k](torch.from_numpy(t.transpose(2,0,1)[None].copy()).to(device)).clamp(0,1)
+            with torch.no_grad(): r=net(k)(torch.from_numpy(t.transpose(2,0,1)[None].copy()).to(device)).clamp(0,1)
             out[y:y+hh,x:x+ww]=r[0].cpu().numpy().transpose(1,2,0)[pad:pad+hh,pad:pad+ww]
     return out
 def resize(a,size): return np.asarray(Image.fromarray(a.astype(np.float32)).resize(size,Image.BICUBIC))
@@ -111,9 +119,12 @@ def make(b,im):
     ao=np.clip(1+(h-np.percentile(h,60))*1.2,.45,1)
     return normal*.5+.5,np.dstack([r,np.zeros_like(r),ao])
 
-target=ROOT+"/build/ultra/zZz_ultra_pbr.pk3"; todo=list(wanted()); print(len(todo),"textures",flush=True)
-with zipfile.ZipFile(target+".new","w",zipfile.ZIP_STORED) as out:
-    for i,(b,im) in enumerate(todo):
-        n,m=make(b,im); out.writestr(b+"_n.jpg",save(n)); out.writestr(b+"_rmo.jpg",save(m))
-        if i%50==0: print(i,b,flush=True)
-os.replace(target+".new",target); print(target,os.path.getsize(target)//2**20,"MB")
+if __name__=="__main__":
+    target=ROOT+"/build/ultra/zZz_ultra_pbr.pk3"; read_shaders()
+    used={base(n.lower()) for n in hd.namelist()}|used_by([n for n in index if re.fullmatch(r"maps/[^/]+\.bsp",n)])
+    todo=list(wanted(used)); print(len(todo),"textures",flush=True)
+    with zipfile.ZipFile(target+".new","w",zipfile.ZIP_STORED) as out:
+        for i,(b,im) in enumerate(todo):
+            n,m=make(b,im); out.writestr(b+"_n.jpg",save(n)); out.writestr(b+"_rmo.jpg",save(m))
+            if i%50==0: print(i,b,flush=True)
+    os.replace(target+".new",target); print(target,os.path.getsize(target)//2**20,"MB")

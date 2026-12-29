@@ -64,6 +64,8 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `tools/ultra/sparks/sparks.py` | makes the saber spark effects |
 | `tools/ultra/textures/textures.py` | picks HD textures from the Texture Overhaul where there is no PBR |
 | `tools/ultra/textures/pbr.py` | uses an AI model to compute normal and roughness maps for textures without PBR |
+| `tools/ultra/textures/outcast.py` | makes HD textures with PBR maps for the Outcast maps, with the materials of Academy where the pattern is the same |
+| `tools/ultra/outcast/probes.py` | picks the places where the Outcast maps take their reflections from |
 | `tools/ultra/textures/ground.py` | parallax for the leafy ground on Yavin (its height has the wrong scale in the PBR pack) |
 | `tools/ultra/launcher` | a small program that starts the game and picks the external monitor |
 | `tools/ultra/icon/icon.py` | makes the app icon `ultra.icns` in the sea colours of the menus |
@@ -83,6 +85,8 @@ python3 tools/ultra/lava/lava.py        # lava, only after a change to lava.py; 
 python3 tools/ultra/sparks/sparks.py    # sparks, only after a change to sparks.py
 python3 tools/ultra/textures/textures.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip  # HD textures, once; pip install pillow numpy
 python3 tools/ultra/textures/pbr.py     # maps for textures without PBR, after textures.py, about 5 min; pip install torch torchvision spandrel packaging
+python3 tools/ultra/outcast/probes.py   # reflections on the Outcast maps, after build_pack.py, about 2 min
+python3 tools/ultra/textures/outcast.py # HD textures for Outcast, after the ones above; the first run takes a few hours, --minutes=60 does a part
 python3 tools/ultra/textures/ground.py  # leafy ground, only after a change to ground.py
 ```
 

@@ -28,7 +28,7 @@ if len(sys.argv)!=2: sys.exit(__doc__)
 owners=collections.defaultdict(dict)                    # name without extension -> {extension: (pk3, name)}
 for d in ("base","jaenhanced"):                         # later files win, like in the engine
     for path in sorted(glob.glob(f"{GAME_DIR}/{d}/*.pk3"),key=str.lower):
-        if os.path.basename(path)=="zZz_ultra_textures.pk3": continue
+        if os.path.basename(path).startswith(("zZz_ultra_textures.","zzz_outcast")): continue
         z=zipfile.ZipFile(path)
         for n in z.namelist():
             base,ext=split(n)

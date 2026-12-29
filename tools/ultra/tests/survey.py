@@ -4,6 +4,9 @@ The places come from the characters and items on the map, the direction is the o
 import zipfile, struct, os, re, sys, math
 B = os.path.expanduser('~/Library/Application Support/JAEnhanced-Rend2/base/')
 Z = [zipfile.ZipFile(B + f'assets{i}.pk3') for i in (0, 1, 2, 3)]
+OUTCAST = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../build/ultra_outcast/zzz_outcast.pk3')
+if os.path.exists(OUTCAST):
+    Z.append(zipfile.ZipFile(OUTCAST))
 
 def views(map_name, count=3):
     b = next(z.read(f'maps/{map_name}.bsp') for z in Z if f'maps/{map_name}.bsp' in z.namelist())
