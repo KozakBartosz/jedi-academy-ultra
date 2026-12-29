@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Wgrywa wersje z build/ do /Applications i robi kopie poprzedniej w build/backups.
+# Installs the version from build/ into /Applications and keeps a copy of the previous one in build/backups.
 set -e
 . ${0:A:h}/lib.sh
-game_running && { echo "Gra dziala, najpierw ja zamknij."; exit 1 }
-[ -d "$APP" ] || { echo "Brak $APP. Skrypt tylko aktualizuje istniejaca aplikacje."; exit 1 }
+game_running && { echo "The game is running, close it first."; exit 1 }
+[ -d "$APP" ] || { echo "$APP not found. This script only updates an existing app."; exit 1 }
 K=$R/build/backups/$(date +%Y-%m-%d_%H%M%S); mkdir -p $K
 cp -Rc "$APP" $K/
 for p in menu water sparks maps textures pbr ground; do
@@ -14,4 +14,4 @@ for p in menu water sparks maps textures pbr ground; do
   fi
 done
 install_into "$APP"
-echo "Zainstalowane. Poprzednia wersja: $K"
+echo "Installed. Previous version: $K"

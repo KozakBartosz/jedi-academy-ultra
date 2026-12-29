@@ -1,11 +1,11 @@
-"""Robi zZz_ultra_water.pk3: woda bez niebieskiego, z tekstur w folderze gry. Wymaga ffmpeg.
+"""Makes zZz_ultra_water.pk3: water without the blue, from the textures in the game folder. Needs ffmpeg.
 
 water.py -> build/ultra/zZz_ultra_water.pk3
 """
 import glob,os,subprocess,tempfile,zipfile
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
 GAME_DIR=os.environ.get("GAME_DIR",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
-# tekstura, ciemny i jasny kolor, zakres jasnosci oryginalu
+# texture, dark and light color, brightness range of the original
 TEXTURES=[
     ("textures/common/water3.jpg",(14,32,30),(100,132,124),(120,235)),
     ("textures/h_evil/wfn2.png",(10,26,24),(200,212,206),(0,255)),
@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(target,"w",zipfile.ZI
         if ext==".png": color+=":a='alpha(X,Y)'"
         ffmpeg(src,"format=%s,%s"%("rgba" if ext==".png" else "rgb24",color),dst)
         if "water3" in name:
-            # bez smug: rozmyta na siatce 3x3, wiec dalej sie laczy na brzegach
+            # blurred to remove streaks, on a 3x3 grid so it still tiles
             soft=tmp+"/soft.jpg"
             ffmpeg(dst,"format=rgb24,split=3[a][b][c];[a][b][c]hstack=3,split=3[d][e][f];[d][e][f]vstack=3,gblur=sigma=14:steps=3,crop=512:512",soft)
             dst=soft

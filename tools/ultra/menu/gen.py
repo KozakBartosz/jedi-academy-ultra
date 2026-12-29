@@ -1,8 +1,9 @@
-"""Robi zZz_ultra_menu.pk3 (ekran glowny z mapa w tle, reszta menu na blekitno, zakladki Ultra, Gameplay i Combat) z menu w folderze gry.
+"""Makes zZz_ultra_menu.pk3 from the menus in the game folder: the main menu with a map behind it, the other menus in light blue,
+and the tabs Ultra, Light & Materials, Gameplay and Combat.
 
 gen.py            -> build/ultra/zZz_ultra_menu.pk3
-gen.py test [nr]  -> build/ultra/test.pk3, otwiera od razu zakladke o tym numerze
-gen.py empty      -> build/ultra/zZz_ultra_menu.pk3 z ekranem glownym bez napisow, dla start.sh
+gen.py test [n]   -> build/ultra/test.pk3, opens straight on tab number n (from 0)
+gen.py empty      -> build/ultra/zZz_ultra_menu.pk3 with a main menu without text, for start.sh
 """
 import re,sys,zipfile,os,io
 from PIL import Image,ImageChops,ImageFilter
@@ -170,7 +171,7 @@ for f,last,y,warn in (("ingamesetup","cheatsmenubutton",374,1),("setup","jkenhan
         act=btn[btn.index("setup_background"):]; act="show setup_background"+act[len("setup_background"):act.index("}")]
         i=s.index("{",s.index("onOpen")); j=s.index("}",i); s=s[:j]+act+s[j:]
     n=len(re.findall(r"^\s*itemDef",s,re.M|re.I)); print(f,n,"items", s.count("{")-s.count("}"),"brace diff"); out[f]=s
-    if n>LIMIT: sys.exit(f"{f}: {n} elementow, a gra przyjmuje {LIMIT} (MAX_MENUITEMS w code/ui/ui_shared.h) i nie otworzy tego menu")
+    if n>LIMIT: sys.exit(f"{f}: {n} items, but the game takes {LIMIT} (MAX_MENUITEMS in code/ui/ui_shared.h) and will not open this menu")
 def splash(start,title,YELLOW):
     """The picture shown while the game starts: the first frame of the main menu with the title over it."""
     W,H=1920,1080; im=Image.open(start).convert("RGB").resize((W,H),Image.LANCZOS); black=Image.new("RGB",(W,H))

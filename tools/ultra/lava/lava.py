@@ -1,5 +1,5 @@
-"""Robi zZz_ultra_maps.pk3: lawa z zastygla skorupa i jarzacymi sie szczelinami oraz ciemniejsza mgla na taspir1.
-Tekstury sa liczone od zera (numpy, Pillow). Pliki shaders/ultra_* maja w tym rendererze pierwszenstwo.
+"""Makes zZz_ultra_maps.pk3: lava with a solid crust and glowing cracks, and darker fog on taspir1.
+The textures are computed from scratch (numpy, Pillow). This renderer gives shaders/ultra_* files priority.
 
 lava.py [preview.png] -> build/ultra/zZz_ultra_maps.pk3
 """
@@ -11,7 +11,7 @@ N = 1024
 rng = np.random.default_rng(7)
 
 def noise(cells, octaves=5, fall=0.5):
-    """Gladki szum od 0 do 1, laczy sie na brzegach."""
+    """Smooth noise from 0 to 1 that tiles."""
     out, amp, total = np.zeros((N, N)), 1.0, 0.0
     for _ in range(octaves):
         g = rng.random((cells, cells))
@@ -25,7 +25,7 @@ def noise(cells, octaves=5, fall=0.5):
     return (out - out.min()) / (out.max() - out.min())
 
 def plates(count, warp):
-    """Odleglosc do najblizszej szczeliny miedzy plytami (0 w szczelinie) i losowy odcien plyty."""
+    """Distance to the nearest crack between plates (0 in the crack) and a random tone for each plate."""
     y, x = np.mgrid[0:N, 0:N] / N
     x = x + (noise(6) - 0.5) * warp + (noise(24, 3) - 0.5) * warp * 0.35
     y = y + (noise(6) - 0.5) * warp + (noise(24, 3) - 0.5) * warp * 0.35
@@ -43,28 +43,28 @@ def step(a, b, v):
     t = np.clip((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 def heat(t):
-    """Kolor rozzarzonej lawy: ciemna czerwien, pomarancz, zolc."""
+    """Color of glowing lava: dark red, orange, yellow."""
     pos = [0, 0.25, 0.5, 0.75, 1]
     return np.stack([np.interp(t, pos, c) for c in
         ([0.20, 0.55, 0.92, 1.0, 1.0], [0.01, 0.06, 0.26, 0.56, 0.86], [0.0, 0.005, 0.02, 0.08, 0.36])], -1)
 
 def make():
-    # plynna lawa: jasne zyly na czerwonym tle
+    # liquid lava: bright veins on red
     vein = 1 - np.abs(noise(4, 6, 0.55) * 2 - 1)
     flow = heat(np.clip(0.18 + 0.62 * vein ** 2.2 + 0.30 * (noise(10) - 0.35), 0, 1))
-    # mnozone przez flow w innym rytmie, zeby wzor sie nie powtarzal (szary = bez zmian)
+    # multiplied by flow at a different pace, so the pattern does not repeat (gray = no change)
     pulse = np.repeat((0.22 + 0.62 * noise(4, 4))[..., None], 3, -1)
 
     def crust(count, warp, gap, cover):
         d, tone = plates(count, warp)
         holes = noise(5, 4)
-        # tam, gdzie goraco, szczeliny sa szersze, a miejscami plyt nie ma wcale
+        # cracks are wider where it is hot, and in some places there are no plates at all
         width = gap * (0.35 + 1.5 * step(cover - 0.18, cover + 0.12, holes))
         a = step(width, width + 0.10, d) * (1 - step(cover + 0.04, cover + 0.12, holes))
         rough = noise(32, 5, 0.7)
         rock = 0.030 + 0.075 * rough ** 1.6 + 0.035 * tone
         rgb = np.stack([rock * 1.10, rock * 0.95, rock * 0.90], -1)
-        # brzeg plyty jeszcze sie zarzy
+        # the edge of a plate still glows
         rim = (1 - step(width + 0.03, width + 0.26, d))[..., None] * (0.55 + 0.45 * rough[..., None])
         rgb = rgb + rim * np.array([0.50, 0.075, 0.008])
         return np.concatenate([np.clip(rgb, 0, 1), a[..., None]], -1)
@@ -101,9 +101,9 @@ STAGES = """	{
 		tcMod scroll 0.002 0.005
 	}
 """
-# powtorzenie oryginalnej tekstury ma ok. 100 jednostek, nasza ma byc duzo wieksza
+# the original texture repeats about every 100 units, ours should be much bigger
 BIG = STAGES % dict(s1="0.14", s2="0.061")
-# mala sadzawka w ciasnym pokoju
+# a small pool in a tight room
 SMALL = STAGES % dict(s1="0.30", s2="0.131")
 PARMS = """	surfaceparm	nomarks
 	surfaceparm	nonsolid
@@ -116,8 +116,8 @@ PARMS = """	surfaceparm	nomarks
 SHADERS = "".join("%s\n{\n%s%s}\n\n" % (n, PARMS, stages) for n, stages in (
     ("textures/taspir/ore_lightemitting_lavapool", BIG), ("textures/taspir/ore_lightemitting_lavapool2", BIG),
     ("textures/korriban/kor1_lava", SMALL)))
-# Mgla jak w oryginale, ale ciemniejsza, zeby lawa i swiatla mialy sie od czego odcinac.
-# q3gl2_tonemap: najciemniej, srednia, najjasniej, zakres automatycznej jasnosci (zwykle -8 -1 0 -3 1)
+# The fog of the original, but darker, so lava and lights stand out against it.
+# q3gl2_tonemap: darkest, average, brightest, range of the automatic exposure (normally -8 -1 0 -3 1)
 SHADERS += """textures/fogs/taspir1_fog
 {
 	surfaceparm	nonsolid
@@ -131,7 +131,7 @@ SHADERS += """textures/fogs/taspir1_fog
 """
 
 def preview(t, path):
-    """Zlozone tak, jak zrobi to gra: 7 na 7 powtorzen malej warstwy."""
+    """Layers put together like in the game: 7 by 7 repeats of the small layer."""
     size = 1024; p = np.arange(size) / size * 3
     def at(name, scale, ox, oy):
         i = ((p * scale + ox) % 1 * N).astype(int); j = ((p * scale + oy) % 1 * N).astype(int)

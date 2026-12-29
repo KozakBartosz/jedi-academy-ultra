@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Zdjecia tych samych scen w oryginalnej grze i w Ultra, z postaciami w srodku walki.
+"""Pictures of the same scenes in the original game and in Ultra, with characters in the middle of a fight.
 
-compare.py                  Ultra od nowa, oryginal tylko gdy brakuje zdjec, potem strona
-compare.py --original       oryginal tez od nowa
-compare.py --installed    Ultra z /Applications, bez tego z build/
-compare.py --pbr            zdjecia z sama paczka PBR od nowa (tylko sceny z pbr=True)
-compare.py city reactor     tylko te sceny
-compare.py --page         sama strona, z tego co juz jest
-compare.py --github         sama strona i kopia zdjec do docs/images (README i strona na GitHubie)
+compare.py                  Ultra again, the original only when its pictures are missing, then the page
+compare.py --original       the original again too
+compare.py --only-original  only the original again, then the page
+compare.py --installed      Ultra from /Applications, without what is in build/
+compare.py --pbr            pictures with just the PBR pack again (only scenes with pbr=True)
+compare.py city reactor     only these scenes
+compare.py --page           only the page, from the pictures that are already there
+compare.py --github         only the page, and copies of the pictures in docs/images (README and the GitHub page)
 
-Wynik: build/comparison/comparison.html i pary zdjec w build/comparison/pairs/.
-Poprzednie zdjecia Ultra ida do build/comparison/history/, na stronie mozna je wybrac.
+Result: build/comparison/comparison.html and pairs of pictures in build/comparison/pairs/.
+Previous Ultra pictures move to build/comparison/history/ and can be picked on the page.
 
-Oryginal to pliki gry bez modow, z rendererem z 2003 roku. Uruchamia go silnik
-z "Jedi Academy Enhanced.app", bo wersja ze Steama jest 32-bitowa i macOS jej nie wlacza.
-Zapisy i ustawienia gry zostaja nietkniete, wszystko dzieje sie na profilach w build/.
+The original is the game files without mods, with the renderer from 2003. It runs on the engine
+from "Jedi Academy Enhanced.app", because the Steam version is 32-bit and macOS does not start it.
+Saves and settings of the game stay untouched, everything runs on profiles in build/.
 """
 import base64, io, json, math, os, re, shutil, struct, subprocess, sys, time, zipfile
 from PIL import Image, ImageDraw, ImageFont
@@ -24,12 +25,12 @@ GAME = os.environ.get('GAME_DIR', os.path.expanduser('~/Library/Application Supp
 OUT = ROOT + '/build/comparison'
 ULTRA_APP = '/Applications/Jedi Academy Ultra.app'
 ORIG_APP = '/Applications/Jedi Academy Enhanced.app'
-PBR_APP = '/Applications/Jedi Academy Rend2.app'   # Rend2 bez naszych zmian
+PBR_APP = '/Applications/Jedi Academy Rend2.app'   # Rend2 without our changes
 SIZE = os.environ.get('SIZE', '2560x1440').split('x')
-BURST = 8   # zdjec na scene, zostaje to z najwieksza iloscia swiatla mieczy i strzalow
+BURST = 8   # pictures per scene, the one with the most light from sabers and shots is kept
 
-# kamera: x y z kierunek pochylenie (w gore na plusie)
-# postacie: kto, ile przed kamera, ile w prawo, kierunek wzgledem kamery (0 = plecami do niej), ile w gore
+# cam: x y z yaw pitch (positive looks up)
+# actors: who, how far in front of the camera, how far to the right, direction relative to the camera (0 = back to it), how far up
 SCENES = [
     dict(id='academy', name='Akademia, światło między kolumnami', map='academy1',
          cam=(-1000, -500, 690, -130, 0), actors=[]),
@@ -49,16 +50,16 @@ SCENES = [
     dict(id='energy', name='Kolumna energii', map='t3_hevil',
          cam=(2960, 2136, 640, 263, 0),
          actors=[('luke', 400, -115, -25), ('tavion_new', 640, -10, 160)]),
-    # hostile=True: wrogowie widza gracza i strzelaja prosto w kamere
+    # hostile=True: the enemies see the player and shoot straight at the camera
     dict(id='arena', name='Vjun, szturmowcy strzelają do nas', map='vjun3', hostile=True, wait=130, shots=20, crop_x=(0.13, 0.80),
          cam=(-8448, -500, 3425, 45, 0),
          actors=[('stormtrooper', 330, -130, 170), ('stormtrooper', 300, 90, 190), ('stormtrooper', 460, -20, 180),
                  ('stormtrooper', 520, 190, 200), ('stormtrooper', 540, -230, 165)]),
-    # saber_on=True: ostatnia postac stoi z wlaczonym mieczem
+    # saber_on=True: the last character stands with the saber on
     dict(id='statue', name='Vjun, powalony posąg Vadera', map='vjun3', saber_on=True, wait=200, shots=4,
          cam=(-11080, 40, 3540, 210, 0),
          actors=[('luke', 190, 12, 45, 30)]),
-    # pbr=True: jeszcze trzecie zdjecie, sama paczka PBR na zwyklym Rend2; wytnij: tylko ten kawalek zdjecia 2560x1440
+    # pbr=True: a third picture too, just the PBR pack on plain Rend2; crop: only this part of the 2560x1440 picture
     dict(id='floor', name='Akademia, płyty z bliska', map='academy1', pbr=True, crop=(980, 1080, 1620, 1440),
          cam=(-1000, -500, 690, -130, 0), actors=[]),
 ]
@@ -67,12 +68,12 @@ COMMON = dict(r_fullscreen=0, r_mode=-1, r_customwidth=SIZE[0], r_customheight=S
               com_maxfps=30, cg_fov=80, cg_fovAspectAdjust=0, cg_drawFPS=0, con_notifytime=-1, s_volume=0, s_musicvolume=0,
               cg_autoswitch=0, r_ext_texture_filter_anisotropic=16, r_picmip=0,
               r_texturebits=32, r_lodbias=0, r_dynamicGlow=1, r_screenshotJpegQuality=95, r_gamma=1)
-# najwyzsze ustawienia oryginalnego menu
+# the highest settings of the original menu
 ORIG = dict(cl_renderer='rdcustomsp-vanilla', cg_SFXSabers=0, cg_shadows=1, r_dynamiclight=1, r_subdivisions=4)
-# to, co zwykly Rend2 ma najlepszego
+# the best that plain Rend2 has
 PBR = dict(cl_renderer='rdcustomsp-rend2', r_normalMapping=1, r_specularMapping=1, r_parallaxMapping=1, r_cubeMapping=1, r_hdr=1,
            r_ssao=1, cg_shadows=4, r_dlightMode=2, r_subdivisions=1)
-# suwaki wygladu zostaja takie, jak ma gracz, jakosc na maksimum
+# the sliders for the look stay as the player has them, quality at maximum
 ULTRA = dict(cl_renderer='rdcustomsp-rend2', r_renderScale=1, r_ssr=1, r_ssrScale=1, r_ao=1, r_ssao=1, r_aoScale=1,
              r_dlightMode=2, r_dlightShadows=32, cg_shadows=4, r_shadowMapSize=4096, r_shadowFilter=2,
              r_smaa=1, r_smaa_quality=3, r_taa=1, r_normalMapping=1, r_specularMapping=1, r_parallaxMapping=1,
@@ -80,7 +81,7 @@ ULTRA = dict(cl_renderer='rdcustomsp-rend2', r_renderScale=1, r_ssr=1, r_ssrScal
 
 
 def place(cam, forward, right, turn, up=0):
-    """Gdzie ma stanac gracz, zeby postac pojawila sie w danym miejscu (64 przed nim)."""
+    """Where the player has to stand for a character to appear in the given place (64 in front of them)."""
     x, y, z, yaw, _ = cam
     a = math.radians(yaw)
     px = x + forward * math.cos(a) + right * math.sin(a)
@@ -121,7 +122,7 @@ def wait_free():
     while free < 8:
         if running():
             free = 0
-            if not told: print('Gra dziala, czekam az sie skonczy...', flush=True)
+            if not told: print('The game is running, waiting for it to end...', flush=True)
             told = True
         else: free += 1
         time.sleep(0.4)
@@ -154,19 +155,19 @@ def run(kind, scenes, installed):
         if kind == 'pbr':
             for f in os.listdir(GAME + '/base'):
                 if re.fullmatch(r'assets8_pbr\d\.pk3', f): link(f'{GAME}/base/{f}', f'{H}/base/{f}')
-        # silnik zna wiecej broni niz oryginal i bez ich spisu nie wczyta postaci; same liczby, bez grafiki
+        # the engine knows more weapons than the original and does not load characters without their list; only numbers, no graphics
         with zipfile.ZipFile(GAME + '/jaenhanced/zZz_ja_enhanced.pk3') as src, zipfile.ZipFile(H + '/jaenhanced/zZz_compare_items.pk3', 'w') as z:
             for f in ('ext_data/items.dat', 'ext_data/weapons.dat'): z.writestr(f, src.read(f))
     if kind != 'ultra' or installed:
         subprocess.run(['codesign', '--force', '-s', '-', app], check=True, capture_output=True)
     write_cfgs(H + '/jaenhanced', scenes)
-    # skrypt gry: postac stoi w miejscu i wlacza miecz
+    # game script: the character stands still and turns the saber on
     with zipfile.ZipFile(H + '/jaenhanced/zZz_compare_script.pk3', 'w') as z:
         z.writestr('scripts/saber_on.ibi', b'IBI\0' + struct.pack('<f', 1.57) + b''.join(
             struct.pack('<iiB', 0x1a, 2, 0) + b''.join(struct.pack('<ii', 4, len(x) + 1) + x + b'\0' for x in p)
             for p in ((b'SET_BEHAVIOR_STATE', b'BS_CINEMATIC'), (b'SET_SABERACTIVE', b'true'))))
     args = [app + '/Contents/MacOS/ja_enhanced.arm64', '+set', 'fs_homepath', H, '+set', 'fs_basepath', H]
-    # w pliku, bo silnik czyta najwyzej 32 polecenia z wiersza
+    # in a file, because the engine reads at most 32 commands from the command line
     with open(H + '/jaenhanced/autoexec_sp.cfg', 'w') as f:
         for k, v in {**COMMON, **dict(ultra=ULTRA, pbr=PBR).get(kind, ORIG)}.items(): f.write(f'seta {k} "{v}"\n')
     args += ['+devmap', scenes[0]['map'], '+exec', f"cmp_{scenes[0]['id']}.cfg"]
@@ -175,7 +176,7 @@ def run(kind, scenes, installed):
     with open(T + '/log.txt', 'w') as log:
         p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         try: p.wait(150 + 90 * len(scenes))
-        except subprocess.TimeoutExpired: p.kill(); print('Nie skonczyl na czas, patrz', T + '/log.txt')
+        except subprocess.TimeoutExpired: p.kill(); print('Did not finish in time, see', T + '/log.txt')
     shots = H + '/jaenhanced/screenshots'
     dst = f'{OUT}/{kind}'
     if kind == 'ultra' and os.path.exists(dst + '/info.json'):
@@ -184,7 +185,7 @@ def run(kind, scenes, installed):
     os.makedirs(dst, exist_ok=True); os.makedirs(f'{OUT}/series/{kind}', exist_ok=True)
     for s in scenes:
         F = [f'{shots}/{f}' for f in sorted(os.listdir(shots)) if f.startswith(f"shot_{s['id']}_")]
-        if not F: print('BRAK ZDJEC', kind, s['id']); continue
+        if not F: print('NO PICTURES', kind, s['id']); continue
         for f in F: shutil.copy(f, f'{OUT}/series/{kind}/')
         best = max(F, key=lambda f: glow(f, *s.get('crop_x', (0, 1)))); shutil.copy(best, f"{dst}/{s['id']}.jpg")
         if s.get('crop'): Image.open(best).crop(s['crop']).save(f"{dst}/{s['id']}.jpg", quality=95)
@@ -194,7 +195,7 @@ def run(kind, scenes, installed):
 
 
 def glow(path, left=0, right=1):
-    """Ile w kadrze jasnych, mocno kolorowych punktow: miecze, strzaly, iskry. left i right odcinaja boki, gdzie cos miga."""
+    """How many bright, strongly colored pixels are in the picture: sabers, shots, sparks. left and right cut off sides where something flickers."""
     im = Image.open(path).convert('HSV').resize((640, 360)).crop((int(640 * left), 0, int(640 * right), 360))
     return sum(1 for h, s, v in im.getdata() if v > 215 and s > 90)
 
@@ -217,7 +218,7 @@ def page():
         P.save(f"{OUT}/pairs/{s['id']}.jpg", quality=92)
         items.append(dict(id=s['id'], name=s['name'], pbr=os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"),
                           old=[x for x in hist if os.path.exists(f"{OUT}/history/{x}/{s['id']}.jpg")]))
-    # zdjecia siedza w samej stronie, zeby dalo sie ja otworzyc i wyslac jako jeden plik
+    # the pictures are inside the page itself, so it can be opened and sent as one file
     pics = {}
     for s in items:
         for p in [f"original/{s['id']}.jpg", f"ultra/{s['id']}.jpg"] + [f"pbr/{s['id']}.jpg"] * s['pbr'] + [f"history/{x}/{s['id']}.jpg" for x in s['old']]:
@@ -232,17 +233,17 @@ def page():
 def github():
     d = ROOT + '/docs/images'; os.makedirs(d, exist_ok=True)
     for s in SCENES:
-        for a, b in (('original', 'original'), ('pbr', 'pbr'), ('ultra', 'ultra')):
-            if a == 'pbr' and not s.get('pbr'): continue
-            im = Image.open(f"{OUT}/{a}/{s['id']}.jpg").convert('RGB').resize((1920, 1080), Image.LANCZOS)
-            im.save(f"{d}/{s['id']}-{b}.jpg", quality=86, optimize=True)
+        for kind in ('original', 'pbr', 'ultra'):
+            if kind == 'pbr' and not s.get('pbr'): continue
+            im = Image.open(f"{OUT}/{kind}/{s['id']}.jpg").convert('RGB').resize((1920, 1080), Image.LANCZOS)
+            im.save(f"{d}/{s['id']}-{kind}.jpg", quality=86, optimize=True)
     print(d)
 
 
 def main():
     opts = {a for a in sys.argv[1:] if a.startswith('--')}; names = [a for a in sys.argv[1:] if not a.startswith('--')]
     bad = opts - {'--original', '--installed', '--page', '--only-original', '--github', '--pbr'} | set(names) - {s['id'] for s in SCENES}
-    if bad: sys.exit(f'Nie znam: {" ".join(sorted(bad))}\n' + __doc__)
+    if bad: sys.exit(f'Unknown: {" ".join(sorted(bad))}\n' + __doc__)
     scenes = [s for s in SCENES if not names or s['id'] in names]
     if not opts & {'--page', '--github'}:
         full = opts & {'--original', '--only-original'}

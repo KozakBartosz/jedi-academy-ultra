@@ -1,12 +1,12 @@
-"""Granatowe menu gry na blekit z ekranow w grze: ta sama paleta dla obrazkow i dla kolorow w plikach .menu."""
+"""Turns the navy menus of the game into the light blue of the in-game screens: one palette for the pictures and for the colors in .menu files."""
 import re
 import numpy as np
 from PIL import Image,ImageDraw,ImageFilter
-# jasnosc granatu -> nowy kolor, od tla przez ramki do napisow
+# brightness of the navy -> new color, from the background through the frames to the text
 RAMP=[(0,(0,0,0)),(.1,(2,15,19)),(.2,(5,34,41)),(.4,(14,76,88)),(.6,(32,126,142)),(.8,(70,190,206)),(1,(130,236,248))]
-# ekrany w grze (moce, bron, datapad, misje) sa cale zlozone z ramek, wiec dostaja ciemniejsza wersje
+# in-game screens (Force powers, weapons, datapad, missions) are made of nothing but frames, so they get a darker version
 DARK=[(0,(0,0,0)),(.1,(1,7,9)),(.2,(3,17,21)),(.4,(6,31,37)),(.6,(11,50,58)),(.8,(18,72,82)),(1,(44,122,136))]
-YELLOW="1 .84 .04"  # jak na ekranie glownym
+YELLOW="1 .84 .04"  # like on the main menu
 BACK="charmenu charmenu_bottom datapad datapad2 forcemenu_back load_back mission_back mission_bottom_left sabermenu_back weaponmenu_back".split()
 OTHER="""main_centerblue dp_arrow_l dp_arrow_lon dp_arrow_r dp_arrow_ron hex_pattern_0 hex_pattern_1 hex_pattern_1_gold hex_pattern_2
 hex_pattern_2_gold hex_pattern_3 hex_pattern_3_gold main_background main_centerwindow main_leftwindow main_rightwindow main_ring menu_blendbox
@@ -15,22 +15,22 @@ menu_side_text_b menu_side_text_right mission_bottomleft_galax1 mission_galaxy m
 sabermenu_box sabermenu_box_bottom sabermenu_box_middle sabermenu_box_top sabermenu_stylebox_left sabermenu_stylebox_right scanlines
 scrollbar scrollbar_arrow_dwn_a scrollbar_arrow_left scrollbar_arrow_right scrollbar_arrow_up_a scrollbar_thumb star_field star_field_zoom static static2""".split()
 def colors(c,ramp=RAMP):
-    """c: (..., 3) od 0 do 1. Granat i fiolet zamienia na blekit, reszte (czerwien, zolty, szary, bialy) zostawia."""
+    """c: (..., 3) from 0 to 1. Turns navy and purple into light blue and leaves the rest (red, yellow, gray, white) alone."""
     c=np.asarray(c,float); v=c.max(-1); s=np.where(v>0,(v-c.min(-1))/np.maximum(v,1e-6),0)
     r,g,b=c[...,0],c[...,1],c[...,2]
     blue=np.where((b>=r)&(b>=g),np.clip((b-g)/np.maximum(v,1e-6)*4,0,1)*np.clip((b-r)/np.maximum(v,1e-6)*4,0,1),0)
     new=np.stack([np.interp(v,[k for k,_ in ramp],[x[i]/255 for _,x in ramp]) for i in range(3)],-1)
-    k=np.clip(s*(3 if ramp is DARK else 1.8),0,1)[...,None]; new=new*k+v[...,None]*(1-k)  # blade zostaje blade
+    k=np.clip(s*(3 if ramp is DARK else 1.8),0,1)[...,None]; new=new*k+v[...,None]*(1-k)  # pale colors stay pale
     return c+(new-c)*blue[...,None]
 def picture(im,name):
     alpha=im.getchannel("A") if im.mode=="RGBA" else None
     a=np.asarray(im.convert("RGB"))/255.; o=colors(a,DARK if name in BACK or name.startswith("star_field") else RAMP)
-    if name=="forcemenu_back": o*=np.where(a[...,0]>a[...,1]*2+.05,.6,1)[...,None]  # czerwone pole ciemnej strony
-    if name=="scanlines": alpha=alpha.point(lambda v:v*.35)  # rozjasnialy cale tlo
+    if name=="forcemenu_back": o*=np.where(a[...,0]>a[...,1]*2+.05,.6,1)[...,None]  # the red dark side area
+    if name=="scanlines": alpha=alpha.point(lambda v:v*.35)  # they brightened the whole background
     out=Image.fromarray((np.clip(o,0,1)*255+.5).astype(np.uint8))
     if alpha: out.putalpha(alpha)
     return out
-# liczniki w grze: tarcza jak menu, zycie czerwone, pancerz zielony, Moc blekitna, amunicja zolta jak napisy
+# gauges in the game: dial like the menus, health red, armor green, Force light blue, ammo yellow like the text
 DIAL=[(0,(0,0,0)),(.2,(1,12,15)),(.45,(2,28,34)),(.7,(9,60,70)),(1,(60,184,202))]
 TINT=dict(health=(1,.27,.22),armor=(.36,.92,.52),ammo=(1,.84,.04),force=(.36,.88,1),turbo=(.36,.88,1))
 HUD_BLUE="hudleft force_swirl force_swirl2 saber_fast vehicle_grid vehicle_grid2 background_f mp_levelload gear".split()
@@ -48,13 +48,13 @@ def hud_menu(s):
         assert old in s; s=s.replace(old," ".join("%.3g"%x for x in TINT[k]))
     return menu(s)
 def letters(im,right=False):
-    """Pismo z bokow ustawien na przezroczystym tle, znika w strone srodka ekranu."""
+    """The lettering from the sides of the settings on a transparent background, fading out towards the middle of the screen."""
     w,h=im.size; x=np.linspace(0,160,w); x=x[::-1] if right else x
     a=np.asarray(im.getchannel("A"))/255.*np.clip((80-x)/38,0,1)
-    v=np.asarray(im.convert("RGB"),float).max(-1); a=a*np.clip(v/np.percentile(v[a>.5],90),0,1)  # srodki liter sa czarne
+    v=np.asarray(im.convert("RGB"),float).max(-1); a=a*np.clip(v/np.percentile(v[a>.5],90),0,1)  # the insides of the letters are black
     out=Image.new("RGB",im.size,(74,178,196)); out.putalpha(Image.fromarray((a*255).astype(np.uint8))); return out
 def side():
-    """Lewy bok ekranu glownego, 100x480 w jednostkach menu: przyciemnienie i cienka ramka."""
+    """The left side of the main menu, 100x480 in menu units: a shade and a thin frame."""
     W,H=200,720; Z=4; L=Image.new("L",(W*Z,H*Z)); d=ImageDraw.Draw(L)
     def line(p,w,v): d.line([(x*Z,y*Z) for x,y in p],fill=v,width=round(w*Z),joint="curve")
     line([(0,22),(118,22),(164,112),(164,608),(118,698),(0,698)],3,255)
@@ -92,7 +92,7 @@ def item(name,rect,back,alpha=1):
 		}}
 """
 def add_letters(s):
-    """Pismo po bokach, zaraz nad pelnym tlem ekranow w grze."""
+    """The lettering on both sides, right above the full background of the in-game screens."""
     m=re.search(r'(?i)itemDef\s*\{[^{}]*?background\s+"gfx/menus/('+"|".join(BACK)+r')"[^{}]*\}',s)
     if not m or not re.search(r"rect\s+0 0 640 480",m[0]) or m[1].lower()=="load_back": return s
     return s[:m.end()]+item("ultra_text_l","20 0 160 480","ultra_text_l",.3)+item("ultra_text_r","460 0 160 480","ultra_text_r",.3)+s[m.end():]

@@ -1,9 +1,9 @@
-# wspolne dla instaluj.sh i testuj.sh
+# shared by install.sh, test.sh and comparison/compare.py
 R=${0:A:h:h:h}
 APP="/Applications/Jedi Academy Ultra.app"
 GAME_DIR=${GAME_DIR:-$HOME/Library/Application Support/JAEnhanced-Rend2}
 game_running() { pgrep -x ja_enhanced.arm64 >/dev/null }
-install_into() { # install_into <app>: pliki z build/ do aplikacji i nowy podpis
+install_into() { # install_into <app>: copies the files from build/ into the app and signs it again
   local m="$1/Contents/MacOS" p
   for p in ja_enhanced.arm64.app/Contents/MacOS/ja_enhanced.arm64:ja_enhanced.arm64 \
            code/game/jaenhancedgamearm64.dylib:jaenhanced/jaenhancedgamearm64.dylib \

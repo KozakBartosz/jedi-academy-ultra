@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""survey.py file.cfg map...  : skrypt testu, po 3 widoki z kazdej mapy.
-Miejsca bierze z postaci i przedmiotow na mapie, kierunek tam, gdzie widac najdalej."""
+"""survey.py file.cfg map...  : writes a test script with 3 views of each map.
+The places come from the characters and items on the map, the direction is the one with the longest view."""
 import zipfile, struct, os, re, sys, math
 B = os.path.expanduser('~/Library/Application Support/JAEnhanced-Rend2/base/')
 Z = [zipfile.ZipFile(B + f'assets{i}.pk3') for i in (0, 1, 2, 3)]
@@ -37,7 +37,7 @@ def views(map_name, count=3):
     chosen = []
     for o in start[:1]:
         chosen.append(o)
-    # reszta jak najdalej od juz wybranych, ale nie w ciasnych katach
+    # the others as far as possible from the ones already chosen, but not in tight corners
     score = {o: max(clear_distance(o, y) for y in range(0, 360, 45)) for o in places}
     places = [o for o in places if score[o] >= 350]
     while places and len(chosen) < count:
@@ -45,7 +45,7 @@ def views(map_name, count=3):
         chosen.append(o); places.remove(o)
     result = []
     for o in chosen:
-        # najdalej, ale tak, zeby za plecami bylo miejsce na kamere
+        # the longest view that still leaves room for the camera behind the back
         yaw = max(range(0, 360, 15), key=lambda y: min(clear_distance(o, y), 1000) + 3 * min(clear_distance(o, y + 180), 100))
         result.append((o, yaw))
     return result

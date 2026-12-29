@@ -1,7 +1,7 @@
 #!/bin/zsh
-# start.sh: robi start.jpg, pierwsza klatke kamery z ekranu glownego. Widac ja, dopoki mapa sie nie wczyta.
-# Boki musza byc potega dwojki, inaczej oryginalny renderer wylacza gre.
-# Uruchomic po kazdej zmianie flight.txt.
+# start.sh: makes start.jpg, the first frame of the main menu camera. It is shown until the map is loaded.
+# Its sides have to be powers of two, otherwise the original renderer quits the game.
+# Run it after every change to flight.txt.
 set -e
 D=${0:A:h}; R=$D/../../..
 python3 $D/gen.py empty

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Buduje silnik, gre i oba renderery do build/. Wymaga: brew install cmake ninja
+# Builds the engine, the game and both renderers into build/. Needs: brew install cmake ninja
 set -e
 export PATH=/opt/homebrew/bin:$PATH
 R=${0:A:h:h:h}
