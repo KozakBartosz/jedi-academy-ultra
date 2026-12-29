@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Path of Jedi — Skill Tree</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Asap+Condensed:wght@500;700&display=swap">
+<style>
+:root{
+  --bg:#06171e;
+  --panel:#091f28;
+  --border:#528d9e;
+  --border-dim:#2c5a68;
+  --text:#f0f6f8;
+  --dim:#8cb4bf;
+  --gold:#f0d24b;
+  --cyan:#8ce2f5;
+  --font:"Asap Condensed","Arial Narrow",Arial,sans-serif;
+  --saber:#78c882;
+  --merc:#d99a52;
+  --dark:#c84b58;
+  --force:#6aaad9;
+  --light:#b9dce8;
+  --move:#a07cc9;
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;height:100%;overflow:hidden;
+  background:#020b0f;color:var(--text);
+  font:500 15px/1.3 var(--font);color-scheme:dark
+}
+
+.screen{
+  height:100vh;width:100vw;padding:12px 16px 8px;
+  display:flex;flex-direction:column;
+  background:
+    repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 2px,transparent 2px 4px),
+    linear-gradient(180deg,#081d25 0%,#05141a 100%);
+  position:relative
+}
+
+.outer{
+  position:relative;z-index:1;flex:1;min-height:0;
+  display:flex;flex-direction:column;
+  border:5px solid var(--border);
+  background:
+    repeating-linear-gradient(0deg,rgba(0,0,0,.24) 0 2px,transparent 2px 4px),
+    rgba(6,24,31,.88);
+  box-shadow:inset 0 0 0 2px #020c10
+}
+
+.bar{
+  flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;
+  padding:6px 14px;
+  border-bottom:4px solid var(--border);
+  background:rgba(4,18,24,.92)
+}
+.title{
+  grid-column:2;text-align:center;
+  font:700 22px/1.05 var(--font);color:#fff;letter-spacing:.03em
+}
+nav{grid-column:1;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
+nav button{
+  background:none;border:0;padding:2px 4px;color:var(--dim);
+  font:700 14px/1 var(--font);text-transform:uppercase;letter-spacing:.03em;cursor:pointer
+}
+nav button:hover,nav button.act{color:var(--gold)}
+.pts-top{
+  grid-column:3;text-align:right;
+  font:700 16px/1 var(--font);color:var(--dim);white-space:nowrap
+}
+.pts-top b{color:#fff;font-size:19px}
+
+.stage{
+  flex:1;min-height:0;margin:10px;
+  border:3px solid var(--border);
+  background:
+    repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 2px,transparent 2px 4px),
+    rgba(5,22,29,.82);
+  display:flex;align-items:center;justify-content:center;
+  position:relative;overflow:hidden
+}
+#map{width:100%;height:100%;max-width:100%;max-height:100%;display:block;user-select:none;-webkit-user-select:none}
+
+.div{stroke:#346a7a;stroke-width:2;opacity:.85}
+.blab{font:700 15px var(--font);letter-spacing:.07em;text-transform:uppercase;text-anchor:middle;dominant-baseline:central;fill:var(--c)}
+
+.w{stroke:#244e5b;stroke-width:2.5;fill:none}
+.w.on{stroke:var(--c);stroke-width:4}
+.w.path{stroke:var(--gold);stroke-width:2.5;stroke-dasharray:5 4}
+
+.n{cursor:pointer;outline:none}
+.disc{fill:#071c24}
+.glyph{fill:none;stroke:#9cc5d0;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.45;transition:opacity .12s,stroke .12s}
+.can .glyph{opacity:.9}
+.on .glyph{opacity:1;stroke:#fff}
+
+.seg{fill:none;stroke:#295866;stroke-width:4.5}
+.can .seg{stroke:#528d9e}
+.seg.f{stroke:var(--c)}
+.path .seg:not(.f){stroke:var(--gold)}
+
+.halo{fill:none;stroke:#fff;stroke-width:2;opacity:0}
+.sel .halo{opacity:.95}
+.n:hover .halo{opacity:.6}
+.n:focus-visible .halo{opacity:1;stroke:var(--gold)}
+
+.lab{display:none;pointer-events:none}
+.n:hover .lab,.n:focus-visible .lab{
+  display:block;font:700 14.5px var(--font);text-anchor:middle;fill:#fff;
+  paint-order:stroke;stroke:#031015;stroke-width:4px;stroke-linejoin:round
+}
+
+.mid{
+  height:276px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:6px;text-align:center;padding:8px 14px;color:#fff
+}
+.mid h2{font:700 20px/1.05 var(--font);margin:0;color:#fff;letter-spacing:.02em}
+.mid p{margin:0;max-width:236px;font-size:15px;line-height:1.25;color:#e6f2f5}
+.mid ol{margin:0;padding:0;list-style:none;width:248px;text-align:left;display:grid;gap:4px}
+.mid li{display:grid;grid-template-columns:18px 1fr;gap:7px;font-size:13.5px;line-height:1.2;color:var(--dim)}
+.mid li b{
+  width:18px;height:18px;border:1.5px solid var(--border);
+  display:grid;place-items:center;font-size:11.5px;line-height:1;color:var(--dim)
+}
+.mid li.have{color:#fff}
+.mid li.have b{background:var(--c);border-color:var(--c);color:#04141a}
+.mid .need{font-size:13px;color:var(--gold);max-width:236px}
+.mid .row{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:3px}
+button.act-btn{
+  font:700 13.5px/1.1 var(--font);text-transform:uppercase;letter-spacing:.03em;
+  color:#fff;background:#0a2b36;border:2px solid var(--border);padding:4px 10px;cursor:pointer
+}
+button.act-btn:hover{background:#154a5c}
+button.act-btn.main{background:var(--gold);border-color:var(--gold);color:#141000}
+button.act-btn.main:hover{background:#ffe55c}
+button.act-btn:disabled{opacity:.38;pointer-events:none}
+.meta{color:var(--dim);font-size:12.5px}
+
+.foot{
+  position:relative;z-index:1;flex:none;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:6px 14px 2px;
+  font:700 18px/1 var(--font);letter-spacing:.04em;text-transform:uppercase
+}
+.foot .help{color:var(--gold)}
+.foot .mid-btn{color:#7f9da6}
+.foot .spent{color:var(--dim);font-size:15px}
+.foot .spent b{color:#fff}
+</style></head><body>
+<div class="screen">
+  <div class="outer">
+    <div class="bar">
+      <nav id="pre" aria-label="Test presets"></nav>
+      <div class="title">Path of Jedi</div>
+      <div class="pts-top" id="ptsTop"></div>
+    </div>
+    <div class="stage">
+      <svg id="map" viewBox="-465 -430 930 860" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Skill tree"></svg>
+    </div>
+  </div>
+  <div class="foot">
+    <span class="help">HELP</span>
+    <span class="mid-btn">LMB: TAKE &nbsp;·&nbsp; RMB: UNDO</span>
+    <span class="spent" id="footInfo"></span>
+  </div>
+</div>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+
+// Simple vector icons (24x24 centered at 0,0) so the public page ships no game assets
+const G={
+  parry:`<path d="M-8 6L6-8M2-8h4v4M-7-4l3 3M-1 4l3 3"/>`,
+  shield:`<path d="M0-9l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10v-5z"/>`,
+  staff:`<path d="M-9 9L9-9M-3 3l6-6M-4 0l4 4"/>`,
+  style:`<path d="M-7 8L7-8M-5 5l3 3M-2-8h5v5"/>`,
+  dual:`<path d="M-8 8L8-8M8 8L-8-8M-6 4l2 2M6 4l-2 2"/>`,
+  return:`<path d="M-8 2h12l-4-4M4 2l-4 4M8-6v12"/>`,
+  spin:`<circle cx="0" cy="0" r="7"/><path d="M-9 0h18M0-9v18"/>`,
+  throw:`<path d="M-8 6L7-7M2-8a9 9 0 0 1 6 9"/>`,
+  focus:`<circle cx="0" cy="0" r="3"/><circle cx="0" cy="0" r="8"/><path d="M0-10v3M0 7v3M-10 0h3M7 0h3"/>`,
+  master:`<path d="M0-10v20M-6 4h12M-4-4l4-6 4 6"/>`,
+  blaster:`<path d="M-9-2h14l3 3h-5v5h-4v-5h-8z"/>`,
+  grapple:`<path d="M-8 8L6-6M1-7h6v6M-8 8l-1-4"/>`,
+  armor:`<path d="M-7-7h14v7c0 4-3 7-7 9-4-2-7-5-7-9zM0-4v8M-4 0h8"/>`,
+  sniper:`<circle cx="0" cy="0" r="7"/><path d="M-10 0h4M6 0h4M0-10v4M0 6v4"/>`,
+  flame:`<path d="M0-9c4 4 6 7 6 11a6 6 0 1 1-12 0c0-3 2-6 4-8 0 3 2 4 2-3z"/>`,
+  pistol:`<path d="M-8-3h13v4h-6l-2 6h-4l1-6h-2z"/>`,
+  jetpack:`<rect x="-7" y="-7" width="5" height="11" rx="2"/><rect x="2" y="-7" width="5" height="11" rx="2"/><path d="M-4 5l-1 4M4 5l1 4"/>`,
+  bolt:`<path d="M2-10L-6 1h6l-2 9L6-1H0z"/>`,
+  choke:`<circle cx="0" cy="-2" r="6"/><path d="M-8 8c3-3 13-3 16 0"/>`,
+  drain:`<path d="M0-9c4 5 6 8 6 11a6 6 0 1 1-12 0c0-3 2-6 6-11z"/>`,
+  chain:`<path d="M-8-6l4 5h-3l4 5M2-6l4 5H3l4 5"/>`,
+  reap:`<path d="M-7 8L7-8M0-8a8 8 0 0 1 8 8"/>`,
+  blood:`<path d="M-7 7L7-7M5 1c2 3 3 4 3 6a3 3 0 1 1-6 0c0-2 1-3 3-6z"/>`,
+  storm:`<path d="M-3-9l-5 8h4l-2 9M5-9L0-1h4l-2 9"/>`,
+  rage:`<path d="M-7-6l5 4-5 4M7-6l-5 4 5 4M-5 7h10"/>`,
+  push:`<path d="M-9 0h15M1-6l6 6-6 6"/>`,
+  pull:`<path d="M9 0H-6M-1-6l-6 6 6 6"/>`,
+  speed:`<path d="M-8-5l6 5-6 5M1-5l6 5-6 5"/>`,
+  sight:`<path d="M-9 0c3-5 15-5 18 0-3 5-15 5-18 0z"/><circle cx="0" cy="0" r="3"/>`,
+  repulse:`<circle cx="0" cy="0" r="3"/><path d="M-8-4l-2 4 2 4M8-4l2 4-2 4M-4-8l4-2 4 2M-4 8l4 2 4-2"/>`,
+  absorb:`<circle cx="0" cy="0" r="7"/><path d="M0-10v5M0 5v5M-10 0h5M5 0h5"/>`,
+  protect:`<path d="M0-9l8 4v5c0 4-3 7-8 9-5-2-8-5-8-9v-5z"/><circle cx="0" cy="0" r="3"/>`,
+  mind:`<circle cx="0" cy="0" r="7"/><path d="M-3-2a3 3 0 1 1 6 0c0 2-3 2-3 4"/>`,
+  chance:`<path d="M0 7L-7 0a4 4 0 0 1 7-3 4 4 0 0 1 7 3z"/>`,
+  stasis:`<rect x="-6" y="-7" width="4" height="14"/><rect x="2" y="-7" width="4" height="14"/>`,
+  heal:`<path d="M-3-8h6v5h5v6h-5v5h-6v-5h-5v-6h5z"/>`,
+  dash:`<path d="M-9 4L3-6M-4 7L8-3M-1-7h6v6"/>`,
+  wall:`<path d="M-7-9v18M-3 5l8-8M0-3h5v5"/>`,
+  jump:`<path d="M0 9V-8M-6-2l6-6 6 6"/>`,
+  slam:`<path d="M0-9V7M-6 1l6 6 6-6M-8 9h16"/>`,
+  slash:`<path d="M-7-9v18M-2-4l9 8M2 6l5-2"/>`,
+  hang:`<path d="M-8-8v16M-8-2h8a4 4 0 0 1 4 4v5"/>`
+};
+
+const SEC=[
+  {id:"saber",n:"Saber",r1:["m2","m9","t0","p1","d0"]},
+  {id:"merc",n:"Mercenary",r1:["n5","L1","n11"]},
+  {id:"dark",n:"Dark Side",r1:["c2","c11","c6"]},
+  {id:"force",n:"Force",r1:["f1","f2","f7","f3"]},
+  {id:"light",n:"Light Side",r1:["j10","j7","j2"]},
+  {id:"move",n:"Movement",r1:["r12","r2","r0"]}
+];
+
+const N={
+  m2:["saber",1,"parry","Perfect Block",["200 ms perfect block window (150 ms base). Reflected shots deal +50% damage.","250 ms window. Reflected shots deal 2x damage.","Each perfect block restores 10 Force instead of 5."]],
+  m9:["saber",1,"shield","Held Block",["Blocked shots cost half as much Force.","While tired, you still block 75% of shots instead of 50%.","Also blocks rockets and 90% of lightning damage."]],
+  t0:["saber",1,"staff","Saberstaff",["Unlocks saberstaff special attacks. Opens Living Shield right away.","Saberstaff deals +25% damage.","Kick chains mid-combo and knocks enemies down."]],
+  p1:["saber",1,"style","Combat Styles",["Unlocks Medium (yellow) style and its special attack.","Unlocks Fast (blue) style and its special attack.","Unlocks Heavy (red) style and its special attack."]],
+  d0:["saber",1,"dual","Dual Sabers",["Unlocks dual-saber special attacks.","Dual sabers deal +25% damage.","Attack while simultaneously deflecting blaster bolts."]],
+  m4:["saber",2,"return","Return to Sender","Perfectly reflected shots deal 3x damage and pierce through enemies."],
+  mK2:["saber",2,"spin","Living Shield","Hold block while standing: no fatigue and every shot is deflected. Saberstaff spins like a shield.",3],
+  s9:["saber",2,"throw","Saber Throw",["Throw any lightsaber straight ahead and call it back.","Steer the blade in flight.","Blade seeks nearby targets and deals +50% damage."],[3,1,1]],
+  mK1:["saber",3,"focus","Still Point","After a perfect block, all shots for the next 1.5 s are also perfectly reflected without clicking."],
+  sK:["saber",3,"master","Blade Master",["All lightsabers deal +10% damage.","+20% damage.","+30% damage."],[4,2,2]],
+
+  n5:["merc",1,"blaster","Firepower",["Weapon spread reduced by half.","All firearms deal +25% damage.","+50% damage with zero spread."]],
+  L1:["merc",1,"grapple","Grapple Line",["Pull yourself up ledges and trigger Force puzzles.","Grapple pulls enemies straight to you.","Binds an enemy for several seconds, Boba Fett style."]],
+  n11:["merc",1,"armor","Toughness",["Max armor increased by 50.","Bacta heals twice as much.","Take 25% less damage from all sources."]],
+  n6:["merc",2,"sniper","Sniper Eye","Time slows while scoped; shots against unaware enemies deal 3x damage."],
+  n9:["merc",2,"flame","Flamethrower","Wrist flamethrower burst. Hit enemies burn for 3 s."],
+  nK1:["merc",3,"pistol","Off-Hand Pistol","Fire a blaster pistol in your left hand while wielding a saber or another weapon.",5],
+  nK2:["merc",3,"jetpack","Jetpack","Fly freely as long as you have fuel."],
+
+  c2:["dark",1,"bolt","Lightning",["Short shock burst.","Hold the key for a continuous stream.","Hits everyone in front of you, up to 80 dmg/s."]],
+  c11:["dark",1,"choke","Grip",["Seize an enemy and hold them in place.","Lift them into the air and choke them.","Move and throw them around. +50% choke damage."]],
+  c6:["dark",1,"drain","Drain",["Drain health from a single enemy to heal yourself.","Drain twice as much health.","Drain everyone in front of you, up to 125% health."]],
+  c16:["dark",2,"chain","Chain Lightning","Lightning arcs from the primary target to two nearby enemies."],
+  c18:["dark",2,"reap","Soul Harvest","Every kill restores 20 Force."],
+  c19:["dark",2,"blood","Blood Blade","Every lightsaber hit restores 5 health."],
+  cK1:["dark",3,"storm","Two-Handed Storm","Sheathe your saber to unleash dual-hand lightning (up to 110 dmg/s)."],
+  c8:["dark",3,"rage","Dark Rage",["Faster and deal 2x damage, but drain health and can die.","Each kill restores 15 health.","Enemies cannot kill you while Dark Rage is active."],[3,1,2]],
+
+  f1:["force",1,"push","Push",["Push enemies back and open Force-pushable doors.","Push multiple enemies at once.","Slam enemies into walls for 40 impact damage."]],
+  f2:["force",1,"pull","Pull",["Rip weapons from hands and pull distant switches.","Pull multiple enemies at once.","Pulled enemies take 2x damage from your next strike."]],
+  f7:["force",1,"speed","Speed",["World slows to 75% speed.","World slows to 50% speed.","World slows to 25% speed."]],
+  f3:["force",1,"sight","Sense",["Highlights enemies and key puzzle objects.","See enemies through walls.","Deal +25% damage to enemies revealed by Sense."]],
+  fK:["force",2,"repulse","Repulse","Force wave blasts everyone around you for 50 damage."],
+  j1:["force",2,"focus","Battle Focus","While time is slowed, every strike and shot deals +50% damage."],
+
+  j10:["light",1,"absorb","Absorb",["Force attacks deal half damage.","Deal 4x less damage and recharge your Force bar.","Complete immunity to Force attacks."]],
+  j7:["light",1,"protect","Protect",["-25% damage taken while you have Force.","-50% damage, can toggle while moving.","-75% damage and immune to knockback."]],
+  j2:["light",1,"mind","Mind Trick",["Target ignores you for 10 s.","Affects all enemies near the target.","Target switches sides and fights for you."]],
+  j13:["light",2,"chance","Second Wind","Once per mission, a lethal hit leaves you at 1 health.",3],
+  j5:["light",2,"stasis","Stasis","Freeze multiple enemies in place for several seconds."],
+  jH:["light",3,"heal","Heal",["Heal yourself while standing still.","Heal while moving.","Heal even during combat."],[4,1,2]],
+
+  r12:["move",1,"dash","Dash & Evade",["Dash and slide knock down enemies you collide with.","Entire roll animation is invulnerable.","First strike after a dash or roll deals 2x damage."]],
+  r2:["move",1,"wall","Wall Run",["Jumping off a wall into an enemy knocks them down.","Wall running costs half as much Force.","Chaining to another wall resets full wall-run duration."]],
+  r0:["move",1,"jump","Force Jump",["Jump 3x higher.","Jump 6x higher.","Jump 12x higher."]],
+  r16:["move",2,"slam","Drop Slam","Dash straight down. Knocks down nearby enemies for 50 damage."],
+  r6:["move",2,"slash","Wall Slash","Slashing during a wall run deals 2x damage and knocks enemies down."],
+  rK1:["move",3,"hang","Wall Cling","Hang on a wall as long as you want while still blocking or shooting."]
+};
+
+const E=`m2-m4-mK1 m9-mK2-mK1 t0-mK2 t0-s9 p1-s9 d0-s9 s9-sK
+n5-n6-nK1 L1-n9-nK2 n11-n9
+c2-c16-cK1 c11-c18-c8 c6-c19-c8
+f1-fK f2-fK f7-j1 f3-j1
+j10-j13-jH j7-j13 j2-j5-jH
+r12-r16-rK1 r2-r6-rK1 r0-r6`;
+const SOON={"t0-mK2":1};
+
+const RAD=[0,212,286,360],HUB=152,DIV_R=396,LBL_R=412,D=Math.PI/180;
+const nodes={},pre={},edges=[],secMeta=[];
+
+for(const id in N){
+  const[b,q,i,n,d,c]=N[id],ds=[].concat(d),cs=[].concat(c||(q==1?[1,1,1]:q==2?2:4));
+  nodes[id]={id,b,q,i,n,ds,cs,g:0,x:0,y:0,r:q==3?26:q==2?23:21};pre[id]=[];
+}
+for(const ch of E.trim().split(/\s+/)){const a=ch.split("-");for(let k=1;k<a.length;k++){edges.push([a[k-1],a[k]]);pre[a[k]].push(a[k-1])}}
+
+{
+  const gap=1.7,intra=SEC.reduce((s,x)=>s+x.r1.length-1,0),unit=360/(intra+SEC.length*gap);
+  let cur=-90-((SEC[0].r1.length-1)/2)*unit;
+  for(const s of SEC){
+    const start=cur;
+    s.r1.forEach((id,k)=>{nodes[id].g=(start+k*unit)*D});
+    const end=start+(s.r1.length-1)*unit;
+    secMeta.push({id:s.id,n:s.n,u:(start-gap*unit/2)*D,v:(end+gap*unit/2)*D,mid:((start+end)/2)*D,arcU:(start-unit*.45)*D,arcV:(end+unit*.45)*D});
+    cur=end+gap*unit;
+  }
+  for(const q of [2,3]){
+    for(const n of Object.values(nodes)){
+      if(n.q!=q)continue;
+      const ps=pre[n.id].map(p=>nodes[p].g);
+      const sx=ps.reduce((a,g)=>a+Math.cos(g),0),sy=ps.reduce((a,g)=>a+Math.sin(g),0);
+      n.g=Math.atan2(sy,sx);
+    }
+  }
+  for(const n of Object.values(nodes)){
+    const R=RAD[n.q];n.x=Math.cos(n.g)*R;n.y=Math.sin(n.g)*R;
+  }
+}
+
+let rk={},sel="t0",hover=null,missions=9,per=2,activePre="Guardian";
+const KEY="path-of-jedi-en-1",store=k=>{try{return JSON.parse(localStorage.getItem(k)||"null")}catch(e){return null}};
+const has=i=>rk[i]>0,sum=a=>a.reduce((s,k)=>s+k,0),need=(p,i)=>SOON[p+"-"+i]||nodes[p].cs.length,paid=i=>sum(nodes[i].cs.slice(0,rk[i]||0)),total=()=>3+missions*per,spent=()=>sum(Object.keys(rk).map(paid));
+const full=i=>(rk[i]||0)>=nodes[i].cs.length,ready=(p,i)=>(rk[p]||0)>=need(p,i),open=i=>nodes[i].q==1||pre[i].some(p=>ready(p,i));
+
+function way(id){
+  if(has(id)||open(id))return{ids:[id],cost:nodes[id].cs[rk[id]||0]};
+  let best=null;
+  for(const p of pre[id]){
+    const a=has(p)?[]:way(p).ids,l=need(p,id)-(rk[p]||0)-(has(p)?0:1),ids=[...a,...Array(Math.max(0,l)).fill(p),id],cost=price(ids);
+    if(!best||cost<best.cost)best={ids,cost};
+  }
+  return best;
+}
+function price(a){const g={};return sum(a.map(i=>nodes[i].cs[(rk[i]||0)+(g[i]=(g[i]||0)+1)-1]))}
+const next=id=>full(id)?null:way(id),save=()=>{try{localStorage.setItem(KEY,JSON.stringify({rk,missions,activePre}))}catch(e){}};
+function clean(){const ok=new Set();for(let go=1;go;){go=0;for(const i in rk)if(nodes[i]&&!ok.has(i)&&(nodes[i].q==1||pre[i].some(p=>ok.has(p)&&ready(p,i)))){ok.add(i);go=1}}for(const i in rk)if(!ok.has(i))delete rk[i]}
+function take(id){const w=next(id);if(!w||w.cost>total()-spent())return;w.ids.forEach(i=>rk[i]=(rk[i]||0)+1);activePre="";save();draw()}
+function drop(id){if(!has(id))return;if(!--rk[id])delete rk[id];clean();activePre="";save();draw()}
+
+const PRE={"Guardian":["m4","mK1","j7:3","f1","r0"],"Sith":["c8","cK1","p1:3","f1","r0"],"Mercenary":["nK1","n5:3","L1:2","n11"],"Blade Master":["sK:3","mK2","p1","r0"],"Reset":[]};
+function preset(k){
+  rk={};activePre=k;
+  for(const s of PRE[k]){const[t,l]=s.split(":");way(t).ids.forEach(i=>rk[i]=(rk[i]||0)+1);if(l)rk[t]=+l}
+  missions=k=="Reset"?10:Math.min(20,Math.max(1,Math.ceil((spent()-3)/per)));
+  save();draw();
+}
+
+function segs(n,r){
+  const m=n.cs.length;
+  if(m==1)return`<circle class="seg" data-k="0" cx="0" cy="0" r="${r}"/>`;
+  const gap=10/r+.12;let o="";
+  for(let k=0;k<m;k++){
+    const a=-Math.PI/2+(k*2*Math.PI+gap/2*m)/m,b=-Math.PI/2+((k+1)*2*Math.PI-gap/2*m)/m;
+    o+=`<path class="seg" data-k="${k}" d="M${Math.cos(a)*r} ${Math.sin(a)*r}A${r} ${r} 0 0 1 ${Math.cos(b)*r} ${Math.sin(b)*r}"/>`;
+  }
+  return o;
+}
+
+function build(){
+  const cut=(x,y,r,u,v,s)=>{const l=Math.hypot(u-x,v-y);return`x1="${x+(u-x)*r/l}" y1="${y+(v-y)*r/l}" x2="${u-(u-x)*s/l}" y2="${v-(v-y)*s/l}"`};
+  const dk=secMeta.find(s=>s.id=="dark");
+  let h=`<path d="M${(Math.cos(dk.u)*HUB).toFixed(1)} ${(Math.sin(dk.u)*HUB).toFixed(1)} L${(Math.cos(dk.u)*DIV_R).toFixed(1)} ${(Math.sin(dk.u)*DIV_R).toFixed(1)} A${DIV_R} ${DIV_R} 0 0 1 ${(Math.cos(dk.v)*DIV_R).toFixed(1)} ${(Math.sin(dk.v)*DIV_R).toFixed(1)} L${(Math.cos(dk.v)*HUB).toFixed(1)} ${(Math.sin(dk.v)*HUB).toFixed(1)} A${HUB} ${HUB} 0 0 0 ${(Math.cos(dk.u)*HUB).toFixed(1)} ${(Math.sin(dk.u)*HUB).toFixed(1)} Z" fill="rgba(72,14,54,.32)"/>`;
+  h+=secMeta.map(s=>`<line class="div" x1="${(Math.cos(s.u)*HUB).toFixed(1)}" y1="${(Math.sin(s.u)*HUB).toFixed(1)}" x2="${(Math.cos(s.u)*DIV_R).toFixed(1)}" y2="${(Math.sin(s.u)*DIV_R).toFixed(1)}"/>`).join("");
+  h+=edges.map(([p,q])=>{const a=nodes[p],c=nodes[q];return`<line class="w" data-e="${p} ${q}" style="--c:var(--${c.b})" ${cut(a.x,a.y,a.r+4,c.x,c.y,c.r+4)}/>`}).join("");
+  h+=`<circle r="${HUB}" fill="#071d25" stroke="#528d9e" stroke-width="3"/>`;
+  h+=secMeta.map(s=>`<path d="M${Math.cos(s.arcU)*HUB} ${Math.sin(s.arcU)*HUB}A${HUB} ${HUB} 0 0 1 ${Math.cos(s.arcV)*HUB} ${Math.sin(s.arcV)*HUB}" fill="none" stroke="var(--${s.id})" stroke-width="4"/>`).join("");
+  h+=`<foreignObject x="-138" y="-138" width="276" height="276"><div class="mid" id="card"></div></foreignObject>`;
+  h+=secMeta.map(s=>`<text class="blab" style="--c:var(--${s.id})" x="${(Math.cos(s.mid)*LBL_R).toFixed(1)}" y="${(Math.sin(s.mid)*LBL_R).toFixed(1)}">${esc(s.n)}</text>`).join("");
+  for(const n of Object.values(nodes)){
+    const sc=(n.r/19).toFixed(2);
+    h+=`<g class="n" data-n="${n.id}" tabindex="0" role="button" aria-label="${esc(n.n)}" style="--c:var(--${n.b})" transform="translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})">`
+      +`<circle class="halo" r="${n.r+6}"/>`
+      +`<circle class="disc" r="${n.r}"/>`
+      +`<g class="glyph" transform="scale(${sc})">${G[n.i]||""}</g>`
+      +segs(n,n.r)
+      +`<text class="lab" y="${-n.r-8}">${esc(n.n)}</text></g>`;
+  }
+  $("map").innerHTML=h;
+  $("map").querySelectorAll(".n").forEach(e=>{
+    const i=e.dataset.n;
+    e.onclick=()=>{const w=next(i);sel=i;hover=null;if(w&&w.ids.length==1&&w.cost<=total()-spent())take(i);else draw()};
+    e.onkeydown=v=>{if(v.key=="Enter"||v.key==" "){v.preventDefault();e.onclick()}};
+    e.oncontextmenu=v=>{v.preventDefault();sel=i;hover=null;has(i)?drop(i):draw()};
+    e.onmouseenter=()=>{hover=i;marks()};
+    e.onmouseleave=()=>{hover=null;marks()};
+  });
+}
+
+function marks(){
+  const h=hover||sel,p=h&&!has(h)?new Set(way(h).ids):new Set(),st=$("map");
+  st.querySelectorAll(".n").forEach(e=>{
+    const i=e.dataset.n,c=e.classList,l=rk[i]||0;
+    c.toggle("on",l>0);c.toggle("can",open(i));c.toggle("path",p.has(i));c.toggle("sel",sel==i);
+    e.querySelectorAll(".seg").forEach(q=>q.classList.toggle("f",+q.dataset.k<l));
+  });
+  st.querySelectorAll("[data-e]").forEach(e=>{
+    const[a,b]=e.dataset.e.split(" "),on=has(b)&&ready(a,b);
+    e.classList.toggle("on",on);e.classList.toggle("path",!on&&p.has(b)&&(p.has(a)||has(a)));
+  });
+  card();
+}
+
+function card(){
+  const id=hover||sel,n=nodes[id],w=next(id),left=total()-spent(),l=rk[id]||0,m=n.cs.length,c=$("card");
+  if(!c)return;
+  c.style.setProperty("--c",`var(--${n.b})`);
+  let o=`<h2>${esc(n.n)}</h2>`;
+  o+=m>1?`<ol>${n.ds.map((d,k)=>`<li class="${k<l?"have":""}"><b>${k+1}</b><span>${esc(d)}</span></li>`).join("")}</ol>`:`<p>${esc(n.ds[0])}</p>`;
+  if(w&&w.ids.length>1){
+    const g={};w.ids.slice(0,-1).forEach(i=>g[i]=(g[i]||0)+1);
+    o+=`<div class="need">Requires: ${Object.keys(g).map(i=>nodes[i].n+(g[i]>1?` ×${g[i]}`:"")).join(", ")}</div>`;
+  }
+  o+=`<div class="row">${w?`<button class="act-btn main" id="bT"${w.cost>left?" disabled":""}>${w.ids.length>1?"Take Path":l?"Upgrade":"Take"} (${w.cost} pt)</button>`:""}${l?`<button class="act-btn" id="bD">Undo</button>`:""}${w&&w.cost>left?`<span class="meta">Need ${w.cost-left} more</span>`:""}</div>`;
+  c.innerHTML=o;
+  if($("bT"))$("bT").onclick=()=>{sel=id;take(id)};
+  if($("bD"))$("bD").onclick=()=>{sel=id;drop(id)};
+}
+
+function draw(){
+  const left=total()-spent();
+  $("ptsTop").innerHTML=`Points: <b>${left}</b> / ${total()}`;
+  $("footInfo").innerHTML=`Spent: <b>${spent()}</b> pt`;
+  $("pre").querySelectorAll("button").forEach(b=>b.classList.toggle("act",b.dataset.p==activePre));
+  marks();
+}
+
+$("pre").innerHTML=Object.keys(PRE).map(k=>`<button data-p="${k}">${k}</button>`).join("");
+$("pre").querySelectorAll("button").forEach(e=>e.onclick=()=>preset(e.dataset.p));
+const s=store(KEY);
+if(s){for(const i in s.rk)if(nodes[i])rk[i]=Math.min(s.rk[i],nodes[i].cs.length);clean();missions=s.missions??9;activePre=s.activePre||""}
+build();
+if(!s){preset("Guardian")}else{draw()}
+</script></body></html>
