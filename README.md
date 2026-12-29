@@ -1,8 +1,8 @@
 # Jedi Academy Ultra
 
-A modern-looking, faster-fighting version of the *Star Wars Jedi Knight: Jedi Academy* (2003) single player campaign, built for Apple Silicon Macs.
+A modern-looking version with faster fights of the *Star Wars Jedi Knight: Jedi Academy* (2003) single player campaign, built for Apple Silicon Macs.
 
-It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhanced) with a heavily extended Rend2 renderer, a reworked saber fight and new movement. Everything can be tuned in the in-game menus.
+It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhanced) with a heavily extended Rend2 renderer, reworked saber combat and new movement. Everything can be tuned in the in-game menus.
 
 ![An empty hangar on Vjun with the title Jedi Academy Ultra reflected in the polished floor](docs/images/hero.jpg)
 
@@ -38,7 +38,7 @@ In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ul
 - Light in the air: shafts from windows, lamps, the sun and lightsabers
 - Light bouncing off walls and floors, ambient occlusion, bloom and eye adaptation
 - Soft shadows from lightsabers and other moving lights, and sabers that light up the whole room
-- Temporal anti-aliasing, color styles, sharpening
+- Temporal anti-aliasing, colour styles, sharpening
 - Separate resolution for the 3D world, reflections and occlusion, so the menus stay sharp
 - New water and lava, and a fix for parallax mapping that Rend2 lost on some surfaces
 

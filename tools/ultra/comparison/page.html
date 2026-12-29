@@ -20,6 +20,6 @@ for(const s of SCENES){
   <div class="s"><img src="${IMG[o]}"><img src="${IMG[u]}"><i></i><b>Oryginał</b><b>Ultra</b></div>`;
   const b=d.querySelector('.s'),m=d.querySelector('select');
   b.onpointermove=e=>{const r=b.getBoundingClientRect();b.style.setProperty('--x',Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100))+'%')};
-  m.onchange=()=>{b.querySelector('img').src=IMG[m.value];b.querySelector('b').textContent=m.value.startsWith('pbr')?'Samo PBR':m.selectedIndex?'Wcześniejsza Ultra':'Oryginał'};
+  m.onchange=()=>{b.querySelector('img').src=IMG[m.value];b.querySelector('b').textContent=m.value.startsWith('pbr')?'Sama paczka PBR':m.selectedIndex?'Wcześniejsza Ultra':'Oryginał'};
   document.getElementById('l').append(d);
 }</script></html>

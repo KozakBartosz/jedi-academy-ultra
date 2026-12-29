@@ -1,7 +1,7 @@
 # Coop fabularny na 3 osoby: plan
 
 Stan na 2026-12-28. **Nic z tego nie jest jeszcze zrobione**, to research i plan do podjęcia później.
-Baza badania: Ultra `4936eeda`, JACoop `946d13cd`.
+Zbadane wersje: Ultra `4936eeda`, JACoop `946d13cd`.
 
 ## Decyzja
 
@@ -45,10 +45,10 @@ Każdy z Windowsem może zagrać od razu gotową wersję, 1–2 misje. Sprawdzi�
 - Sprawdzić grafikę, dźwięk, walkę, wydajność i przeniesienie zapisów.
 
 ### 2. Scalenie JACoop, osobna gałąź
-Zacząć dopiero, gdy praca nad walką i shaderami jest scommitowana.
+Zacząć dopiero, gdy praca nad walką i shaderami jest zapisana w commitach.
 - Baza scalenia: JACoop ma przepisaną historię, więc wskazać ją ręcznie. JACoop `2841e58d` ma to samo drzewo co OpenJK `1a6a6434`, które jest przodkiem `ultra`.
 - Nie brać: renderera JACoop i ray tracingu, HUD-u, zmiany folderu zapisów, launchera.
-- Próba na kopii: 109 plików scaliło się samo, 28 plików z kodem (59 miejsc) wymaga ręcznej pracy. Automatyczne scalenie się nie kompiluje.
+- Próba na kopii: 109 plików scaliło się samo, 28 plików z kodem (59 miejsc) wymaga ręcznej pracy. Samo automatyczne scalenie się nie kompiluje.
 - Dopisać do Rend2: `SetAspect2D`, `CoopForgetMissing`, `G2API_ResetRagDoll`.
 - Gotowe, gdy solo i stare zapisy działają bez zmian, a dwie kopie gry łączą się na jednym komputerze.
 
@@ -66,7 +66,7 @@ Konflikty, których git nie pokaże:
 | Zapisy | pola coop w `entityState` zmieniają format, potrzebny numer wersji i wczytywanie starego |
 
 ### 3. Zasady z tego dokumentu i znane błędy
-Błędy JACoop: gość traci miecz lub nie może do niego wrócić, zostaje napis „You died”, crash pod koniec Taspir 3, działka nie działają u gości, miny niewidoczne u gości, zapis nie działa, gdy host nie żyje, dołączenie w trakcie scenki na początku mapy może ją zawiesić.
+Błędy JACoop: gość traci miecz lub nie może do niego wrócić, na ekranie zostaje napis „You died”, gra wysypuje się pod koniec Taspir 3, działka nie działają u gości, miny niewidoczne u gości, zapis nie działa, gdy host nie żyje, dołączenie w trakcie scenki na początku mapy może ją zawiesić.
 
 Poprawki do wybrania ręcznie:
 - [PR #2](https://github.com/Parricidium/JACoop/pull/2): `52a8c407`, `2c0ed7d3` (rękojeści, miny, crashe), `7a60c663` (imiona i paski życia)
@@ -76,14 +76,14 @@ Poprawki do wybrania ręcznie:
 **Nie scalać tych forków w całości.** `sv_status.cpp` domyślnie wysyła dane o rozgrywce na cudzy serwer.
 
 Dodać:
-- „czekamy na graczy 2/3” przed przejściem na następną mapę. Teraz kto wbiegnie pierwszy, ciągnie resztę.
+- „czekamy na graczy 2/3” przed przejściem na następną mapę. Teraz ten, kto wbiegnie pierwszy, ciągnie za sobą resztę.
 - wspólny start, gdy wszystkim wczyta się mapa
 - blokadę dołączania w trakcie scenki
 
 ### 4. Walka Ultra dla każdego gracza
 - `playerAction` w `code/game/wp_saber.cpp` to jedna zmienna globalna, a warunki `!self->s.number` oznaczają tylko hosta. Potrzebny stan osobny dla każdego gracza.
 - `+kick`, `+saber_special` i `+saber_pistol` (`cg_consolecmds.cpp`) działają lokalnie. Trzeba je wysyłać do hosta.
-- Dotyczy: bloku, idealnego bloku (także `g_missile.cpp`), kopnięcia, ataku specjalnego, pistoletu, bloku błyskawic, kamery i iskier oraz planowanych dasha i póz bloku.
+- Dotyczy to bloku, idealnego bloku (także `g_missile.cpp`), kopnięcia, ataku specjalnego, pistoletu, bloku błyskawic, kamery i iskier oraz planowanych dasha i póz bloku.
 - Idealny blok gościa sprawdzić przy opóźnieniu sieci, może potrzebować szerszego okna.
 
 ### 5. Gra na trzy osoby
@@ -105,7 +105,7 @@ Sprawdzić: leżący w windzie, przy zamykających się drzwiach, w pojeździe, 
 ### 6. Paczka i pełne przejście
 - Jedna paczka, sprawdzanie zgodności wersji. UDP 29070: sieć lokalna, VPN (np. ZeroTier) albo otwarty port.
 - Każdy ma własną kopię gry. Tekstury PBR (ok. 5 GB) są lokalne i nie powinny być konieczne.
-- Przejść we trzech wszystkie 34 mapy **i każde przejście między nimi**. Szczególnie: Taspir, Vjun, Hoth, pojazdy, działka, scenki, zapis przy martwym hoście, oba zakończenia.
+- Przejść w trzy osoby wszystkie 34 mapy **i każde przejście między nimi**. Szczególnie: Taspir, Vjun, Hoth, pojazdy, działka, scenki, zapis przy martwym hoście, oba zakończenia.
 
 ### 7. Outcast wewnątrz Ultra (po skończonym coopie)
 Kampania Jedi Outcast uruchamiana na kodzie gry z Academy, więc z grafiką, walką, postaciami i coopem Ultra. Użytkownik ma Outcasta na Steamie. W coopie potrzebuje go każdy gracz.
@@ -114,7 +114,7 @@ Sprawdzone w kodzie (`codeJK2/game` względem `code/game`):
 - 156 ze 160 typów obiektów z map jest w Academy. Brakuje `waypoint_navgoal_1`, `_2`, `_4`, `_8`.
 - 240 z 242 ustawień i zachowań skryptów jest w Academy. Brakuje `SET_FULLNAME` i `SET_MISSION_STATUS_SCREEN`.
 - Pliki Academy zawierają modele i definicje Kyle'a, Jan, Luke'a, Lando, Desanna, Tavion, Galaka, Rebornów i szturmowców.
-- Droga zapasowa: silnik, gra i Rend2 w wersji dla Outcasta (`BuildJK2SPEngine`, `BuildJK2SPGame`, `BuildJK2SPRdRend2`) kompilują się na Macu arm64. Nieuruchamiane. Bez walki Ultra i bez naszego coopa.
+- Droga zapasowa: silnik, gra i Rend2 w wersji dla Outcasta (`BuildJK2SPEngine`, `BuildJK2SPGame`, `BuildJK2SPRdRend2`) kompilują się na Macu arm64. Nikt ich jeszcze nie uruchomił. Ta droga nie daje walki Ultra ani naszego coopa.
 
 Kolejność prac:
 1. Próba solo na jednej mapie: `kejim_post`. Animacje, scenki, wrogowie, walka. Można ją zrobić przed coopem, gdy Ultra działa już na Windowsie.
@@ -148,7 +148,7 @@ Kolejność budowania bez zmian: coop w Academy, Outcast solo, Outcast w coopie,
 ## Czego nie sprawdzono
 
 - Coop nie był uruchamiany. JACoop tylko skompilowano na Macu arm64, bez błędów.
-- JACoop z Rend2 i Ultra na Windowsie.
+- Nie sprawdzono JACoop z Rend2 ani Ultra na Windowsie.
 - Przejście całej kampanii znamy tylko z notatek autora JACoop. Opinii z JKHub i Nexusa nie dało się pobrać.
 
 ## Do ustalenia
