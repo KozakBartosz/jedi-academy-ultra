@@ -418,6 +418,8 @@ def blue_menus():
         im.convert("RGB").save(f,"JPEG",quality=95,subsampling=0) if e==".jpg" else im.save(f,"TGA"); r[f"gfx/hud/{k}{e}"]=f.getvalue()
     for n in ["menu/new/slider.tga","menu/new/sliderthumb.tga"]+[n for n in files if re.match(r"gfx/mp/(new_)?f_icon_lt_\w+\.tga$",n)]:
         f=io.BytesIO(); blue_theme.picture(Image.open(io.BytesIO(read(n))),n).save(f,"TGA"); r[n]=f.getvalue()
+    for k,n in blue_theme.NEW_POWERS.items():
+        f=io.BytesIO(); blue_theme.violet(Image.open(io.BytesIO(read(f"gfx/mp/{n}.tga")))).save(f,"TGA"); r[f"gfx/mp/{k}.tga"]=f.getvalue()
     for k,n in ("l","menu_side_text"),("r","menu_side_text_right"):
         f=io.BytesIO(); blue_theme.letters(Image.open(io.BytesIO(read(f"gfx/menus/{n}.tga"))),k=="r").save(f,"TGA"); r[f"gfx/menus/ultra_letters_{k}.tga"]=f.getvalue()
     r["shaders/ultra_menu.shader"]="".join(blue_theme.SHADER%(k,k) for k in "lr").encode()

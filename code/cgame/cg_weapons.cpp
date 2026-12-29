@@ -272,9 +272,10 @@ void CG_RegisterWeapon( int weaponNum ) {
 		cgs.effects.forceDrainWide	= theFxScheduler.RegisterEffect( "mp/drainwide" );
 		//cgs.effects.forceDrained	= theFxScheduler.RegisterEffect( "mp/drainhit");
 			
+		extern vmCvar_t cg_ultraEffects;
 		cgs.effects.destructionProjectile = theFxScheduler.RegisterEffect( "destruction/shot" );
 		cgs.effects.destructionHit = theFxScheduler.RegisterEffect( "destruction/explosion" );
-		cgs.media.destructionSound = cgi_S_RegisterSound( "sound/weapons/concussion/missleloop.wav" );
+		cgs.media.destructionSound = cgi_S_RegisterSound( cg_ultraEffects.integer ? "sound/movers/objects/green_beam_lp2.wav" : "sound/weapons/concussion/missleloop.wav" );
 			
 		//saber sounds
 		//cgi_S_RegisterSound( "sound/weapons/saber/saberon.wav" );

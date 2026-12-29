@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "Q3_Interface.h"
 #include "wp_saber.h"
 #include "g_vehicles.h"
+#include "bg_crouchslide.h"
 #include "b_local.h"
 #include "g_navigator.h"
 
@@ -4004,7 +4005,7 @@ qboolean G_CheckClampUcmd( gentity_t *ent, usercmd_t *ucmd )
 	}
 
 
-	if ( PM_InRoll( &ent->client->ps ) )
+	if ( PM_InRoll( &ent->client->ps ) && !PM_PlayerRollSteers( &ent->client->ps ) )
 	{
 		if ( ent->s.number >= MAX_CLIENTS || (!player_locked && !PlayerAffectedByStasis()) )
 		{

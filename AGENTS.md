@@ -30,8 +30,9 @@ Defence rewards timing. A perfect block should look effortless, a normal one sho
 - Force economy: imperfect blocks of shots and time on a wall cost Force, perfect blocks and dodges give some back. A wall run has to stay cheaper than a Force jump.
 - A quick click blocks without showing the guard pose. A click that blocked nothing delays the next perfect block, so mashing the button does not pay.
 - While the saber is in hand, a shot either hurts the player or is deflected. It passes through only during rolls, flips and wall runs.
-- Roll: a tap of crouch, keeps the momentum, no slide pose may show before it. The middle is fully safe, the start and end 50%.
-- Slide: hold crouch. Little steering, short on flat ground with a clear end, long only downhill.
+- Roll: a tap of crouch, keeps the momentum, no slide pose may show before it. It must never feel locked: the keys steer it and take over before the animation ends. The middle is fully safe, the start and end 50%.
+- Crouch in the air: only a quick click dashes. Held through the landing it slides, released around the landing it rolls.
+- Slide: hold crouch. Clear boost at the start, little steering, short on flat ground with a clear end, long only downhill.
 - Wall run: short delay in the air and a short reach, so it never starts by accident. The camera stays on its shoulder.
 - Special attack, off-hand pistol and kick have their own keys. Saber throw is a Force power.
 

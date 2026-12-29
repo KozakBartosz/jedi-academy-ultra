@@ -2908,6 +2908,8 @@ extern cvar_t	*g_saberBlockShots;
 extern cvar_t	*g_saberBlockShotsMax;
 extern cvar_t	*g_saberBlockForce;
 extern cvar_t	*g_saberBlockEmpty;
+extern cvar_t	*g_lightningDamage;
+extern cvar_t	*g_lightningCost;
 extern cvar_t	*g_saberBlockReward;
 extern cvar_t	*g_dodgeReward;
 extern cvar_t	*g_saberBlockTire;
@@ -2954,6 +2956,7 @@ extern qboolean PM_KickingAnim( int anim );
 #define DASH_WEAK_TIME				110
 #define DASH_AIR_TIME				250		// a strong one in the air
 #define DASH_LANDING				300		// ms, a crouch this close to the ground is for the landing
+#define DASH_CLICK					200		// ms, the crouch key held longer in the air does not dash
 #define DASH_AIR_LIFT				100.0f	// just enough to fly level for that long
 #define PLAYERKICK_BUFFER			400
 #define PLAYERSPECIAL_BUFFER		400
@@ -2990,7 +2993,9 @@ static struct
 	int			dashEnd;
 	float		dashBaseSpeed;
 	qboolean	crouchHeld;
-	qboolean	crouchIgnored;	// this press of the crouch key was used for a dash
+	qboolean	crouchClick;	// pressed in the air, a quick release dashes
+	int			crouchTime;		// ms, how long it has been held
+	int			crouchForward, crouchRight;
 	int			dashLeap;		// the leaping animation of a dash in the air
 	int			perfectBlockTime;
 	float		tired;			// 0 = fresh arms, 1 = guarding for too long
@@ -3484,13 +3489,12 @@ static void WP_PlayerForceReward( gentity_t *self, int amount, const char *what 
 	}
 }
 
-// 0 to 1, says how likely it is that something not touching the blade gets blocked anyway
-static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean missile = qfalse )
+// Is the saber free to block at all?
+static qboolean WP_ManualBlockReady( const gentity_t *self )
 {
 	playerState_t *ps = &self->client->ps;
 
-	*perfect = qfalse;
-	if ( self->health <= 0
+	return (qboolean)!( self->health <= 0
 		|| playerAction.throwTime
 		|| !ps->SaberActive()
 		|| ps->saberInFlight
@@ -3504,9 +3508,22 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean 
 		|| PM_KickingAnim( ps->legsAnim )
 		|| PM_InKnockDown( ps )
 		|| PM_SuperBreakLoseAnim( ps->torsoAnim )
-		|| PM_SuperBreakWinAnim( ps->torsoAnim ) )
+		|| PM_SuperBreakWinAnim( ps->torsoAnim ) );
+}
+
+// 0 to 1, says how likely it is that something not touching the blade gets blocked anyway
+static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean missile = qfalse )
+{
+	const playerState_t *ps = &self->client->ps;
+
+	*perfect = qfalse;
+	if ( !WP_ManualBlockReady( self ) )
 	{
 		return 0.0f;
+	}
+	if ( WP_ManualBlockNoForce( self ) )
+	{//only what hits the blade by itself
+		return Q_min( WP_ManualBlockActive( self ) ? 100.0f : g_saberBlockAuto->value, g_saberBlockEmpty->value ) * 0.01f;
 	}
 
 	if ( WP_ManualBlockInPerfectTime( self ) )
@@ -3516,11 +3533,7 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean 
 	}
 	if ( !WP_ManualBlockActive( self ) )
 	{
-		return ( missile && WP_ManualBlockNoForce( self ) ? Q_min( g_saberBlockAuto->value, g_saberBlockEmpty->value ) : g_saberBlockAuto->value ) * 0.01f;
-	}
-	if ( missile && WP_ManualBlockNoForce( self ) )
-	{
-		return g_saberBlockEmpty->value * 0.01f;
+		return g_saberBlockAuto->value * 0.01f;
 	}
 
 	if ( missile && ( !playerAction.early || WP_ManualBlockHolding() ) )
@@ -3549,11 +3562,13 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean 
 // Guarding with the button right now, whatever the chance is
 static qboolean WP_ManualBlockGuarding( gentity_t *self )
 {
-	qboolean perfect;
+	return (qboolean)( WP_ManualBlockEnabled( self ) && WP_ManualBlockActive( self ) && WP_ManualBlockReady( self ) );
+}
 
-	return (qboolean)( WP_ManualBlockEnabled( self )
-		&& WP_ManualBlockActive( self )
-		&& WP_ManualBlockChance( self, &perfect ) > 0.0f );
+// Without the Force a perfect click still counts, but only for what hits the blade
+static qboolean WP_ManualBlockPerfectTouch( gentity_t *self )
+{
+	return (qboolean)( WP_ManualBlockNoForce( self ) && WP_ManualBlockInPerfectTime( self ) && WP_ManualBlockReady( self ) );
 }
 
 static void WP_ManualBlockDebug( gentity_t *self, const char *what, int entityNum, manualBlock_t result, qboolean touched, qboolean missile )
@@ -3881,7 +3896,7 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 	}
 	if ( result != MANUALBLOCK_PERFECT && bladeDist <= touchDist )
 	{//flew into the blade by itself
-		result = MANUALBLOCK_NORMAL;
+		result = WP_ManualBlockPerfectTouch( self ) ? MANUALBLOCK_PERFECT : MANUALBLOCK_NORMAL;
 		touched = qtrue;
 	}
 	if ( result == MANUALBLOCK_PERFECT )
@@ -4009,13 +4024,15 @@ qboolean WP_RollEvadesDamage( gentity_t *self, const gentity_t *attacker, int mo
 	return (qboolean)( ( mod == MOD_SABER || mod == MOD_MELEE ) && PM_InRoll( &self->client->ps ) && WP_RollEvadesMissile( self, attacker ) );
 }
 
-static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
+static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker, qboolean touched )
 {
 	manualBlockRoll_t *entry = &manualBlockRolls[attacker->s.number];
 	gentity_t *from = attacker;
 	qboolean perfect;
 
-	if ( WP_ManualBlockChance( self, &perfect ) <= 0.0f )
+	const qboolean perfectTouch = (qboolean)( touched && WP_ManualBlockPerfectTouch( self ) );
+
+	if ( WP_ManualBlockChance( self, &perfect ) <= 0.0f && !perfectTouch )
 	{
 		return MANUALBLOCK_NONE;
 	}
@@ -4037,7 +4054,7 @@ static manualBlock_t WP_ManualBlockSaber( gentity_t *self, gentity_t *attacker )
 		return MANUALBLOCK_NONE;
 	}
 
-	entry->result = WP_ManualBlockRoll( self, attacker->s.number, attacker->client->ps.saberMove, qfalse );
+	entry->result = perfectTouch ? MANUALBLOCK_PERFECT : WP_ManualBlockRoll( self, attacker->s.number, attacker->client->ps.saberMove, qfalse );
 	WP_ManualBlockDebug( self, "saber", attacker->s.number, entry->result, qfalse, qfalse );
 	entry->resultTime = level.time;
 	if ( entry->result != MANUALBLOCK_NONE )
@@ -4065,6 +4082,7 @@ static qboolean WP_ManualBlockLightning( gentity_t *self, gentity_t *attacker, i
 	static float through;
 	const qboolean guarding = (qboolean)( playerAction.held
 		&& WP_ManualBlockGuarding( self )
+		&& !WP_ManualBlockNoForce( self )
 		&& WP_ManualBlockCovers( self, attacker->currentOrigin ) );
 
 	*damage = Q_irand( 0, 1 );// the same as the original game does for a Jedi who is not ready to block
@@ -4148,7 +4166,57 @@ static qboolean WP_PlayerLandsSoon( gentity_t *self )
 	return (qboolean)( trace.fraction < 1.0f && trace.plane.normal[2] >= MIN_WALK_NORMAL );
 }
 
-// Block + direction + jump, or crouch in the air with any weapon. Takes the key away from the normal jump or crouch.
+// A click of the crouch key in the air. Until it is clear that it is not one, nothing else sees the key.
+// Held longer, or close to the ground, it belongs to the landing: a slide when still held, a roll when released.
+static qboolean WP_PlayerDashClick( gentity_t *self, usercmd_t *ucmd, qboolean allowed )
+{
+	const playerState_t	*ps = &self->client->ps;
+	const qboolean		crouch = (qboolean)( ucmd->upmove < 0 );
+	const qboolean		pressed = (qboolean)( crouch && !playerAction.crouchHeld );
+
+	playerAction.crouchHeld = crouch;
+	if ( !allowed
+		|| !g_dash->integer
+		|| ps->groundEntityNum != ENTITYNUM_NONE
+		|| playerAction.dashedInAir
+		|| ucmd->upmove > 0
+		|| PM_WallMoveActive( ps ) )
+	{
+		playerAction.crouchClick = qfalse;
+		return qfalse;
+	}
+	if ( pressed )
+	{
+		playerAction.crouchClick = qtrue;
+		playerAction.crouchTime = 0;
+		playerAction.crouchForward = ucmd->forwardmove;
+		playerAction.crouchRight = ucmd->rightmove;
+	}
+	if ( !playerAction.crouchClick )
+	{
+		return qfalse;
+	}
+	if ( !crouch )
+	{
+		playerAction.crouchClick = qfalse;
+		if ( !ucmd->forwardmove && !ucmd->rightmove )
+		{//all keys released together
+			ucmd->forwardmove = playerAction.crouchForward;
+			ucmd->rightmove = playerAction.crouchRight;
+		}
+		return qtrue;
+	}
+	playerAction.crouchTime += Com_Clampi( 0, 200, ucmd->serverTime - ps->commandTime );
+	if ( playerAction.crouchTime > DASH_CLICK || WP_PlayerLandsSoon( self ) )
+	{
+		playerAction.crouchClick = qfalse;
+		return qfalse;
+	}
+	ucmd->upmove = 0;
+	return qfalse;
+}
+
+// Block + direction + jump, or a click of crouch in the air with any weapon. Takes the key away from the normal jump.
 static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking, qboolean crouchAllowed )
 {
 	playerState_t *ps = &self->client->ps;
@@ -4156,16 +4224,9 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking, 
 	const qboolean jump = (qboolean)( ucmd->upmove > 0 );
 	const qboolean pressed = (qboolean)( jump && !playerAction.jumpHeld );
 
-	const qboolean crouch = (qboolean)( ucmd->upmove < 0 );
-	const qboolean crouched = (qboolean)( crouch && !playerAction.crouchHeld && crouchAllowed && !onGround
-		&& g_dash->integer && !playerAction.dashedInAir && !PM_WallMoveActive( ps ) && !WP_PlayerLandsSoon( self ) );
+	const qboolean crouched = WP_PlayerDashClick( self, ucmd, crouchAllowed );
 
-	playerAction.crouchHeld = crouch;
 	playerAction.jumpHeld = jump;
-	if ( !crouch || onGround || !playerAction.dashEnd )
-	{
-		playerAction.crouchIgnored = qfalse;
-	}
 	if ( !jump )
 	{
 		playerAction.jumpIgnored = qfalse;
@@ -4246,7 +4307,6 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking, 
 			{//no direction, so where the player looks
 				VectorCopy( forward, dir );
 			}
-			playerAction.crouchIgnored = crouched;
 
 			playerAction.dashBaseSpeed = sqrt( ps->velocity[0] * ps->velocity[0] + ps->velocity[1] * ps->velocity[1] );
 			playerAction.dashTime = level.time;
@@ -4289,7 +4349,7 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking, 
 			}
 		}
 	}
-	if ( playerAction.jumpIgnored || ( playerAction.crouchIgnored && crouch ) )
+	if ( playerAction.jumpIgnored )
 	{
 		ucmd->upmove = 0;
 	}
@@ -4598,7 +4658,7 @@ qboolean WP_SaberDamageForTrace( int ignore, vec3_t start, vec3_t end, float dmg
 				&& WP_ManualBlockEnabled( owner ) && !owner->client->ps.saberInFlight );
 			if ( manualBlock )
 			{//only the blade itself or the player's block stops it
-				const manualBlock_t blocked = WP_ManualBlockSaber( owner, attacker );
+				const manualBlock_t blocked = WP_ManualBlockSaber( owner, attacker, sabersIntersect );
 				if ( blocked == MANUALBLOCK_PERFECT && attacker->client->ps.saberInFlight )
 				{//knock the thrown saber down
 					WP_SaberKnockaway( attacker, &tr );
@@ -13304,6 +13364,68 @@ void ForceLightning( gentity_t *self )
 	WP_ForcePowerStart( self, FP_LIGHTNING, self->client->ps.torsoAnimTimer );
 }
 
+/*
+The original hits and takes the Force every frame, so with 125 frames per second a full gauge is gone in less than
+a second. For the player both go by time now: less damage, mostly on level 3, but it lasts a lot longer.
+*/
+static int	lightningMsec;		// since the last step of the player's lightning
+
+static qboolean WP_LightningTwoHanded( const gentity_t *self )
+{
+	const int anim = self->client->ps.torsoAnim;
+
+	return (qboolean)( anim == BOTH_FORCE_2HANDEDLIGHTNING
+		|| anim == BOTH_FORCE_2HANDEDLIGHTNING_START
+		|| anim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD
+		|| anim == BOTH_FORCE_2HANDEDLIGHTNING_RELEASE );
+}
+
+// original is the damage before anything stopped a part of it, 1 to 5 (twice as much with both hands) on level 3
+static int WP_PlayerLightningDamage( gentity_t *self, const gentity_t *target, int original, int damage )
+{
+	static float	part[MAX_GENTITIES];
+	static int		partTime[MAX_GENTITIES];
+	const int		num = target->s.number;
+	float			rate = g_lightningDamage->value;
+
+	if ( self->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2 )
+	{//hits everyone in front, the most those who are close and in the middle
+		const qboolean both = WP_LightningTwoHanded( self );
+
+		rate *= ( 0.55f + 0.15f * ( both ? original / 2 : original ) ) * ( both ? 1.4f : 1.0f );
+	}
+	if ( level.time < partTime[num] || level.time - partTime[num] > 500 )
+	{
+		part[num] = 0;
+	}
+	partTime[num] = level.time;
+	part[num] += rate * Q_min( 1.0f, damage / (float)Q_max( 1, original ) ) * lightningMsec * 0.001f;
+	damage = (int)part[num];
+	part[num] -= damage;
+	if ( damage && g_saberBlockDebug->integer )
+	{
+		gi.Printf( "lightning %d: hits %d for %d, health %d\n", level.time, num, damage, target->health );
+	}
+	return damage;
+}
+
+static void WP_PlayerLightningCost( gentity_t *self )
+{
+	static float part;
+
+	part += g_lightningCost->value * ( WP_LightningTwoHanded( self ) ? 1.5f : 1.0f ) * lightningMsec * 0.001f;
+	const int cost = (int)part;
+	part -= cost;
+	if ( cost > 0 )
+	{
+		WP_ForcePowerDrain( self, FP_LIGHTNING, cost );
+		if ( g_saberBlockDebug->integer )
+		{
+			gi.Printf( "lightning %d: force left %d\n", level.time, self->client->ps.forcePower );
+		}
+	}
+}
+
 void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, float dist, float dot, vec3_t impactPoint )
 {
 	
@@ -13359,6 +13481,7 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 			{
 				dmg = Q_irand( 1, 3 );//*self->client->ps.forcePowerLevel[FP_LIGHTNING];
 			}
+			const int originalDmg = dmg;
 
 			if ( traceEnt->client
 				&& traceEnt->health > 0
@@ -13455,6 +13578,10 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 				{
 					dmg = floor((float)dmg/2.0f);
 				}
+			}
+			if ( !self->s.number && g_lightningDamage->value > 0 )
+			{
+				dmg = WP_PlayerLightningDamage( self, traceEnt, originalDmg, dmg );
 			}
 			g_lightningHitTime[traceEnt->s.number] = level.time;
 			g_lightningHitBy[traceEnt->s.number] = self->s.number;
@@ -15046,6 +15173,11 @@ void ForceDestruction( gentity_t *self )
 	}
 	
 	G_Sound( self, soundIndex );
+	extern vmCvar_t cg_ultraEffects;
+	if ( cg_ultraEffects.integer )
+	{//the growl alone is hard to hear
+		G_SoundOnEnt( self, CHAN_WEAPON, "sound/weapons/concussion/alt_fire.wav" );
+	}
 
 	WP_FireDestruction( self, self->client->ps.forcePowerLevel[FP_DESTRUCTION] );
 	
@@ -16869,7 +17001,13 @@ static void WP_ForcePowerRun( gentity_t *self, forcePowers_t forcePower, usercmd
 		}
 		else
 		{
+			lightningMsec = Com_Clampi( 0, 100, cmd->serverTime - self->client->ps.commandTime );
 			ForceShootLightning( self );
+			if ( !self->s.number && g_lightningCost->value > 0 )
+			{
+				WP_PlayerLightningCost( self );
+				break;
+			}
 			if ( self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING
 				|| self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_START
 				|| self->client->ps.torsoAnim == BOTH_FORCE_2HANDEDLIGHTNING_HOLD

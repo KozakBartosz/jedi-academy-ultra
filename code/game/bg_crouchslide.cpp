@@ -24,8 +24,10 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 // a second: the slower and the longer it goes, the harder the ground brakes. Downhill it goes on. Only the
 // legs and the body belong to it, the arms stay free for the saber, guns, blocking and the Force.
 //
-// The roll takes the speed the player already has, adds a burst and then just carries it along, in any of
-// the eight directions of the keys.
+// The roll takes the speed the player already has, adds a burst in any of the eight directions of the keys and
+// carries it along. The keys still steer it, and near the end any of them goes over to running, jumping or fighting.
+//
+// In the air: the key held through the landing slides, released around the landing it rolls.
 
 #include "../cgame/cg_local.h"
 #include "g_local.h"
@@ -44,6 +46,8 @@ extern cvar_t	*g_roll;
 extern cvar_t	*g_rollBoost;
 extern cvar_t	*g_rollFriction;
 extern cvar_t	*g_rollTime;
+extern cvar_t	*g_rollTurn;
+extern cvar_t	*g_rollFree;
 
 extern qboolean PM_InKnockDown( playerState_t *ps );
 extern qboolean PM_InRoll( playerState_t *ps );
@@ -61,14 +65,16 @@ extern qboolean PM_TryRoll( void );
 extern int		PM_AnimLength( int index, animNumber_t anim );
 
 #define SLIDE_TAP				150		// ms, a key released sooner than this means a roll
+#define SLIDE_LAND_WAIT			90		// ms after a landing with the key held, released in this time it is a roll
 #define SLIDE_START				0.6f	// slower than this part of the running speed just crouches
 #define SLIDE_STOP				0.4f	// here the momentum is gone and the player walks crouched
-#define SLIDE_BOOST_ACCEL		420.0f
-#define SLIDE_BOOST_MAX			1.45f	// above this part of the running speed the push adds nothing
+#define SLIDE_BOOST_ACCEL		1000.0f
+#define SLIDE_BOOST_MAX			1.7f	// above this part of the running speed the push adds nothing
 #define SLIDE_BOOST_PAUSE		1500	// ms before the next push
 #define SLIDE_SPEED_MAX			600.0f
 #define SLIDE_TURN				35.0f	// degrees per second
-#define SLIDE_DRAG_FAST			0.5f	// part of g_slideFriction at full speed
+#define SLIDE_DRAG_SPEED		1.45f	// full speed, as a part of the running speed
+#define SLIDE_DRAG_FAST			0.75f	// part of g_slideFriction at full speed
 #define SLIDE_DRAG_SLOW			3.5f	// added to it with the square of the lost speed
 #define SLIDE_DRAG_TIME			0.7f	// and it all grows by this much every second on flat ground
 #define SLIDE_DRAG_SLOPE		0.12f	// on this slope (about 7 degrees) nothing brakes any more
@@ -80,7 +86,10 @@ extern int		PM_AnimLength( int index, animNumber_t anim );
 // rolling
 #define ROLL_BOOST_ACCEL		2000.0f
 #define ROLL_SPEED_MAX			1.65f	// the burst does not go above this part of the running speed
-#define ROLL_LAND_EARLY			400		// ms, a tap this long before the landing still rolls
+#define ROLL_BRAKE				450.0f	// the keys pointing back
+#define ROLL_BRAKE_STOP			60.0f	// not slower than this
+#define ROLL_SPEED_UP			500.0f	// the keys pointing on, up to the running speed
+#define ROLL_LAND_EARLY			400		// ms, a key released this long before the landing still rolls
 #define ROLL_LAND_LATE			700		// ms, a roll this long after a fall still softens it
 #define ROLL_SAFE_FROM			0.2f	// between these parts of the roll nothing can hit the player
 #define ROLL_SAFE_TO			0.8f
@@ -94,8 +103,11 @@ static struct
 	int			pressForward, pressRight;
 	qboolean	fresh;		// this press has not been used yet
 	qboolean	wait;		// a tap or a hold?
+	int			waitTime;	// ms left to find out
+	qboolean	waitLow;	// landed with the key held, so stays low meanwhile
+	qboolean	softened;	// this landing already hurts less, a roll gives nothing more back
 	qboolean	roll;
-	int			tapTime;	// a tap in the air, for the landing
+	int			tapTime;	// released in the air, for the landing
 
 	qboolean	active;
 	int			groundTime;
@@ -305,12 +317,14 @@ void PM_CrouchSlideInput( void )
 		slide.held = qtrue;
 		slide.wait = (qboolean)( pm->ps->groundEntityNum != ENTITYNUM_NONE
 			&& ( Slide_CanStart() || ( Roll_FellHard() && ( pm->cmd.forwardmove || pm->cmd.rightmove ) && Slide_Allowed() ) ) );
+		slide.waitTime = SLIDE_TAP;
+		slide.waitLow = qfalse;
 	}
 	else if ( !held && slide.held && !pm->cmd.upmove )
 	{
 		if ( pm->ps->groundEntityNum == ENTITYNUM_NONE )
 		{
-			if ( g_slide->integer && !slide.active && slide.heldTime < 300 )
+			if ( g_slide->integer && !slide.active )
 			{
 				slide.tapTime = level.time;
 			}
@@ -324,12 +338,13 @@ void PM_CrouchSlideInput( void )
 	if ( held )
 	{
 		slide.heldTime += pml.msec;
+		slide.waitTime -= pml.msec;
 	}
-	if ( !held || slide.heldTime > SLIDE_TAP )
+	if ( !held || slide.waitTime < 0 )
 	{
 		slide.wait = qfalse;
 	}
-	if ( slide.wait )
+	if ( slide.wait && !slide.waitLow )
 	{//just runs on
 		pm->cmd.upmove = 0;
 	}
@@ -445,7 +460,7 @@ static void Slide_Move( void )
 	}
 	else
 	{
-		const float lost = Q_max( 0.0f, 1.0f - speed / ( Slide_RunSpeed() * SLIDE_BOOST_MAX ) );
+		const float lost = Q_max( 0.0f, 1.0f - speed / ( Slide_RunSpeed() * SLIDE_DRAG_SPEED ) );
 		const float drag = ( SLIDE_DRAG_FAST + SLIDE_DRAG_SLOW * lost * lost ) * ( 1.0f + SLIDE_DRAG_TIME * slide.flatTime );
 
 		slide.boostTo = 0;
@@ -494,6 +509,10 @@ static qboolean Roll_FellHard( void )
 
 void PM_PlayerFellHard( int damage )
 {
+	if ( slide.softened )
+	{
+		return;
+	}
 	roll.fallTime = level.time;
 	roll.fallDamage = damage;
 	if ( g_slideDebug->integer )
@@ -570,13 +589,18 @@ int PM_PlayerRollTime( void )
 	return roll.time;
 }
 
+qboolean PM_PlayerRollSteers( const playerState_t *ps )
+{
+	return (qboolean)( roll.active && Slide_IsPlayer( ps ) && ps->legsAnim == roll.anim && ps->legsAnimTimer > 0 );
+}
+
 // All keys released together still means the way they pointed, and no key at all the way the player flies
 static qboolean Roll_Try( void )
 {
 	const usercmd_t	cmd = pm->cmd;
 	const float		*velocity = pm->ps->velocity;
 
-	if ( !pm->cmd.forwardmove && !pm->cmd.rightmove )
+	if ( !pm->cmd.forwardmove && !pm->cmd.rightmove && slide.heldTime < 300 )
 	{
 		pm->cmd.forwardmove = slide.pressForward;
 		pm->cmd.rightmove = slide.pressRight;
@@ -604,14 +628,33 @@ static qboolean Roll_Try( void )
 
 qboolean PM_CrouchLanding( void )
 {
+	slide.softened = qfalse;
 	if ( !Slide_IsPlayer( pm->ps ) || !g_slide->integer )
 	{
 		return qfalse;
 	}
-	if ( slide.held && slide.heldTime <= SLIDE_TAP )
-	{//not clear yet, the roll will still count
+	if ( slide.held && !slide.active )
+	{//not clear yet, released in a moment it is still a roll
+		const qboolean tap = (qboolean)( slide.heldTime <= SLIDE_TAP );
+
+		slide.fresh = qtrue;
+		slide.wait = qfalse;
+		if ( !tap && !Slide_CanStart() )
+		{
+			return qfalse;
+		}
 		slide.wait = qtrue;
-		return qfalse;
+		slide.waitTime = Q_max( SLIDE_LAND_WAIT, SLIDE_TAP - slide.heldTime );
+		//the speed of the flight goes into the slide or the roll
+		pm->ps->pm_flags &= ~PMF_ALL_TIMES;
+		pm->ps->pm_flags |= PMF_TIME_NOFRICTION;
+		pm->ps->pm_time = slide.waitTime;
+		slide.waitLow = slide.softened = (qboolean)!tap;
+		if ( !tap )
+		{//no steps in between
+			pm->ps->legsAnimTimer = Q_max( pm->ps->legsAnimTimer, slide.waitTime );
+		}
+		return slide.softened;
 	}
 	if ( !slide.held && slide.tapTime && level.time - slide.tapTime < ROLL_LAND_EARLY )
 	{
@@ -626,6 +669,55 @@ qboolean PM_CrouchWaiting( void )
 	return (qboolean)( slide.wait && Slide_IsPlayer( pm->ps ) );
 }
 
+// Near the end the player is back on their feet, so whatever the keys want goes first
+static qboolean Roll_Free( void )
+{
+	const playerState_t	*ps = pm->ps;
+	const qboolean		attack = (qboolean)( ( pm->cmd.buttons&( BUTTON_ATTACK|BUTTON_ALT_ATTACK ) ) != 0 );
+
+	if ( g_rollFree->value >= 1 || roll.time - ps->legsAnimTimer < roll.time * Q_max( 0.3f, g_rollFree->value ) )
+	{
+		return qfalse;
+	}
+	if ( attack && ps->weapon == WP_SABER && roll.anim == BOTH_ROLL_F && ps->legsAnimTimer > 150 )
+	{//the stab at the end of a roll
+		return qfalse;
+	}
+	return (qboolean)( attack || pm->cmd.forwardmove || pm->cmd.rightmove || pm->cmd.upmove > 0 );
+}
+
+// The keys bend the way, brake or keep up the speed
+static float Roll_Steer( float speed )
+{
+	const float		dt = pml.frametime;
+	const vec3_t	angles = { 0, pm->ps->viewangles[YAW], 0 };
+	vec3_t			forward, right, wish;
+
+	AngleVectors( angles, forward, right, NULL );
+	VectorScale( forward, pm->cmd.forwardmove, wish );
+	VectorMA( wish, pm->cmd.rightmove, right, wish );
+	if ( g_rollTurn->value <= 0 || VectorNormalize( wish ) <= 0 )
+	{
+		return speed;
+	}
+
+	const float along = DotProduct( wish, roll.dir );
+	const float angle = AngleNormalize180( vectoyaw( wish ) - vectoyaw( roll.dir ) );
+
+	if ( fabs( angle ) < 150 )
+	{//straight back only brakes
+		const float		most = g_rollTurn->value * dt;
+		const vec3_t	turned = { 0, vectoyaw( roll.dir ) + Com_Clamp( -most, most, angle * Q_min( 1.0f, 12.0f * dt ) ), 0 };
+
+		AngleVectors( turned, roll.dir, NULL, NULL );
+	}
+	if ( along < 0 )
+	{
+		return Q_max( Q_min( speed, ROLL_BRAKE_STOP ), speed + along * ROLL_BRAKE * dt );
+	}
+	return Q_max( speed, Q_min( Slide_RunSpeed(), speed + along * ROLL_SPEED_UP * dt ) );
+}
+
 static qboolean Roll_Move( void )
 {
 	playerState_t	*ps = pm->ps;
@@ -637,10 +729,21 @@ static qboolean Roll_Move( void )
 		Slide_Debug( "roll over" );
 		return qfalse;
 	}
+	if ( Roll_Free() )
+	{
+		roll.active = qfalse;
+		ps->legsAnimTimer = 0;
+		if ( ps->torsoAnim == roll.anim )
+		{
+			ps->torsoAnimTimer = 0;
+		}
+		ps->weaponTime = 0;
+		Slide_Debug( "roll left" );
+		return qfalse;
+	}
 	if ( ps->groundEntityNum == ENTITYNUM_NONE || !pml.walking )
-	{//flies on without steering
+	{
 		roll.boostTo = 0;
-		pm->cmd.forwardmove = pm->cmd.rightmove = 0;
 		return qfalse;
 	}
 	PM_ClipVelocity( ps->velocity, pml.groundTrace.plane.normal, ps->velocity, OVERCLIP );
@@ -659,7 +762,7 @@ static qboolean Roll_Move( void )
 		{//walls bend it
 			VectorCopy( dir, roll.dir );
 		}
-		speed -= Q_max( 0.0f, g_rollFriction->value ) * dt;
+		speed = Roll_Steer( speed - Q_max( 0.0f, g_rollFriction->value ) * dt );
 	}
 	const float slope = Slide_Slope( roll.dir );
 

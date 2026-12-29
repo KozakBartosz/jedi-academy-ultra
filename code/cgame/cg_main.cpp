@@ -4174,6 +4174,22 @@ void CG_PrevForcePower_f( void )
 	cg.forcepowerSelect = original;
 }
 
+// The texts of JA Enhanced leave some of its powers out
+static const char *CG_NewForcePowerText( int power, qboolean description )
+{
+	switch ( power )
+	{
+	case FP_BLINDING:
+		return description ? "Blinding\nA new power that is not ready yet. It does nothing for now." : "Blinding (not ready yet)";
+	case FP_INVULNERABILITY:
+		return description ? "Invulnerability\nA new power that is not ready yet. It does nothing for now." : "Invulnerability (not ready yet)";
+	case FP_DEADLYSIGHT:
+		return description ? "Deadly Sight\nHurts every enemy in front of you as long as it lasts." : "Deadly Sight";
+	default:
+		return NULL;
+	}
+}
+
 /*
 ===================
 CG_DrawForceSelect
@@ -4323,7 +4339,12 @@ void CG_DrawForceSelect( void )
 	}
 
 	// This only a temp solution.
-	if (cgi_SP_GetStringTextString( showPowersName[cg.forcepowerSelect], text, sizeof(text) ))
+	const char *newName = CG_NewForcePowerText( showPowers[cg.forcepowerSelect], qfalse );
+	if ( newName )
+	{
+		Q_strncpyz( text, newName, sizeof( text ) );
+	}
+	if ( newName || cgi_SP_GetStringTextString( showPowersName[cg.forcepowerSelect], text, sizeof(text) ))
 	{
 			int w = cgi_R_Font_StrLenPixels(text, cgs.media.qhFontSmall, 1.0f, cgs.widthRatioCoef);
 			int x = ( SCREEN_WIDTH - w ) / 2;
@@ -4741,6 +4762,13 @@ void CG_DrawDataPadForceSelect( void )
 		{
 			cgi_SP_GetStringTextString( va("SPMOD_INGAME_%s",forcepowerLvl3Desc[cg.DataPadforcepowerSelect]), text2, sizeof(text2) );
 		}
+	}
+
+	const char *newText = CG_NewForcePowerText( showDataPadPowers[cg.DataPadforcepowerSelect], qtrue );
+	if ( newText )
+	{
+		Q_strncpyz( text, newText, sizeof( text ) );
+		text2[0] = 0;
 	}
 
 	if (text[0])

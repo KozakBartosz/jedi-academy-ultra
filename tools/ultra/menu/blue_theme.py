@@ -30,6 +30,12 @@ def picture(im,name):
     out=Image.fromarray((np.clip(o,0,1)*255+.5).astype(np.uint8))
     if alpha: out.putalpha(alpha)
     return out
+# powers of JA Enhanced without an icon: the icon of another power in violet, so it is clear that they are new
+NEW_POWERS=dict(f_icon_lt_blinding="f_icon_sight",f_icon_dk_deadlysight="f_icon_dk_forceother",f_icon_lt_invulnerability="f_icon_saber_defend")
+def violet(im):
+    im=im.convert("RGBA"); c=np.asarray(im.convert("RGB"))/255.; v=c.max(-1); s=np.where(v>0,(v-c.min(-1))/np.maximum(v,1e-6),0)[...,None]
+    c=v[...,None]*(1-np.clip(s*1.1,0,1)*(1-np.array((.72,.25,1))))
+    out=Image.fromarray((np.clip(c,0,1)*255+.5).astype(np.uint8)); out.putalpha(im.getchannel("A")); return out
 # gauges in the game: dial like the menus, health red, armor green, Force light blue, ammo yellow like the text
 DIAL=[(0,(0,0,0)),(.2,(1,12,15)),(.45,(2,28,34)),(.7,(9,60,70)),(1,(60,184,202))]
 TINT=dict(health=(1,.27,.22),armor=(.36,.92,.52),ammo=(1,.84,.04),force=(.36,.88,1),turbo=(.36,.88,1))

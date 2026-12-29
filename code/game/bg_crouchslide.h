@@ -35,6 +35,7 @@ qboolean	PM_CrouchWaiting( void );							// just landed, a roll or a slide comes
 qboolean	PM_PlayerRollDir( vec3_t dir, int *anim );			// false leaves the roll to the original code
 void		PM_PlayerRollStart( const vec3_t dir, int anim );
 int			PM_PlayerRollTime( void );
+qboolean	PM_PlayerRollSteers( const playerState_t *ps );		// the keys keep working during this roll
 float		PM_PlayerRollAnimSpeed( const gentity_t *ent, int anim );
 qboolean	PM_PlayerRollSafe( void );							// in the middle of a roll nothing can hit the player
 void		PM_PlayerFellHard( int damage );					// a roll soon after this gives half of it back
