@@ -1,102 +1,102 @@
 # Jedi Academy Ultra
 
-Moja wersja [JAEnhanced](https://github.com/JAEnhanced/JAEnhanced) (Jedi Knight: Jedi Academy, tryb dla jednego gracza) na Maca z procesorem Apple.
-Baza: commit `c94fd795`, licencja GPLv2. Moje zmiany są na gałęzi `ultra`.
+My version of [JAEnhanced](https://github.com/JAEnhanced/JAEnhanced) (Jedi Knight: Jedi Academy, single player) for Macs with an Apple processor.
+Base: commit `c94fd795`, GPLv2 license. My changes are on the `ultra` branch.
 
-W repo jest tylko kod i skrypty. Gry tu nie ma, potrzebna jest własna kopia.
+The repo holds only code and scripts. The game is not here, you need your own copy.
 
-## Co dodaje
+## What it adds
 
-**Grafika** (zakładka Ultra w ustawieniach)
-- odbicia na wodzie, betonie, szkle, metalu, kratach i modelach (`M` włącza i wyłącza),
-- miękkie cienie w kątach, czyli ambient occlusion (`O` włącza i wyłącza),
-- style kolorów, wyostrzanie i przyciemnione brzegi,
-- osobna rozdzielczość świata 3D, odbić i cieni, menu zostaje ostre,
-- miecze oświetlają całe pomieszczenie, nie tylko to, co obok ostrza (suwak w Light & Materials, `cg_saberLight`, 0 jak w oryginale),
-- woda nie jest niebieska i odbija otoczenie,
-- lawa z zastygłą skorupą i żarzącymi się pęknięciami.
+**Graphics** (the Ultra tab in the settings)
+- reflections on water, concrete, glass, metal, grates and models (`M` turns them on and off),
+- soft shadows in corners, also called ambient occlusion (`O` turns them on and off),
+- colour styles, sharpening and darker edges of the picture,
+- separate resolution for the 3D world, reflections and shadows, while the menus stay sharp,
+- sabers light up the whole room, not just what is next to the blade (slider in Light & Materials, `cg_saberLight`, 0 = as in the original),
+- water is no longer blue and reflects its surroundings,
+- lava with a solid crust and glowing cracks.
 
-**Kamera** (zakładka Gameplay): widok zza ramienia, kąt widzenia, odległość, zmiana ramienia.
+**Camera** (the Gameplay tab): over-the-shoulder view, field of view, distance, switching shoulders.
 
-**Walka** (zakładka Combat)
-- ręczny blok mieczem pod prawym przyciskiem, najlepszy tuż przed trafieniem,
-- idealny blok sięga też po strzały przelatujące obok (`g_saberBlockReach`), a przy zwykłym miecz i ciało obracają się w stronę strzału albo ostrza przeciwnika,
-- unik: blok + kierunek + skok, także raz w locie (wtedy dłuższy, z ciałem położonym w kierunku skoku); im wyższy poziom Skoku Mocy, tym mocniejszy; kosztuje 15 Mocy, bez niej jest dużo słabszy (`g_dash`, `g_dashSpeed`, `g_dashForce`, `g_dashPause`),
-- płynniejszy obrót nóg gracza (`cg_smoothLegs`: czas w ms, 0 jak w oryginale),
-- trzymany blok zatrzymuje 60% obrażeń od błyskawic (`g_saberBlockLightning`),
-- snop iskier i mocny dźwięk przy ciosie w ścianę, a przy trafieniu przeciwnika także błysk (`cg_saberSparks`: 0 jak w oryginale, 1 domyślnie, 2 dwa razy więcej iskier),
-- smuga za mieczem ma krawędź zaokrągloną po łuku (`CG_SaberArc`),
-- bieg gracza zwolniony do 85% oryginału, chodzenie i wrogowie bez zmian (suwak w Gameplay, `g_playerSpeed`),
-- strzał w gracza z mieczem w ręku albo rani, albo jest odbity, nigdy nie przelatuje przez postać (poza unikiem); trzymany blok zaczyna od 100% i przez 2,5 s (`g_saberBlockTire`) spada do 50%, na 3. poziomie Obrony Mieczem do 75% (`g_saberBlockShots`, `g_saberBlockShotsMax`), po puszczeniu przycisku ręce odpoczywają 1,5 s; trafienie w ostrze jest odbite zawsze,
-- zwykłe odbicie losuje ruch z puli animacji (`WP_ManualBlockPickSwing`), 5 kolejnych jest zawsze różnych; przy idealnym miecz bez zamachu przesuwa się tam, gdzie leci strzał, i po chwili wraca do podstawowej pozy (`CG_GuardMove`),
-- pod wiatr (pociąg, `t1_rail`) postać nie zasłania twarzy, kiedy blokuje,
-- idealny blok: postać się nie rusza, strzał wraca prosto do wroga, jest jasny błysk i głośny dźwięk (efekt `saber/perfect_block`); zwykły: postać zamachuje się mieczem, a strzał leci w losową stronę, do 60 stopni od wroga (`g_saberBlockSpread`),
-- trzymany blok w miejscu to miecz trzymany oburącz na skos przed sobą, jak zasłona (`CG_GuardArms` w `code/cgame/cg_players.cpp`), przy ruchu do przodu i do tyłu miecz jest poziomo, przy ruchu w bok osłania bok; dwa miecze w miejscu i przy ruchu do przodu są skrzyżowane,
-- przy turlaniu, saltach i bieganiu po ścianach 30% strzałów przelatuje przez gracza i leci dalej (suwak w Combat, `g_rollEvade`),
-- bieganie po ścianach jednym płynnym ruchem w każdą stronę: poziomo, na skos i do góry (kierunek wynika z klawiszy i z tego, jak mocno gracz biegnie na ścianę albo patrzy w górę), odbicie skokiem na kolejną ścianę, przytrzymany skok trzyma gracza przy ścianie, płynne wchodzenie na krawędzie; trzeba mieć rozpęd (`g_wallRun`, 0 = stary ruch; `g_wallRunTime`, `g_wallRunSpeed`, `g_wallRunMin`, `g_ledgeClimb`; kod w `code/game/bg_wallmove.cpp`),
-- kamera zza ramienia przechodzi na drugie ramię, gdy ściana, po której biegnie albo której trzyma się gracz, jest po jej stronie, potem wraca (`cg_wallCamera`, 0 = zostaje),
-- przy biegu wzdłuż ściany nogi są pochylone jak w animacji, a tułów trochę się prostuje (40%, `WALLTORSO_PART` w `code/cgame/cg_players.cpp`), ręka od strony ściany sunie po niej, zapalone ostrze trzyma się z dala od ściany, przytrzymany blok podnosi miecz,
-- kucnięcie w biegu: kliknięcie to przewrót, przytrzymanie to ślizg z małym rozpędem, który prawie nie zwalnia i skręca za klawiszami; miecz, blok, broń i Moc działają w trakcie, skok zachowuje prędkość (`g_slide`, 0 = jak w oryginale; `g_slideBoost`, `g_slideFriction`; kod w `code/game/bg_crouchslide.cpp`),
-- obrażenia od laserów większe 1,5 raza, dla gracza i wrogów, bez snajperek i wybuchów (suwak, `g_laserDamage`),
-- rzut mieczem z zamachem: miecz wylatuje po 300 ms, blok w tym czasie odwołuje rzut (`g_saberThrowWindup`, 0 jak w oryginale),
-- rzut mieczem o dwóch ostrzach (`g_saberThrowStaff`),
-- kopnięcie z każdą bronią, osobne klawisze na atak specjalny,
-- pistolet w lewej ręce pod osobnym klawiszem (T): działa z każdym mieczem i stylem, sam się wyciąga i chowa.
+**Combat** (the Combat tab)
+- manual saber block on the right mouse button, best just before the hit,
+- a perfect block also reaches for shots that would fly past (`g_saberBlockReach`); with a normal one the saber and the body turn towards the shot or the enemy's blade,
+- dash: block + direction + jump, also once in mid-air (longer there, with the body stretched out in the direction of the jump); a higher Force Jump level makes it stronger; it costs 15 Force points and is much weaker without them (`g_dash`, `g_dashSpeed`, `g_dashForce`, `g_dashPause`),
+- the player's legs turn more smoothly (`cg_smoothLegs`: time in ms, 0 = as in the original),
+- holding the block stops 60% of the damage from Force lightning (`g_saberBlockLightning`),
+- a burst of sparks and a strong sound when a swing hits a wall, and a flash as well when it hits an enemy (`cg_saberSparks`: 0 = as in the original, 1 = default, 2 = twice as many sparks),
+- the edge of the saber trail follows a round arc (`CG_SaberArc`),
+- the player runs at 85% of the original speed, walking and enemies are unchanged (slider in Gameplay, `g_playerSpeed`),
+- with a saber in hand, a shot at the player either hurts or is deflected, it never flies through the body (except during evasive moves, see below); a held block starts at 100% and falls over 2.5 s (`g_saberBlockTire`) to 50%, or to 75% with Saber Defense level 3 (`g_saberBlockShots`, `g_saberBlockShotsMax`); after the button is released the arms need 1.5 s to rest; a shot that hits the blade is always deflected,
+- a normal block picks its move at random from a pool of animations (`WP_ManualBlockPickSwing`), 5 in a row are always different; with a perfect one the saber moves to the path of the shot without a swing and soon returns to the basic pose (`CG_GuardMove`),
+- in strong wind (the train, `t1_rail`) the character does not cover their face while blocking,
+- perfect block: the character stays still, the shot goes straight back to the enemy, with a bright flash and a loud sound (effect `saber/perfect_block`); normal block: the character swings the saber and the shot flies off at random, up to 60 degrees away from the enemy (`g_saberBlockSpread`),
+- when standing, a held block is the saber held diagonally in front of the body with both hands, like a screen (`CG_GuardArms` in `code/cgame/cg_players.cpp`); when moving forward or back the saber is level, when moving sideways it guards that side; two sabers are crossed when standing or moving forward,
+- during rolls, flips and wall runs 30% of the shots pass through the player and fly on (slider in Combat, `g_rollEvade`),
+- wall running as one smooth move in any direction: level, diagonal and up (the direction comes from the keys and from how hard the player runs into the wall or looks up), jumping off to the next wall, holding on to a wall by keeping jump pressed, smooth climbing over ledges; it needs a run-up (`g_wallRun`, 0 = the old move; `g_wallRunTime`, `g_wallRunSpeed`, `g_wallRunMin`, `g_ledgeClimb`; code in `code/game/bg_wallmove.cpp`),
+- the shoulder camera moves to the other shoulder when the wall the player runs on or holds on to is on its side, then it returns (`cg_wallCamera`, 0 = it stays),
+- when running along a wall the legs lean as in the animation and the upper body straightens up a little (40%, `WALLTORSO_PART` in `code/cgame/cg_players.cpp`), the hand next to the wall slides along it, a lit blade keeps away from the wall, and holding the block raises the saber,
+- crouching while running: a tap rolls, holding the key slides with a small boost; the slide hardly slows down and turns with the keys; saber, block, weapons and the Force work during it, and a jump keeps the speed (`g_slide`, 0 = as in the original; `g_slideBoost`, `g_slideFriction`; code in `code/game/bg_crouchslide.cpp`),
+- blaster damage is 1.5 times higher, for the player and for enemies, except sniper rifles and explosions (slider, `g_laserDamage`),
+- saber throw with a wind-up: the saber leaves the hand after 300 ms, blocking before that cancels the throw (`g_saberThrowWindup`, 0 = as in the original),
+- a double-bladed saber can be thrown too (`g_saberThrowStaff`),
+- a kick with any weapon, and a separate key for the special attack,
+- a pistol in the left hand on its own key (T): works with every saber and style, draws and holsters itself.
 
-## Gdzie co jest
+## Where things are
 
-| Miejsce | Co |
+| Place | What |
 |---|---|
-| `shared/rd-rend2`, `code/rd-rend2` | grafika, efekty w `glsl/ssr.glsl`, `ssrmask.glsl`, `gtao.glsl`, `tonemap.glsl` |
-| `code/game`, `code/cgame` | walka i kamera |
-| `code/ui`, `tools/ultra/menu/gen.py` | menu, zakładki są opisane na górze `gen.py` |
-| `tools/ultra/water/water.py` | przerabia tekstury wody |
-| `tools/ultra/lava/lava.py` | tworzy lawę i ciemniejszą mgłę na `taspir1` |
-| `tools/ultra/sparks/sparks.py` | tworzy efekty iskier od miecza |
-| `tools/ultra/textures/textures.py` | wybiera z Texture Overhaul tekstury HD tam, gdzie nie ma PBR |
-| `tools/ultra/textures/pbr.py` | liczy modelem AI mapy wypukłości i szorstkości dla tekstur bez PBR |
-| `tools/ultra/textures/ground.py` | parallax na ziemi z liśćmi na Yavin (w paczce PBR wysokość jest w złej skali) |
-| `tools/ultra/launcher` | mały program startowy, wybiera zewnętrzny monitor |
-| `tools/ultra/tests` | skrypty testowe i klawisze `M`/`O` (`autoexec_sp.cfg`) |
-| `tools/ultra/comparison/compare.py` | zdjęcia tych samych miejsc w oryginale i w Ultra, wynik w `build/comparison/comparison.html`; `--github` odświeża zdjęcia w README i na stronie z `docs/` |
+| `shared/rd-rend2`, `code/rd-rend2` | graphics, the effects are in `glsl/ssr.glsl`, `ssrmask.glsl`, `gtao.glsl`, `tonemap.glsl` |
+| `code/game`, `code/cgame` | combat and camera |
+| `code/ui`, `tools/ultra/menu/gen.py` | menus, the tabs are described at the top of `gen.py` |
+| `tools/ultra/water/water.py` | changes the water textures |
+| `tools/ultra/lava/lava.py` | makes the lava and the darker fog on `taspir1` |
+| `tools/ultra/sparks/sparks.py` | makes the saber spark effects |
+| `tools/ultra/textures/textures.py` | picks HD textures from the Texture Overhaul where there is no PBR |
+| `tools/ultra/textures/pbr.py` | uses an AI model to compute normal and roughness maps for textures without PBR |
+| `tools/ultra/textures/ground.py` | parallax for the leafy ground on Yavin (its height has the wrong scale in the PBR pack) |
+| `tools/ultra/launcher` | a small program that starts the game and picks the external monitor |
+| `tools/ultra/tests` | test scripts and the `M`/`O` keys (`autoexec_sp.cfg`) |
+| `tools/ultra/comparison/compare.py` | pictures of the same places in the original and in Ultra, the result is `build/comparison/comparison.html`; `--github` updates the pictures in the README and on the page from `docs/` |
 
-## Budowanie
+## Building
 
-Raz: `brew install cmake ninja ffmpeg`
-
-```sh
-tools/ultra/build.sh                    # gra i renderery, wynik w build/
-python3 tools/ultra/menu/gen.py         # menu, tylko po zmianie gen.py
-python3 tools/ultra/water/water.py      # woda, tylko po zmianie water.py
-python3 tools/ultra/lava/lava.py        # lawa, tylko po zmianie lava.py; pip install pillow numpy
-python3 tools/ultra/sparks/sparks.py    # iskry, tylko po zmianie sparks.py
-python3 tools/ultra/textures/textures.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip  # tekstury HD, raz; pip install pillow numpy
-python3 tools/ultra/textures/pbr.py     # mapy dla tekstur bez PBR, po textures.py, ok. 5 min; pip install torch torchvision spandrel packaging
-python3 tools/ultra/textures/ground.py  # ziemia z liśćmi, tylko po zmianie ground.py
-```
-
-Menu i woda powstają z plików gry w `~/Library/Application Support/JAEnhanced-Rend2`. Inny folder podaje się przez `GAME_DIR=/ścieżka`.
-
-## Test
+Once: `brew install cmake ninja ffmpeg`
 
 ```sh
-tools/ultra/test.sh falcon.cfg auto_t1_fatal   # skrypt oraz zapis albo mapa
+tools/ultra/build.sh                    # the game and the renderers, into build/
+python3 tools/ultra/menu/gen.py         # menus, only after a change to gen.py
+python3 tools/ultra/water/water.py      # water, only after a change to water.py
+python3 tools/ultra/lava/lava.py        # lava, only after a change to lava.py; pip install pillow numpy
+python3 tools/ultra/sparks/sparks.py    # sparks, only after a change to sparks.py
+python3 tools/ultra/textures/textures.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip  # HD textures, once; pip install pillow numpy
+python3 tools/ultra/textures/pbr.py     # maps for textures without PBR, after textures.py, about 5 min; pip install torch torchvision spandrel packaging
+python3 tools/ultra/textures/ground.py  # leafy ground, only after a change to ground.py
 ```
 
-Działa na osobnym profilu w `build/test`, więc nie rusza zapisów ani ustawień. Skrypt musi kończyć się `quit`.
+The menus and the water are made from the game files in `~/Library/Application Support/JAEnhanced-Rend2`. For another folder set `GAME_DIR=/path`.
 
-## Instalacja i powrót
+## Testing
+
+```sh
+tools/ultra/test.sh falcon.cfg auto_t1_fatal   # a script, and a save or a map
+```
+
+It runs on a separate profile in `build/test`, so it does not touch your saves or settings. The script has to end with `quit`.
+
+## Installing and going back
 
 ```sh
 tools/ultra/install.sh
 ```
 
-Aktualizuje istniejącą aplikację `/Applications/Jedi Academy Ultra.app`. Gdy gra działa, skrypt niczego nie zmienia.
-Nie tworzy aplikacji od zera: na nowym Macu trzeba ją skopiować razem z folderem gry.
+This updates the existing app `/Applications/Jedi Academy Ultra.app`. It changes nothing while the game is running.
+It does not create the app from scratch: on a new Mac, copy the app over together with the game folder.
 
-Poprzednia wersja trafia do `build/backups/<data>`. Żeby wrócić, przenieś stamtąd aplikację do `/Applications`, a pliki `zZz_ultra_*.pk3` do `jaenhanced` w folderze gry.
+The previous version goes to `build/backups/<date>`. To go back, move the app from there to `/Applications`, and the `zZz_ultra_*.pk3` files to `jaenhanced` in the game folder.
 
-## Zasady
+## Rules
 
-- Do repo nie trafiają pliki gry, cudze mody, zapisy ani paczki `.pk3`.
-- Nowości z JAEnhanced: `git fetch upstream`.
+- Game files, other people's mods, saves and `.pk3` packs stay out of the repo.
+- To get news from JAEnhanced: `git fetch upstream`.

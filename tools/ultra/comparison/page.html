@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl"><meta charset="utf-8"><title>Oryginał i Ultra</title><meta name="viewport" content="width=device-width">
+<html lang="en"><meta charset="utf-8"><title>Original and Ultra</title><meta name="viewport" content="width=device-width">
 <style>
 body{margin:0;background:#111;color:#ddd;font:16px system-ui;padding:24px}
 main{max-width:1600px;margin:auto}h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:40px 0 10px}p{margin:0;color:#999}
@@ -11,15 +11,15 @@ main{max-width:1600px;margin:auto}h1{font-size:24px;margin:0 0 4px}h2{font-size:
 .s b:nth-of-type(1){left:12px}.s b:nth-of-type(2){right:12px}
 .k{display:flex;justify-content:space-between;align-items:baseline;gap:16px}a{color:#8bf}select{background:#222;color:#ddd;border:1px solid #444;border-radius:6px;padding:4px}
 </style>
-<main><h1>Oryginał i Ultra</h1><p id="i"></p><div id="l"></div></main>
+<main><h1>Original and Ultra</h1><p id="i"></p><div id="l"></div></main>
 <script>/*DATA*/
-document.getElementById('i').textContent='Przesuń myszą po zdjęciu. Ultra z '+(INFO.date||'?')+', '+(INFO.version||'');
+document.getElementById('i').textContent='Move the mouse across a picture. Ultra from '+(INFO.date||'?')+', '+(INFO.version||'');
 for(const s of SCENES){
   const d=document.createElement('section'),o='original/'+s.id+'.jpg',u='ultra/'+s.id+'.jpg';
-  d.innerHTML=`<div class="k"><h2>${s.name}</h2><span><select><option value="${o}">Po lewej: oryginał</option>${s.pbr?`<option value="pbr/${s.id}.jpg">Po lewej: sama paczka PBR</option>`:''}${s.old.slice().reverse().map(x=>`<option value="history/${x}/${s.id}.jpg">Po lewej: Ultra ${x.replace('_',' ')}</option>`).join('')}</select></span></div>
-  <div class="s"><img src="${IMG[o]}"><img src="${IMG[u]}"><i></i><b>Oryginał</b><b>Ultra</b></div>`;
+  d.innerHTML=`<div class="k"><h2>${s.name}</h2><span><select><option value="${o}">On the left: original</option>${s.pbr?`<option value="pbr/${s.id}.jpg">On the left: only the PBR pack</option>`:''}${s.old.slice().reverse().map(x=>`<option value="history/${x}/${s.id}.jpg">On the left: Ultra ${x.replace('_',' ')}</option>`).join('')}</select></span></div>
+  <div class="s"><img src="${IMG[o]}"><img src="${IMG[u]}"><i></i><b>Original</b><b>Ultra</b></div>`;
   const b=d.querySelector('.s'),m=d.querySelector('select');
   b.onpointermove=e=>{const r=b.getBoundingClientRect();b.style.setProperty('--x',Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100))+'%')};
-  m.onchange=()=>{b.querySelector('img').src=IMG[m.value];b.querySelector('b').textContent=m.value.startsWith('pbr')?'Sama paczka PBR':m.selectedIndex?'Wcześniejsza Ultra':'Oryginał'};
+  m.onchange=()=>{b.querySelector('img').src=IMG[m.value];b.querySelector('b').textContent=m.value.startsWith('pbr')?'Only the PBR pack':m.selectedIndex?'Earlier Ultra':'Original'};
   document.getElementById('l').append(d);
 }</script></html>

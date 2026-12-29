@@ -32,35 +32,35 @@ BURST = 8   # pictures per scene, the one with the most light from sabers and sh
 # cam: x y z yaw pitch (positive looks up)
 # actors: who, how far in front of the camera, how far to the right, direction relative to the camera (0 = back to it), how far up
 SCENES = [
-    dict(id='academy', name='Akademia, światło między kolumnami', map='academy1',
+    dict(id='academy', name='Academy, light between the columns', map='academy1',
          cam=(-1000, -500, 690, -130, 0), actors=[]),
-    dict(id='reactor', name='Vjun, pojedynek przy reaktorze', map='vjun3',
+    dict(id='reactor', name='Vjun, duel at the reactor', map='vjun3',
          cam=(-10440, -3860, 4150, 62, 0),
          actors=[('luke', 340, 30, -90), ('rebornmaster', 340, 130, 90)]),
-    dict(id='city', name='Nar Shaddaa, szturmowcy strzelają', map='t2_rogue',
+    dict(id='city', name='Nar Shaddaa, stormtroopers shooting', map='t2_rogue',
          cam=(1950, -1984, -525, 0, 0),
          actors=[('jedi', 260, -60, -90), ('stormtrooper', 330, 120, 90),
                  ('stormtrooper', 400, 170, 100), ('stormtrooper', 480, 90, 100)]),
-    dict(id='tomb', name='Korriban, walka w grobowcu', map='kor2',
+    dict(id='tomb', name='Korriban, fight in the tomb', map='kor2',
          cam=(3240, 3032, -2490, 0, 0),
          actors=[('jedi', 260, -80, -90), ('reborn_staff', 260, 40, 90), ('reborn_dual', 340, 90, 120)]),
-    dict(id='jungle', name='Yavin, nad wodą', map='yavin1b',
+    dict(id='jungle', name='Yavin, by the water', map='yavin1b',
          cam=(2900, 2954, 400, 6, 0),
          actors=[('jedi', 240, -80, -90), ('reborn', 240, 20, 90)]),
-    dict(id='energy', name='Kolumna energii', map='t3_hevil',
+    dict(id='energy', name='Energy column', map='t3_hevil',
          cam=(2960, 2136, 640, 263, 0),
          actors=[('luke', 400, -115, -25), ('tavion_new', 640, -10, 160)]),
     # hostile=True: the enemies see the player and shoot straight at the camera
-    dict(id='arena', name='Vjun, szturmowcy strzelają do nas', map='vjun3', hostile=True, wait=130, shots=20, crop_x=(0.13, 0.80),
+    dict(id='arena', name='Vjun, stormtroopers shooting at us', map='vjun3', hostile=True, wait=130, shots=20, crop_x=(0.13, 0.80),
          cam=(-8448, -500, 3425, 45, 0),
          actors=[('stormtrooper', 330, -130, 170), ('stormtrooper', 300, 90, 190), ('stormtrooper', 460, -20, 180),
                  ('stormtrooper', 520, 190, 200), ('stormtrooper', 540, -230, 165)]),
     # saber_on=True: the last character stands with the saber on
-    dict(id='statue', name='Vjun, powalony posąg Vadera', map='vjun3', saber_on=True, wait=200, shots=4,
+    dict(id='statue', name="Vjun, Vader's fallen statue", map='vjun3', saber_on=True, wait=200, shots=4,
          cam=(-11080, 40, 3540, 210, 0),
          actors=[('luke', 190, 12, 45, 30)]),
     # pbr=True: a third picture too, just the PBR pack on plain Rend2; crop: only this part of the 2560x1440 picture
-    dict(id='floor', name='Akademia, płyty z bliska', map='academy1', pbr=True, crop=(980, 1080, 1620, 1440),
+    dict(id='floor', name='Academy, floor slabs up close', map='academy1', pbr=True, crop=(980, 1080, 1620, 1440),
          cam=(-1000, -500, 690, -130, 0), actors=[]),
 ]
 
@@ -209,8 +209,8 @@ def page():
         a, b = f"original/{s['id']}.jpg", f"ultra/{s['id']}.jpg"
         if not (os.path.exists(f'{OUT}/{a}') and os.path.exists(f'{OUT}/{b}')): continue
         A, B = Image.open(f'{OUT}/{a}').convert('RGB'), Image.open(f'{OUT}/{b}').convert('RGB')
-        row = [('ORYGINAŁ', A), ('ULTRA', B)]
-        if os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"): row.insert(1, ('SAMA PACZKA PBR', Image.open(f"{OUT}/pbr/{s['id']}.jpg").convert('RGB')))
+        row = [('ORIGINAL', A), ('ULTRA', B)]
+        if os.path.exists(f"{OUT}/pbr/{s['id']}.jpg"): row.insert(1, ('ONLY THE PBR PACK', Image.open(f"{OUT}/pbr/{s['id']}.jpg").convert('RGB')))
         w, h = A.size; P = Image.new('RGB', ((w + 12) * len(row) - 12, h), 'black'); d = ImageDraw.Draw(P)
         for i, (t, im) in enumerate(row):
             P.paste(im.resize((w, h)), (i * (w + 12), 0))

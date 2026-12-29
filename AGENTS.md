@@ -1,12 +1,11 @@
 # Jedi Academy Ultra
 
 Single player Jedi Academy for Apple Silicon Macs, a fork of JAEnhanced (base commit `c94fd795`). Our work is on the `ultra` branch.
-Read `ULTRA.md` (in Polish) before building, testing, installing or changing a setting: it lists the scripts, the features and their cvars.
+Read `ULTRA.md` before building, testing, installing or changing a setting: it lists the scripts, the features and their cvars.
 
 ## Language
 
-- Write the project in English: code, comments, script output, file, variable and option names, screenshot names, commit messages.
-- Three things stay in Polish, with proper diacritics: `ULTRA.md`, `docs/coop-plan.md` and the visible text of the local comparison page.
+- Write everything in the repo in English: code, comments, documents, web pages, script output, file, variable and option names, screenshot names, commit messages.
 - Reply to the owner in short, plain Polish, describing what changes in the game rather than in the code.
 - Use simple, natural English. A comment gives the reason, the unit or the trap that the code itself does not show.
 - Leave comments and names from JAEnhanced and OpenJK as they are, so upstream merges stay easy.

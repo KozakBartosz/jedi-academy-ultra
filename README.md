@@ -84,7 +84,7 @@ python3 tools/ultra/menu/gen.py      # builds the settings menus from your Enhan
 
 `tools/ultra/install.sh` updates an existing `/Applications/Jedi Academy Ultra.app`. It does not create the app from scratch.
 
-Only macOS on Apple Silicon has been built and tested. The full guide, all settings and the layout of the code are in [ULTRA.md](ULTRA.md) (in Polish).
+Only macOS on Apple Silicon has been built and tested. The full guide, all settings and the layout of the code are in [ULTRA.md](ULTRA.md).
 
 ## License
 
