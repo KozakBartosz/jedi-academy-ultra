@@ -234,6 +234,7 @@ cvar_t	*g_dash;
 cvar_t	*g_dashSpeed;
 cvar_t	*g_dashForce;
 cvar_t	*g_dashPause;
+cvar_t	*g_outcastArsenal;
 cvar_t	*g_debugMelee;
 cvar_t	*g_saberRestrictForce;
 cvar_t	*g_saberPickuppableDroppedSabers;
@@ -797,6 +798,7 @@ void G_InitCvars( void ) {
 	g_dashSpeed = gi.cvar( "g_dashSpeed", "420", 0, "" );//half of it without the Force
 	g_dashForce = gi.cvar( "g_dashForce", "15", 0, "" );//Force points for a full dash
 	g_dashPause = gi.cvar( "g_dashPause", "600", 0, "" );//ms between two dashes
+	g_outcastArsenal = gi.cvar( "g_outcastArsenal", "-1", CVAR_ARCHIVE|CVAR_SAVEGAME|CVAR_NORESTART, "" );//what you have from the first Outcast map: the sum of 2^number of each weapon (weapons.h), -1 = everything, 0 = as in Outcast
 	g_debugMelee = gi.cvar( "g_debugMelee", "0", CVAR_CHEAT, "" );//just for debugging/development, test kicks and grabs
 	g_saberRestrictForce = gi.cvar( "g_saberRestrictForce", "0", CVAR_ARCHIVE, "" );//restricts certain force powers when using a 2-handed saber or 2 sabers
 	g_saberPickuppableDroppedSabers = gi.cvar( "g_saberPickuppableDroppedSabers", "0", CVAR_CHEAT, "" );//lets you pick up sabers that are dropped

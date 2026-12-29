@@ -147,7 +147,7 @@
 			{
 				play		"sound/interface/button1.wav" ;
 				close		all ;
-				open		newgamefirstMenu
+				open		storyMenu
 			}
 		}
 

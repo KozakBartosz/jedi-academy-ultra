@@ -1254,6 +1254,40 @@ static qboolean UI_DeferMenuScript ( const char **args )
 	return qfalse;
 }
 
+// 0 = a new game of Academy, 3 = a new game of Outcast, the rest are visits during the game
+static qboolean UI_NewGameSaberMenu( void )
+{
+	const int saberMenu = Cvar_VariableIntegerValue( "saber_menu" );
+	return (qboolean)( saberMenu == 0 || saberMenu == 3 );
+}
+
+// The menu before a new game of Outcast. g_outcastArsenal has one bit for each weapon number.
+// "0" = only refresh the pictures, "5" = take or leave weapon 5, "5 only", "all", "none"
+static void UI_OutcastWeapon( const char *what )
+{
+	const int	everything = ( 1 << ( WP_CONCUSSION + 1 ) ) - ( 1 << WP_SABER );
+	const int	weapon = atoi( what );
+	int			taken = Cvar_VariableIntegerValue( "g_outcastArsenal" ) & everything;
+
+	if ( !Q_stricmp( what, "all" ) )
+	{
+		taken = everything;
+	}
+	else if ( !Q_stricmp( what, "none" ) )
+	{
+		taken = 0;
+	}
+	else if ( weapon >= WP_SABER && weapon <= WP_CONCUSSION )
+	{
+		taken = strstr( what, "only" ) ? ( 1 << weapon ) : ( taken ^ ( 1 << weapon ) );
+	}
+	Cvar_Set( "g_outcastArsenal", va( "%d", taken ) );
+	for ( int i = WP_SABER; i <= WP_CONCUSSION; i++ )
+	{
+		Cvar_Set( va( "ui_outcast_weapon%d", i ), ( taken & ( 1 << i ) ) ? "1" : "0" );
+	}
+}
+
 /*
 ===============
 UI_RunMenuScript
@@ -1432,7 +1466,8 @@ static qboolean UI_RunMenuScript ( const char **args )
 #ifdef JK2_MODE
 			ui.Cmd_ExecuteText( EXEC_APPEND, "map kejim_post\n" );
 #else
-			ui.Cmd_ExecuteText( EXEC_APPEND, "map yavin1\n");
+			// the main menu sets it, Outcast is there only with its pack from tools/ultra/outcast
+			ui.Cmd_ExecuteText( EXEC_APPEND, !Q_stricmp( Cvar_VariableString( "ui_story" ), "outcast" ) ? "map kejim_post\n" : "map yavin1\n");
 #endif
 		}
 		else if (Q_stricmp(name, "startmap") == 0)
@@ -1473,10 +1508,22 @@ static qboolean UI_RunMenuScript ( const char **args )
 			Cvar_Set( "cg_updatedDataPadForcePower3", "0" );
 			Cvar_Set( "cg_updatedDataPadObjective", "0" );
 		}
+		else if (Q_stricmp(name, "outcastweapon") == 0)
+		{
+			const char *weapon;
+			if ( String_Parse( args, &weapon ) )
+			{
+				UI_OutcastWeapon( weapon );
+			}
+		}
+		else if (Q_stricmp(name, "newgamesaber") == 0)
+		{
+			Cvar_Set( "saber_menu", !Q_stricmp( Cvar_VariableString( "ui_story" ), "outcast" ) ? "3" : "0" );
+		}
 		else if (Q_stricmp(name, "closesabermenu") == 0)
 		{
 			// if we're in the saber menu when creating a character, close this down
-			if( !Cvar_VariableIntegerValue( "saber_menu" ) )
+			if( UI_NewGameSaberMenu() )
 			{
 				Menus_CloseByName( "saberMenu" );
 				Menus_OpenByName( "characterMenu" );
@@ -1698,7 +1745,7 @@ static qboolean UI_RunMenuScript ( const char **args )
 		else if (Q_stricmp(name, "resetsabercvardefaults") == 0)
 		{
 			// NOTE : ONLY do this if saber menu is set properly (ie. first time we enter this menu)
-			if( !Cvar_VariableIntegerValue( "saber_menu" ) )
+			if( UI_NewGameSaberMenu() )
 			{
 				UI_ResetSaberCvars();
 			}

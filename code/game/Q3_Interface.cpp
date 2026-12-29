@@ -35,6 +35,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_nav.h"
 #include "../cgame/cg_camera.h"
 #include "../game/objectives.h"
+#include "g_outcast.h"
 #include "g_roff.h"
 #include "../cgame/cg_local.h"
 #include "wp_saber.h"
@@ -879,7 +880,12 @@ static void Q3_SetObjective(const char *ObjEnum, int status)
 
 	client = &level.clients[0];
 
-	objectiveID = GetIDForString( objectiveTable, ObjEnum );
+	objectiveID = G_ObjectiveIndex( ObjEnum );
+	if ( objectiveID < 0 )
+	{//-1 would write outside the array
+		Quake3Game()->DebugPrint( IGameInterface::WL_WARNING, "Q3_SetObjective: unknown objective \"%s\"\n", ObjEnum );
+		return;
+	}
 	objective = &client->sess.mission_objectives[objectiveID];
 	objectivesShown = &client->sess.missionObjectivesShown;
 
@@ -3426,6 +3432,10 @@ static void Q3_SetWeapon (int entID, const char *wp_name)
 
 	if(!Q_stricmp("drop", wp_name))
 	{//no weapon, drop it
+		if ( entID == 0 && G_OutcastArsenal() )
+		{
+			return;
+		}
 		TossClientItems( self );
 		self->client->ps.weapon = WP_NONE;
 		G_RemoveWeaponModels( self );
@@ -4111,6 +4121,10 @@ static void Q3_SetForcePowerLevel ( int entID, int forcePower, int forceLevel )
 		}
 	}
 
+	if ( entID == 0 && G_OutcastArsenalHas( WP_SABER ) )
+	{
+		forceLevel = Q_max( forceLevel, self->client->ps.forcePowerLevel[forcePower] );
+	}
 	self->client->ps.forcePowerLevel[forcePower] = forceLevel;
 	if ( forceLevel )
 	{

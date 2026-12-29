@@ -43,6 +43,13 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - a kick with any weapon, and a separate key for the special attack,
 - a pistol in the left hand on its own key (T): works with every saber and style, draws and holsters itself.
 
+**Jedi Outcast** (New Game, the JEDI OUTCAST button; it shows up when the Outcast pack is installed)
+- the whole campaign of the previous game with the combat, graphics and characters of Academy; the scenes keep Kyle,
+- before the start the player picks the weapons, with or without the lightsaber (`g_outcastArsenal`: the sum of 2^number of each weapon from `code/game/weapons.h`, -1 = all of them, 0 = as in Outcast). The chosen weapons are there on every map, the story can only add to them,
+- single, dual and double-bladed sabers are available from the start,
+- Kyle is one of the characters, in Academy as well,
+- the CO-OP button is a placeholder, the plan is in `docs/coop-plan.md`.
+
 ## Where things are
 
 | Place | What |
@@ -50,6 +57,8 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `shared/rd-rend2`, `code/rd-rend2` | graphics, the effects are in `glsl/ssr.glsl`, `ssrmask.glsl`, `gtao.glsl`, `tonemap.glsl` |
 | `code/game`, `code/cgame` | combat and camera |
 | `code/ui`, `tools/ultra/menu/gen.py` | menus, the tabs are described at the top of `gen.py` |
+| `code/game/g_outcast.cpp` | the Outcast campaign: weapons, Force and objectives |
+| `tools/ultra/outcast/build_pack.py` | turns the owner's copy of Jedi Outcast into a pack for this game: maps, scenes, animations, texts |
 | `tools/ultra/water/water.py` | changes the water textures |
 | `tools/ultra/lava/lava.py` | makes the lava and the darker fog on `taspir1` |
 | `tools/ultra/sparks/sparks.py` | makes the saber spark effects |
@@ -68,6 +77,7 @@ Once: `brew install cmake ninja ffmpeg`
 ```sh
 tools/ultra/build.sh                    # the game and the renderers, into build/
 python3 tools/ultra/menu/gen.py         # menus, only after a change to gen.py
+python3 tools/ultra/outcast/build_pack.py  # the Outcast campaign, once; needs Jedi Outcast from Steam, for another folder set OUTCAST_DIR=/path
 python3 tools/ultra/water/water.py      # water, only after a change to water.py
 python3 tools/ultra/lava/lava.py        # lava, only after a change to lava.py; pip install pillow numpy
 python3 tools/ultra/sparks/sparks.py    # sparks, only after a change to sparks.py
@@ -84,7 +94,16 @@ The menus and the water are made from the game files in `~/Library/Application S
 tools/ultra/test.sh falcon.cfg auto_t1_fatal   # a script, and a save or a map
 ```
 
-It runs on a separate profile in `build/test`, so it does not touch your saves or settings. The script has to end with `quit`.
+For the Outcast maps add the pack, for example:
+
+```sh
+EXTRA_PAKS=build/ultra_outcast tools/ultra/test.sh outcast.cfg kejim_post
+tools/ultra/test.sh menu_story.cfg none      # choice of the story and Kyle; menu_outcast.cfg: weapons and sabers
+```
+
+Lips move with the sound of the voice, so they stand still while the game window is in the background and muted.
+
+Tests run on a separate profile in `build/test`, so it does not touch your saves or settings. The script has to end with `quit`.
 
 ## Installing and going back
 

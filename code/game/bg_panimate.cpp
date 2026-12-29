@@ -38,6 +38,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "Q3_Interface.h"
 #include "g_local.h"
 #include "wp_saber.h"
+#include "g_outcast.h"
 #include "g_vehicles.h"
 
 extern pmove_t	*pm;
@@ -4784,7 +4785,9 @@ void PM_SetAnimFinal(int *torsoAnim,int *legsAnim,
 		&& gent->client->NPC_class != CLASS_PROTOCOL
 		&& gent->client->NPC_class != CLASS_R2D2
 		&& gent->client->NPC_class != CLASS_R5D2
-		&& gent->client->NPC_class != CLASS_SEEKER)
+		&& gent->client->NPC_class != CLASS_SEEKER
+		// Outcast scripts start and hold a walk before the character moves, the speed of 0 would freeze it for the whole way
+		&& !(animRestart && animHold && G_OutcastMap()))
 	{
 		bool	Walking = !!PM_WalkingAnim(anim);
 		bool	HasDual = (gent->client->ps.saberAnimLevel==SS_DUAL);

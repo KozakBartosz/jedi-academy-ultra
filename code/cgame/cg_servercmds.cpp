@@ -69,6 +69,28 @@ void CG_ParseServerinfo( void ) {
 	{
 		Q_strncpyz( cgs.stripLevelName[1], "YAVIN1", sizeof(cgs.stripLevelName[1]));
 	}
+	// the same as below, for the Outcast campaign played in Academy
+	static const char *const outcast[][3] = {
+		{ "KEJIM_BASE", "ARTUS_MINE", "" },
+		{ "KEJIM_POST", "ARTUS_MINE", "KEJIM_BASE" },
+		{ "DOOM_DETENTION", "DOOM_COMM", "KEJIM_BASE" },
+		{ "DOOM_SHIELDS", "DOOM_COMM", "" },
+		{ "DOOM_COMM", "CAIRN_BAY", "DOOM_DETENTION" },
+		{ "NS_STARPAD", "ARTUS_TOPSIDE", "BESPIN_UNDERCITY" },	// for dream sequence...
+		{ "BESPIN_PLATFORM", "BESPIN_UNDERCITY", "" },
+		{ "VALLEY", "ARTUS_TOPSIDE", "" },
+		{ "YAVIN_TRIAL", "YAVIN_TEMPLE", "" },
+		{ "YAVIN_SWAMP", "YAVIN_CANYON", "" },
+		{ "YAVIN_FINAL", "YAVIN_CANYON", "" },
+	};
+	for (size_t i=0; i<ARRAY_LEN(outcast); i++)
+	{
+		if (!Q_stricmp(cgs.stripLevelName[0],outcast[i][0]))
+		{
+			Q_strncpyz( cgs.stripLevelName[1], outcast[i][1], sizeof(cgs.stripLevelName[1]));
+			Q_strncpyz( cgs.stripLevelName[2], outcast[i][2], sizeof(cgs.stripLevelName[2]));
+		}
+	}
 
 /*	// JK2...
 	if (!stricmp(cgs.stripLevelName[0],"KEJIM_BASE") ||

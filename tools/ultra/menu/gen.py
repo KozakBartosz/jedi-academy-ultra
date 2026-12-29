@@ -184,7 +184,159 @@ def splash(start,title,YELLOW):
     o=Image.open(io.BytesIO(ORIG.read("menu/splash.jpg"))).convert("L"); w,h=o.size; o=o.crop((int(w*.385),int(h*.948),int(w*.615),int(h*.992))).resize((round(W*.23),round(H*.044)),Image.LANCZOS)
     L=Image.new("L",(W,H)); L.paste(o.point(lambda v:max(0,min(255,(v-90)*2))),(round(W*.385),round(H*.948))); im=Image.composite(Image.new("RGB",(W,H),(150,190,198)),im,L)
     f=io.BytesIO(); im.resize((2048,1024),Image.LANCZOS).save(f,"JPEG",quality=92,subsampling=0); return f.getvalue()
-def main_menu():
+def story_menu(main):
+    """The screen after NEW: which story to play. The same picture and marker as in main.menu, with other buttons at the bottom."""
+    m=main[main.index("\tmenuDef\n"):main.index("\t\titemDef\n\t\t{\n\t\t\tname\t\t\tnewgamebutton")]
+    m=m.replace('"mainMenu"','"storyMenu"').replace("setfocus\t\tnewgamebutton","setfocus\t\tacademybutton")
+    m=re.sub(r"\n\t\t\texec\t.*","",m)   # the music of the main menu keeps playing
+    m,n=re.subn(r"close\t\t\tmainMenu ;\n\t\t\topen\t\t\tquitMenu","close\t\t\tstoryMenu ;\n\t\t\topen\t\t\tmainMenu",m); assert n==1
+    start='close\t\tall ;\n\t\t\t\tsetcvar\t\tui_story %s ;\n\t\t\t\topen\t\tnewgamefirstMenu'
+    # name, text, description, left edge, width of the text, action or None for a dimmed one, condition
+    for name,text,desc,x,w,action,cond in (
+        ("academy","JEDI ACADEMY","The story of Jaden Korr",88,112,start%"academy",""),
+        ("outcast","JEDI OUTCAST","The story of Kyle Katarn, played with your own character",248,117,"close\t\tall ;\n\t\t\t\topen\t\toutcastWeapons",'"1"'),
+        ("outcast_no","JEDI OUTCAST","Needs a pack made from your own copy of Jedi Outcast",248,117,None,'"0"'),
+        ("coop","CO-OP","Three players, both stories. Coming later",413,50,None,""),
+        ("storyback","BACK","@MENUS_BACKTOMAIN",511,41,"close\t\tall ;\n\t\t\t\topen\t\tmainMenu","")):
+        cond=f"\t\t\tcvarTest\t\tui_outcast\n\t\t\tshowCvar\t\t{{ {cond} }}\n" if cond else ""
+        act=f"""\t\t\taction
+			{{
+				play		"sound/interface/button1.wav" ;
+				{action}
+			}}
+""" if action else ""
+        over=(f"""\t\t\tmouseEnter
+			{{
+				show		marker
+				setitemrect	marker {x} 437 {w} 2
+			}}
+			mouseExit
+			{{
+				hide		marker
+			}}
+""" if action else "")
+        m+=f"""		itemDef
+		{{
+			name			{name}button
+			group			toprow
+			type			ITEM_TYPE_BUTTON
+			style			WINDOW_STYLE_EMPTY
+			text			"{text}"
+			descText		"{desc}"
+			rect			{x-10} 412 {w+20} 28
+			font			3
+			textscale		1
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		{w//2+10}
+			textaligny		2
+			textstyle		1
+			forecolor		{"1 .84 .04 1" if action else ".6 .68 .74 .75"}
+			visible			1
+{cond}{over}{act}		}}
+
+"""
+    return m+"\t}\n"
+# name in the weapon menu of Academy, number in the game (weapons.h)
+WEAPONS=(("saber",1),("bpistol",2),("brifle",3),("disruptor",4),("bowcaster",5),("repeater",6),("demp",7),("flechette",8),("rocket",9),("thermal",10),("tripmine",11),("detpack",12),("concussion",13))
+def outcast_weapons(s):
+    """What to start Jedi Outcast with. Made from the weapon choice of Academy, but any number can be on, the lightsaber too.
+    The game keeps the choice in g_outcastArsenal, ui_outcast_weapon<number> only say which pictures are lit."""
+    def item(name,rect,rest): return f"\t\titemDef\n\t\t{{\n\t\t\tname\t\t\t{name}\n\t\t\trect\t\t\t{rect}\n\t\t\tvisible\t\t\t1\n{rest}\t\t}}\n\n"
+    def old(name): a,b=block(s,name); return s[a:b]
+    def get(t,key): return re.search(r"\b"+key+r"\s+([^\r\n]+)",t)[1].strip()
+    def picture(name,rect,bg,color,cond): return item(name,rect,f"\t\t\tstyle\t\t\tWINDOW_STYLE_SHADER\n\t\t\tbackground\t\t{bg}\n\t\t\tforecolor\t\t{color}\n\t\t\tdecoration\n{cond}")
+    def button(name,x,y,w,h,text,desc,action,size=2):
+        return item(name,f"{x} {y} {w} {h}",f'''			type			ITEM_TYPE_BUTTON
+			text			"{text}"
+			descText		"{desc}"
+			font			{size}
+			textscale		.9
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		{w//2}
+			textaligny		0
+			forecolor		1 .84 .04 1
+			mouseEnter
+			{{
+				show		button_glow
+				setitemrect	button_glow {x} {y} {w} {h}
+			}}
+			mouseExit
+			{{
+				hide		button_glow
+			}}
+			action
+			{{
+				play		"sound/interface/button1.wav" ;
+				{action}
+			}}
+''')
+    o='''	menuDef
+	{
+		name				"outcastWeapons"
+		fullScreen			1
+		rect				0 0 640 480
+		visible				1
+		focusColor			1 1 1 1
+		descX				320
+		descY				424
+		descScale			1
+		descColor			1 .84 .04 .8
+		descAlignment			ITEM_ALIGN_CENTER
+
+		onOpen
+		{
+			uiScript		"outcastweapon" "0"
+		}
+		onESC
+		{
+			play			"sound/interface/esc.wav" ;
+			close			all ;
+			open			storyMenu
+		}
+
+'''
+    o+="\t\t"+old("background")+"\n\n"
+    o+=item("title","0 15 640 18",'''			type			ITEM_TYPE_TEXT
+			text			"CHOOSE WHAT YOU START WITH"
+			font			2
+			textscale		.8
+			textalign		ITEM_ALIGN_CENTER
+			textalignx		320
+			forecolor		1 1 1 1
+			decoration
+''')
+    o+="\t\t"+old("button_glow")+"\n\n"
+    for name,n in WEAPONS:
+        hexagon,icon,lit,but=(old(name+e) for e in ("_hex_background","_icon","_icon_lit","_button"))
+        off,on=(f'\t\t\tcvarTest\t\tui_outcast_weapon{n}\n\t\t\tshowCvar\t\t{{ "{v}" }}\n' for v in (0,1))
+        o+=picture(name+"_hex_off",get(hexagon,"rect"),get(hexagon,"background"),".25 .32 .36 1",off)
+        o+=picture(name+"_hex_on",get(hexagon,"rect"),get(hexagon,"background"),"1 .84 .04 1",on)
+        o+=picture(name+"_off",get(icon,"rect"),get(icon,"background"),".6 .6 .6 1",off)
+        o+=picture(name+"_on",get(lit,"rect"),get(lit,"background"),"1 1 1 1",on)
+        o+=item(name+"_button",get(but,"rect"),f'''			type			ITEM_TYPE_BUTTON
+			descText		"Click to take it or to leave it"
+			forecolor		1 1 1 1
+			mouseEnter
+			{{
+				show		weapon_icon
+				setitembackground	weapon_icon	{get(icon,"background")}
+				show		weapon_desc
+				setitemtext	weapon_desc	{re.search("@SP_INGAME_[A-Z0-9_]+",but)[0]}
+			}}
+			action
+			{{
+				play		"sound/interface/button1.wav" ;
+				uiScript	"outcastweapon" "{n}"
+			}}
+''')
+    o+="\t\t"+old("weapon_icon")+"\n\n\t\t"+old("weapon_desc")+"\n\n"
+    for name,x,w,text,desc,v in (("all",24,140,"ALL WEAPONS","Everything and the first Force powers","all"),("saber",172,140,"LIGHTSABER","Only the lightsaber and the first Force powers","1 only"),
+        ("pistol",320,140,"PISTOL","Only the pistol. The lightsaber and the Force come later in the story","2 only"),("none",468,148,"AS IN OUTCAST","A stun baton and a pistol. The scripts of the story give and take the weapons","none")):
+        o+=button("set_"+name,x,374,w,24,text,desc,f'uiScript\t"outcastweapon" "{v}"')
+    o+=button("weaponsback",30,447,130,24,"BACK","Back to the choice of the story","close\t\tall ;\n\t\t\t\topen\t\tstoryMenu")
+    o+=button("weaponsnext",480,447,130,24,"NEXT","Choose the difficulty and your character","close\t\tall ;\n\t\t\t\tsetcvar\t\tui_story outcast ;\n\t\t\t\topen\t\tnewgamefirstMenu")
+    return o.replace("\r","")+"\t}\n"
+def main_menu(weapons):
     """Our main menu and its pictures: the title from the web page and a shade behind the text."""
     sys.path.insert(0,ROOT+"/tools/ultra/comparison"); from title_image import title,YELLOW
     def png(im): f=io.BytesIO(); im.save(f,"PNG"); return f.getvalue()
@@ -197,6 +349,7 @@ def main_menu():
     s=open(os.path.dirname(os.path.abspath(__file__))+"/main.menu").read().replace("@TITLE@",f"{320-W//2} 24 {W} {H}")
     o=orig("main.menu"); head=o[o.index("{"):o.index("menuDef")].rstrip()
     if EMPTY: s=s[:s.index("\n\t\t// darkens the top")]+"\n\t}\n}\n"; head=re.sub(r"(?m)^(\s*cursor\s+).*$",r'\1"gfx/menus/ultra_none"',head)
+    else: s=s.rstrip()[:-1]+story_menu(s)+outcast_weapons(weapons)+"}\n"
     c,m=s.split("\tmenuDef\n",1)
     here=os.path.dirname(os.path.abspath(__file__)); more={"gfx/menus/ultra_start.jpg":open(here+"/start.jpg","rb").read()} if os.path.exists(here+"/start.jpg") else {}
     side=blue_theme.side(); more|={"gfx/menus/ultra_side_l.png":png(side),"gfx/menus/ultra_side_r.png":png(side.transpose(Image.FLIP_LEFT_RIGHT))}
@@ -204,6 +357,25 @@ def main_menu():
     if EMPTY: more["gfx/menus/ultra_none.png"]=png(Image.new("RGBA",(8,8)))
     return more|{"ui/main.menu":(c+head+"\n\n\tmenuDef\n"+m).replace("\n","\r\n").encode("latin1"),"gfx/menus/ultra_title.png":png(im),"gfx/menus/ultra_shade.png":png(shade),
         "ui/ultra_flight.txt":open(here+"/flight.txt","rb").read()}
+def kyle(read):
+    """Kyle on the list of characters. The game wants skins and pictures for the head, torso and legs separately, he has them only as a whole."""
+    d="models/players/kyle/"; r={d+"PlayerChoice.txt":b"// his clothes have no parts that take a colour\n"}
+    def picture(im):
+        im=im.convert("RGB"); w,h=im.size; s=112/max(w,h); im=im.resize((round(w*s),round(h*s)),Image.LANCZOS)
+        mask=im.convert("L").point(lambda v:max(0,min(255,(v-10)*12))).filter(ImageFilter.MedianFilter(3))
+        o=Image.new("RGB",(128,128),(51,51,51)); o.paste(im,((128-im.width)//2,(128-im.height)//2),mask); f=io.BytesIO(); o.save(f,"JPEG",quality=92); return f.getvalue()
+    part=lambda surface:"head" if surface.startswith("head") else "lower" if re.match("hips|[rl]_leg",surface) else "torso"
+    for n,skin,tex in (("a1","default",""),("b1","blue","_blue"),("c1","red","_red")):
+        lines=[l.strip() for l in read(d+f"model_{skin}.skin").decode("latin1").splitlines() if "," in l]
+        for p in ("head","torso","lower"):
+            if p=="head" and n!="a1": continue   # the head is the same in all three
+            r[d+f"{p}_{n}.skin"]="".join(l+"\r\n" for l in lines if part(l)==p).encode("latin1")
+        for p,file,box in (("torso","kyle_torso",(0,0,.375,.92)),("lower","kyle_legs",(0,0,.62,.66))):
+            im=Image.open(io.BytesIO(read(d+file+tex+".jpg"))); w,h=im.size; r[d+f"icon_{p}_{n}.jpg"]=picture(im.crop((int(w*box[0]),int(h*box[1]),int(w*box[2]),int(h*box[3]))))
+    r[d+"icon_head_a1.jpg"]=read(d+"icon_default.jpg")
+    # on the snowy maps the game dresses every character in these two. Without a picture they are not on the list
+    r[d+"torso_g1.skin"]=r[d+"torso_a1.skin"]; r[d+"lower_e1.skin"]=r[d+"lower_a1.skin"]
+    return r
 def blue_menus():
     """The rest of the menus and their pictures, navy turned into light blue. Files come from the newest pack that has them, like in the game."""
     packs=[GAME_DIR+f"/base/assets{i}.pk3" for i in range(4)]+[GAME_DIR+"/jaenhanced/"+f for f in sorted(os.listdir(GAME_DIR+"/jaenhanced"),key=str.lower) if f.endswith(".pk3") and "ultra_menu" not in f]
@@ -228,6 +400,13 @@ def blue_menus():
         im=blue_theme.picture(Image.open(io.BytesIO(read(f"gfx/menus/{k}{e}"))),k); f=io.BytesIO()
         im.save(f,"JPEG",quality=95,subsampling=0) if e==".jpg" else im.save(f,"TGA")
         r[f"gfx/menus/{k}{e}"]=f.getvalue()
+    # BACK goes to the choice of the story
+    k="ui/newgame_first.menu"; r[k],n=re.subn(rb"(open\s+)mainMenu\b",rb"\1storyMenu",r[k]); assert n==2
+    # in Outcast the first lightsaber can be of any kind: 3 in saber_menu is a new game like 0, with the two hidden kinds shown
+    k="ui/character.menu"; r[k],n=re.subn(rb"setcvar\s+saber_menu\s+0\b",b'uiScript "newgamesaber"',r[k]); assert n==1
+    def kinds(m): return m[1]+{b'"0"':b'"0" "3"',b'"2"':b'"2" "3"'}.get(m[2],m[2])+m[3]
+    k="ui/saber.menu"; r[k],n=re.subn(rb'(?i)(cvarTest\s+saber_menu\s+(?:show|hide)Cvar\s*\{\s*)([^}]*?)(\s*\})',kinds,r[k]); assert n==13,n
+    r|=kyle(read)
     # the gauges in the corners of the game
     r["ui/hud.menu"]=blue_theme.hud_menu(read("ui/hud.menu").decode("latin1")).encode("latin1")
     for k in blue_theme.HUD_BLUE+blue_theme.HUD_TINT:
@@ -240,7 +419,7 @@ def blue_menus():
         f=io.BytesIO(); blue_theme.letters(Image.open(io.BytesIO(read(f"gfx/menus/{n}.tga"))),k=="r").save(f,"TGA"); r[f"gfx/menus/ultra_letters_{k}.tga"]=f.getvalue()
     r["shaders/ultra_menu.shader"]="".join(blue_theme.SHADER%(k,k) for k in "lr").encode()
     # the title above the tabs, 428x112 in a 640x480 menu stretched over a 16:9 screen
-    from title_image import title,YELLOW
+    sys.path.insert(0,ROOT+"/tools/ultra/comparison"); from title_image import title,YELLOW
     m=title(960); h=224; w=round(h*m.width/m.height*1024/256/((428/640*16)/(112/480*9))); T=Image.new("L",(1024,256)); T.paste(m.resize((w,h),Image.LANCZOS),((1024-w)//2,16))
     glow=T.filter(ImageFilter.GaussianBlur(7)).point(lambda v:v*.45); f=io.BytesIO()
     Image.merge("RGBA",[Image.new("L",T.size,c) for c in YELLOW]+[Image.composite(T,glow,T)]).save(f,"TGA"); r["gfx/menus/jediacademy.tga"]=f.getvalue()
@@ -249,6 +428,7 @@ p=B+("/test.pk3" if TEST else "/zZz_ultra_menu.pk3")
 with zipfile.ZipFile(p,"w",zipfile.ZIP_DEFLATED) as z:
     if TEST: z.writestr('ui/menus.txt',orig('menus.txt').replace('loadMenu { "ui/main.menu"','loadMenu { "ui/setup.menu"',1))
     if not TEST:
-        for f,d in (main_menu()|blue_menus()).items(): z.writestr(f,d)
+        blue=blue_menus()
+        for f,d in (main_menu(blue["ui/ingamewpnselect.menu"].decode("latin1"))|blue).items(): z.writestr(f,d)
     for f,s in out.items(): z.writestr(f"ui/{f}.menu",s.replace("\n","\r\n").encode("latin1")); open(f"{B}/{'t_' if TEST else ''}{f}.menu","w").write(s)
 print(p)

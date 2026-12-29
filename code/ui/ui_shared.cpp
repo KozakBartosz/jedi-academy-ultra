@@ -4746,6 +4746,13 @@ qboolean ItemParse_cvarStrList( itemDef_t *item)
 		for (; multiPtr->count < uiInfo.playerSpeciesCount; multiPtr->count++)
 		{
 			multiPtr->cvarList[multiPtr->count] = String_Alloc(Q_strupr(va("@MENUS_%s",uiInfo.playerSpecies[multiPtr->count].Name )));	//look up translation
+			if ( !SE_GetString( &multiPtr->cvarList[multiPtr->count][1] )[0] )
+			{	// Added characters, such as Kyle, have no text in the game's string files.
+				char name[MAX_QPATH];
+				Q_strncpyz( name, uiInfo.playerSpecies[multiPtr->count].Name, sizeof(name) );
+				name[0] = toupper( name[0] );
+				multiPtr->cvarList[multiPtr->count] = String_Alloc( name );
+			}
 			multiPtr->cvarStr[multiPtr->count] = uiInfo.playerSpecies[multiPtr->count].Name;	//value
 		}
 		return qtrue;

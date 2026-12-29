@@ -299,6 +299,18 @@ void SP_waypoint_navgoal( gentity_t *ent )
 	G_FreeEntity( ent );//can't do this, they need to be found later by some functions, though those could be fixed, maybe?
 }
 
+// Jedi Outcast maps: the number is the radius. They may stand closer to a wall than the full size allows.
+static void G_SpawnOutcastNavgoal( gentity_t *ent, int radius )
+{
+	ent->radius = radius;
+	ent->spawnflags |= 1;//SOLID_OK
+	SP_waypoint_navgoal( ent );
+}
+void SP_waypoint_navgoal_8( gentity_t *ent ) { G_SpawnOutcastNavgoal( ent, 8 ); }
+void SP_waypoint_navgoal_4( gentity_t *ent ) { G_SpawnOutcastNavgoal( ent, 4 ); }
+void SP_waypoint_navgoal_2( gentity_t *ent ) { G_SpawnOutcastNavgoal( ent, 2 ); }
+void SP_waypoint_navgoal_1( gentity_t *ent ) { G_SpawnOutcastNavgoal( ent, 1 ); }
+
 /*
 -------------------------
 Svcmd_Nav_f

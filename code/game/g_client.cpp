@@ -30,6 +30,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "wp_saber.h"
 #include "g_vehicles.h"
 #include "objectives.h"
+#include "g_outcast.h"
 #include "b_local.h"
 
 extern int WP_SaberInitBladeData( gentity_t *ent );
@@ -88,11 +89,19 @@ Targets will be fired when someone spawns in on them.
 void SP_info_player_deathmatch(gentity_t *ent) {
 	SP_misc_teleporter_dest (ent);
 
+	if ( G_OutcastArsenal() )
+	{
+		G_OutcastRegisterArsenal();
+	}
 	if ( ent->spawnflags & 32 ) // STUN_BATON
 	{
 		RegisterItem( FindItemForWeapon( WP_STUN_BATON ));
+		if ( G_OutcastMap() && !G_OutcastArsenal() )
+		{
+			RegisterItem( FindItemForWeapon( WP_BLASTER_PISTOL ));
+		}
 	}
-	else
+	if ( !( ent->spawnflags & 32 ) || G_OutcastArsenalHas( WP_SABER ) )
 	{
 		RegisterItem( FindItemForWeapon( WP_SABER ) );	//these are given in ClientSpawn(), but we register them now before cgame starts
 		saberInfo_t	saber;
@@ -2682,6 +2691,11 @@ qboolean ClientSpawn(gentity_t *ent, SavedGameJustLoaded_e eSavedGameJustLoaded 
 		{
 			client->ps.weapons[WP_STUN_BATON] = 1;
 			client->ps.weapon = WP_STUN_BATON;
+			if ( G_OutcastMap() && !G_OutcastArsenal() )
+			{//Academy gives only the baton here, but the pistol is what Kyle starts Outcast with
+				client->ps.weapons[WP_BLASTER_PISTOL] = 1;
+				client->ps.weapon = WP_BLASTER_PISTOL;
+			}
 		}
 		else
 		{	// give the saber because most test maps will not have the STUN BATON flag set
@@ -2830,6 +2844,10 @@ qboolean ClientSpawn(gentity_t *ent, SavedGameJustLoaded_e eSavedGameJustLoaded 
 			ent->client->ps.weapon = WP_NONE;
 			ent->client->ps.weaponstate = WEAPON_READY;
 			ent->client->ps.dualSabers = qfalse;
+		}
+		if ( G_OutcastArsenal() )
+		{
+			G_OutcastGiveArsenal( ent );
 		}
 
 		if ( ent->client->ps.weapons[WP_SABER] )

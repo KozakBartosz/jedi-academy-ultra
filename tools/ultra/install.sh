@@ -13,6 +13,8 @@ for p in menu water sparks maps textures pbr ground; do
     cp -c $R/build/ultra/$f "$GAME_DIR/jaenhanced/$f"
   fi
 done
+# the Outcast campaign, big and always possible to build again, so without a copy of the previous one
+for f in $R/build/ultra_outcast/zzz_outcast*.pk3(N); do cp -c $f "$GAME_DIR/base/"; done
 install_into "$APP"
 hide_copies
 touch "$APP"; $LSREGISTER -f "$APP"  # shows a new name and icon right away
