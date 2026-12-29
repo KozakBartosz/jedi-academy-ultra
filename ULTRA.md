@@ -9,6 +9,7 @@ The repo holds only code and scripts. The game is not here, you need your own co
 
 **Graphics** (the Ultra tab in the settings)
 - reflections on water, concrete, glass, metal, grates and models (`M` turns them on and off),
+- saber blades in reflections are calculated from where the blade is, so they stay whole, soft and visible even when the blade is outside of the picture (`r_ssrSabers`, 0 = found on the screen; `r_ssrSaberBlur`),
 - soft shadows in corners, also called ambient occlusion (`O` turns them on and off),
 - colour styles, sharpening and darker edges of the picture,
 - separate resolution for the 3D world, reflections and shadows, while the menus stay sharp,

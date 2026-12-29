@@ -68,6 +68,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_SceneMap", GLSL_INT, 1 },
 	{ "u_WaterSceneMap", GLSL_INT, 1 },
 	{ "u_MaterialMap", GLSL_INT, 1 },
+	{ "u_SceneDepthMap", GLSL_INT, 1 },
 	{ "u_TextureContrast", GLSL_FLOAT, 1 },
 
 	{ "u_ScreenImageMap", GLSL_INT, 1 },
@@ -136,6 +137,8 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_CubeMapOldInfo", GLSL_VEC4, 1 },
 	{ "u_RoomMapInfo", GLSL_VEC4, 1 },
 	{ "u_RoomMapOldInfo", GLSL_VEC4, 1 },
+	{ "u_SaberBlades", GLSL_VEC4, MAX_SSR_SABERS * 3 },
+	{ "u_SaberInfo", GLSL_VEC4, 1 },
 
 	{ "u_AlphaTestType",		GLSL_INT, 1 },
 
@@ -1188,6 +1191,39 @@ void GLSL_SetUniformVec2N(shaderProgram_t *program, int uniformNum, const float 
 	memcpy(compare, v, sizeof(vec2_t) * numVec2s);
 
 	qglUniform2fv(uniforms[uniformNum], numVec2s, v);
+}
+
+void GLSL_SetUniformVec4N(shaderProgram_t *program, int uniformNum, const float *v, int numVec4s)
+{
+	GLint *uniforms = program->uniforms;
+	float *compare = (float *)(program->uniformBuffer + program->uniformBufferOffsets[uniformNum]);
+
+	if (uniforms[uniformNum] == -1)
+		return;
+
+	if (uniformsInfo[uniformNum].type != GLSL_VEC4)
+	{
+		ri.Printf(PRINT_WARNING, "GLSL_SetUniformVec4N: wrong type for uniform %i in program %s\n", uniformNum, program->name);
+		return;
+	}
+
+	if (uniformsInfo[uniformNum].size < numVec4s)
+	{
+		ri.Printf(PRINT_WARNING, "GLSL_SetUniformVec4N: uniform %i only has %d elements! Tried to set %d\n",
+			uniformNum,
+			uniformsInfo[uniformNum].size,
+			numVec4s);
+		return;
+	}
+
+	if (memcmp(compare, v, sizeof(vec4_t) * numVec4s) == 0)
+	{
+		return;
+	}
+
+	memcpy(compare, v, sizeof(vec4_t) * numVec4s);
+
+	qglUniform4fv(uniforms[uniformNum], numVec4s, v);
 }
 
 void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t v)
@@ -2366,6 +2402,7 @@ static int GLSL_LoadGPUProgramSSR(
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_CUBEMAPOLD, 4);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCENEMAP, 5);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_MATERIALMAP, 6);
+		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_SCENEDEPTHMAP, 3); // only the last program, it has no cube maps
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_WATERSCENEMAP, 7);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_BLENDMAP, 8);
 		GLSL_SetUniformInt(&tr.ssrShader[i], UNIFORM_ROOMMAP, 7); // the first program does not use the two above

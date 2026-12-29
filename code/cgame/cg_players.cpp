@@ -7208,6 +7208,21 @@ static int CG_SaberArc( const vec3_t base, const vec3_t tip, const vec3_t oldBas
 	return count;
 }
 
+// Tells the renderer that this line is a blade and not a piece of its trail, see RF_SABER_BLADE.
+static void CG_MarkSaberBlade( refEntity_t *core, saber_colors_t color, saber_crystals_t crystals, float glowRadius )
+{
+	vec3_t rgb = { 1, 1, 1 };
+
+	if ( crystals & SABER_CRYSTAL_BLACK )
+	{// gives no light
+		return;
+	}
+	CG_RGBForSaberColor( color, rgb );
+	core->renderfx |= RF_SABER_BLADE;
+	VectorCopy( rgb, core->axis[0] );
+	core->axis[1][0] = glowRadius;
+}
+
 void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t trail_muz, float lengthMax, float radius, saber_colors_t color, int rfx, qboolean doLight, saber_crystals_t crystals )
 {
 	vec3_t	dif, mid, blade_dir, end_dir, trail_dir, base_dir;
@@ -7417,7 +7432,9 @@ void CG_DoSFXSaber( vec3_t blade_muz, vec3_t blade_tip, vec3_t trail_tip, vec3_t
 		saber.shaderTexCoord[0] = saber.shaderTexCoord[1] = 1.0f;
 		saber.shaderRGBA[0] = saber.shaderRGBA[1] = saber.shaderRGBA[2] = saber.shaderRGBA[3] = 0xff;
 				
+		CG_MarkSaberBlade( &saber, color, crystals, effectradius );
 		cgi_R_AddRefEntityToScene( &saber );
+		saber.renderfx = rfx;
 	}
 	
 	{
@@ -7772,6 +7789,7 @@ static void CG_DoSaber( vec3_t origin, vec3_t dir, float length, float lengthMax
 	saber.radius = (radiusStart + Q_flrand(-1.0f, 1.0f) * radiusRange)*radiusmult;
 //	saber.radius = (1.0 + Q_flrand(-1.0f, 1.0f) * 0.2f)*radiusmult;
 
+	CG_MarkSaberBlade( &saber, color, crystals, radius );
 	cgi_R_AddRefEntityToScene( &saber );
 }
 

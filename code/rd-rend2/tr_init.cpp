@@ -190,6 +190,8 @@ cvar_t  *r_glossiness;
 cvar_t  *r_metalness;
 cvar_t  *r_cubeMapStrength;
 cvar_t  *r_ssrMaterial;
+cvar_t  *r_ssrSabers;
+cvar_t  *r_ssrSaberBlur;
 cvar_t  *r_pshadowDist;
 cvar_t  *r_imageUpsample;
 cvar_t  *r_imageUpsampleMaxSize;
@@ -1628,6 +1630,8 @@ void R_Register( void )
 	r_glossiness = ri.Cvar_Get( "r_glossiness", "0.75", CVAR_ARCHIVE, "Higher makes every material smoother, 1 is what the material says" );
 	r_metalness = ri.Cvar_Get( "r_metalness", "1", CVAR_ARCHIVE, "Lower makes metal look painted, 1 is what the material says" );
 	r_cubeMapStrength = ri.Cvar_Get( "r_cubeMapStrength", "1", CVAR_ARCHIVE, "Strength of the reflections from cube maps (r_cubeMapping)" );
+	r_ssrSabers = ri.Cvar_Get( "r_ssrSabers", "1", CVAR_ARCHIVE, "1: reflections of saber blades are calculated from where the blade is, 0: found on the screen like everything else" );
+	r_ssrSaberBlur = ri.Cvar_Get( "r_ssrSaberBlur", "1", CVAR_ARCHIVE, "How soft the reflections of saber blades are with r_ssrSabers 1, 0 to 3" );
 	r_ssrMaterial = ri.Cvar_Get( "r_ssrMaterial", "1", CVAR_ARCHIVE, "How much screen space reflections follow normal and roughness maps" );
 	r_textureContrast = ri.Cvar_Get( "r_textureContrast", "1.2", CVAR_ARCHIVE, "Brings out the detail of walls, floors and objects, 0 is the original" );
 	r_dlightMode = ri.Cvar_Get( "r_dlightMode", "2", CVAR_ARCHIVE | CVAR_LATCH, "1: light only, 2: lights can cast soft shadows, see r_dlightShadows" );

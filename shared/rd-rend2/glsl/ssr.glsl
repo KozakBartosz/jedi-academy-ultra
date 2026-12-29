@@ -119,6 +119,31 @@ bool NeedsAll(float surfaceClass, vec3 material, vec2 uv)
 	return surfaceClass < 0.5 || Sharp(material) > 0.8 || (surfaceClass < 1.5 && IsCrystal(uv));
 }
 
+// How much a surface mirrors at this angle
+float Fresnel(float surfaceClass, float slab, bool wet, float cosTheta)
+{
+	bool rough = surfaceClass > 2.5;
+	bool ground = surfaceClass > 3.5;
+	float f0 = surfaceClass < 0.5 ? 0.30 : (ground ? 0.28 : (rough ? mix(wet ? 0.35 : 0.20, wet ? 0.45 : 0.35, slab) : 0.35));
+	return f0 + (1.0 - f0) * pow(1.0 - cosTheta, 3.0);
+}
+
+// How much each kind of surface shows: water and stone a lot, plants only a hint
+float Gain(float surfaceClass, bool wet, bool object, bool glass)
+{
+	bool rough = surfaceClass > 2.5;
+	bool ground = surfaceClass > 3.5;
+	bool textured = surfaceClass > 1.5;
+	return surfaceClass < 0.5 ? 3.0 : (ground ? 0.35 : (rough ? (wet ? 4.5 : 3.0) : (object ? 2.0 : (textured ? 1.3 : (glass ? 2.5 : 1.0)))));
+}
+
+// The same for something as smooth as a mirror
+float MirrorStrength(bool metal, float cosTheta)
+{
+	float schlick = pow(1.0 - cosTheta, 4.0);
+	return min(u_Color.x * 1.3, 1.0) * (metal ? 0.75 + 0.2 * schlick : 0.30 + 0.6 * schlick);
+}
+
 #if defined(SSR_TRACE)
 
 out vec4 out_Glow;                  // linear depth, class + reflectivity
@@ -587,10 +612,8 @@ void main()
 	vec3 dir = reflect(viewDir, normal);
 
 	float cosTheta = clamp(-dot(viewDir, normal), 0.0, 1.0);
-	float f0 = surfaceClass < 0.5 ? 0.30 : (ground ? 0.28 : (rough ? mix(wet ? 0.35 : 0.20, wet ? 0.45 : 0.35, slab) : 0.35));
-	float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosTheta, 3.0);
-	// how much each kind of surface shows: water and stone a lot, plants only a hint
-	float gain = surfaceClass < 0.5 ? 3.0 : (ground ? 0.35 : (rough ? (wet ? 4.5 : 3.0) : (object ? 2.0 : (textured ? 1.3 : (glass ? 2.5 : 1.0)))));
+	float fresnel = Fresnel(surfaceClass, slab, wet, cosTheta);
+	float gain = Gain(surfaceClass, wet, object, glass);
 
 	vec2 hitUV;
 	bool saber;
@@ -681,8 +704,7 @@ void main()
 	float cover = rough ? mix(0.25, 0.75, slab) : (textured ? 0.7 : (glass ? 0.5 : 1.0));
 	if (mirror > 0.0)
 	{
-		float schlick = pow(1.0 - cosTheta, 4.0);
-		float full = hit * min(u_Color.x * 1.3, 1.0) * (material.y > 0.5 ? 0.75 + 0.2 * schlick : 0.30 + 0.6 * schlick);
+		float full = hit * MirrorStrength(material.y > 0.5, cosTheta);
 		float mixed = mix(alpha, full, mirror);
 		color = mix(color * alpha, hitColor * full, mirror) / max(mixed, 0.0001);
 		alpha = mixed;
@@ -764,6 +786,178 @@ void main()
 
 #else
 
+uniform sampler2D u_SceneDepthMap;  // raw scene depth without saber blades
+
+#define MAX_SABERS 16
+uniform vec4 u_SaberBlades[MAX_SABERS * 3]; // base and radius of the core, tip and radius of the glow, colour. Relative to the camera
+uniform vec4 u_SaberInfo;           // x: how many, y: how soft
+
+// Keeps the part of the line where distance grows above zero. False: nothing is left
+bool ClipLine(inout vec3 a, inout vec3 b, float distanceA, float distanceB)
+{
+	if (max(distanceA, distanceB) <= 0.0)
+		return false;
+	if (distanceA < 0.0)
+		a = mix(b, a, distanceB / (distanceB - distanceA));
+	else if (distanceB < 0.0)
+		b = mix(a, b, distanceA / (distanceA - distanceB));
+	return true;
+}
+
+// Light from a bright line seen by a surface that scatters its reflection. All sizes are
+// angles, the reflected ray is at (0, 0). blur: how far the surface scatters in x and y.
+float LineLight(vec2 a, vec2 b, vec2 blur, float radius)
+{
+	vec2 sigma = sqrt(blur * blur + radius * radius * 0.5);
+	vec2 p = a / sigma;
+	vec2 along = b / sigma - p;
+	float len = max(length(along), 0.0001);
+	along /= len;
+	float start = dot(p, along);
+	float side = p.x * along.y - p.y * along.x;
+	// the wider it is scattered, the weaker it gets
+	float width = 2.0 * radius * max(length(b - a), radius) / (max(len, radius / max(sigma.x, sigma.y)) * sigma.x * sigma.y);
+	// tanh is close to the integral of the bell curve. Above about 40 the graphics card
+	// returns no number at all, which made black holes in the picture
+	vec2 ends = tanh(clamp(0.85 * vec2(start, start + len), -8.0, 8.0));
+	return min(width * 0.4, 1.0) * exp(-0.5 * min(side * side, 100.0)) * 0.5 * (ends.y - ends.x);
+}
+
+// 0: something stands between the surface and the blade
+float SaberVisible(vec3 from, vec3 to, float noise)
+{
+	const int STEPS = 10;
+	vec2 size = vec2(textureSize(u_SceneDepthMap, 0));
+	float stepLength = distance(from, to) / float(STEPS);
+	float visible = 1.0;
+	for (int i = 1; i <= STEPS; i++)
+	{
+		// the last one is the blade itself
+		bool last = i == STEPS;
+		vec3 p = mix(from, to, last ? 1.0 : (float(i) - noise) / float(STEPS));
+		float z = dot(p, u_ViewForward) / u_ViewInfo.y;
+		if (z < 1.0)
+			continue;
+		vec2 uv = vec2(-dot(p, u_ViewLeft) / dot(u_ViewLeft, u_ViewLeft), dot(p, u_ViewUp) / dot(u_ViewUp, u_ViewUp)) * u_ViewInfo.y / z * 0.5 + 0.5;
+		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+			continue;
+		float raw = texelFetch(u_SceneDepthMap, min(ivec2(ToTexture(uv) * size), ivec2(size) - 1), 0).r;
+		float behind = z - u_ViewInfo.y / mix(u_ViewInfo.x, 1.0, raw);
+		// Hidden behind its owner it still shines on the floor. That far behind something it
+		// is in another room.
+		if (last)
+			visible *= 1.0 - smoothstep(50.0, 100.0, behind);
+		else if (behind > 1.0 + z * 0.01 && behind < 12.0 + stepLength)
+			return 0.0;
+	}
+	return visible;
+}
+
+// The rays of SSR_TRACE lose something as thin as a blade: it broke up into dots, and was gone
+// outside of the screen. Where a blade is and how a surface scatters is known, so its
+// reflection needs no search and has no noise.
+vec3 SaberReflections(vec4 mask)
+{
+	float surfaceClass = floor(mask.w);
+	float reflectivity = fract(mask.w);
+	if (reflectivity < 0.004)
+		return vec3(0.0);
+
+	vec2 flatEncoded;
+	vec3 material = Material(var_TexCoords, flatEncoded);
+	vec3 normal = DecodeNormal(mask.xy);
+	vec3 flatNormal = material.z > 0.5 ? DecodeNormal(flatEncoded) : normal;
+	vec2 ndc = var_TexCoords * 2.0 - 1.0;
+	vec3 pos = (u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) / u_ViewInfo.y * mask.z;
+	vec3 viewDir = normalize(pos);
+
+	// the same kinds of surfaces as in SSR_TRACE
+	bool rough = surfaceClass > 2.5;
+	bool ground = surfaceClass > 3.5;
+	bool textured = surfaceClass > 1.5;
+	bool water = surfaceClass < 0.5;
+	bool glass = !textured && !water && reflectivity > 0.9;
+	bool crystal = glass && IsCrystal(var_TexCoords);
+	bool object = textured && !rough && reflectivity > 0.87;
+	float slab = rough && !ground ? smoothstep(0.93, 0.98, reflectivity) * smoothstep(0.7, 0.95, flatNormal.z) : 0.0;
+	bool wet = rough && !ground && abs(reflectivity - 0.972) < 0.006;
+	float follow = material.z * u_Color.w;
+	float mirror = water ? 0.0 : Mirror(material);
+
+	// small bumps are part of the blur, or they would cut the line into pieces
+	// (on water some of them stay, so it still ripples)
+	normal = normalize(mix(normal, flatNormal, water ? 0.6 : 0.85));
+	if (dot(viewDir, normal) > -0.02)
+		normal = normalize(normal - viewDir * (dot(viewDir, normal) + 0.02));
+	float cosTheta = clamp(-dot(viewDir, normal), 0.0, 1.0);
+
+	float strength = min(Fresnel(surfaceClass, slab, wet, cosTheta) * reflectivity * Gain(surfaceClass, wet, object, glass) * u_Color.x,
+		water ? 0.92 : (object ? 0.40 : 1.0));
+	strength = mix(strength, MirrorStrength(material.y > 0.5, cosTheta), mirror);
+	if (crystal)
+		strength = min(u_Color.x * 1.6, 1.0) * 0.6;
+	if (strength < 0.002)
+		return vec3(0.0);
+
+	float scatter = water ? 0.05 : (ground ? 0.30 : (rough ? mix(0.18, 0.09, slab) : (textured ? 0.11 : (glass ? 0.02 : 0.05))));
+	scatter = mix(scatter, 0.02 + 0.30 * material.x, follow);
+	// stone and dirt never get as clear as a polished floor, whatever their maps say
+	if (rough && !wet)
+		scatter = max(scatter, 0.14);
+	float clear = 1.0 - smoothstep(0.06, 0.14, scatter);
+	strength *= mix(rough ? 0.35 : 0.7, 1.0, clear);
+	scatter *= u_SaberInfo.y;
+
+	vec3 dir = reflect(viewDir, normal);
+	vec3 side = normalize(cross(dir, normal));
+	vec3 up = cross(side, dir);
+	// at a flat angle a reflection is drawn out towards the viewer, not to the sides
+	vec2 blur = scatter * vec2(max(cosTheta, 0.3), 1.0);
+
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	// changes every frame, temporal anti-aliasing evens it out
+	float noise = fract((float((pixel.x + 2 * pixel.y) % 5) + 0.5) / 5.0 + u_SpecularScale.y * 0.5);
+
+	vec3 sum = vec3(0.0);
+	int count = min(int(u_SaberInfo.x), MAX_SABERS);
+	for (int i = 0; i < count; i++)
+	{
+		vec4 base = u_SaberBlades[i * 3];
+		vec4 tip = u_SaberBlades[i * 3 + 1];
+		vec3 a = base.xyz - pos;
+		vec3 b = tip.xyz - pos;
+		// only what is in front of the surface and ahead of the ray
+		if (!ClipLine(a, b, dot(a, flatNormal), dot(b, flatNormal)) || !ClipLine(a, b, dot(a, dir) - 0.5, dot(b, dir) - 0.5))
+			continue;
+
+		vec2 inverse = 1.0 / max(vec2(dot(a, dir), dot(b, dir)), 0.25);
+		vec2 a2 = vec2(dot(a, side), dot(a, up)) * inverse.x;
+		vec2 b2 = vec2(dot(b, side), dot(b, up)) * inverse.y;
+		vec2 line = (b2 - a2) / (blur + 0.001);
+		float t = clamp(-dot(a2 / (blur + 0.001), line) / max(dot(line, line), 0.000001), 0.0, 1.0);
+		float closest = mix(inverse.x, inverse.y, t);
+
+		// On clear surfaces the white core stays narrower than physics wants, or the glow
+		// around it would swallow it
+		vec3 light = vec3(mix(1.0, 3.5, clear)) * LineLight(a2, b2, blur * mix(1.0, 0.4, clear), base.w * 0.8 * closest) +
+			u_SaberBlades[i * 3 + 2].rgb * LineLight(a2, b2, blur, tip.w * 0.6 * closest);
+		if (max(light.r, max(light.g, light.b)) * strength < 0.002)
+			continue;
+
+		// the point on the blade, t is measured on the screen of the surface
+		float at = t * inverse.y / closest;
+		sum += light * SaberVisible(pos + flatNormal * 0.5, pos + mix(a, b, at), noise);
+	}
+
+	// metal colours what it mirrors
+	if (follow * material.y > 0.0)
+	{
+		vec3 own = textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb + 0.002;
+		sum *= mix(vec3(1.0), min(own / dot(own, vec3(0.2126, 0.7152, 0.0722)), vec3(2.0)), 0.5 * follow);
+	}
+	return sum * strength;
+}
+
 void main()
 {
 	out_Color = vec4(0.0);
@@ -807,6 +1001,9 @@ void main()
 		shine = mix(shine, 1.0, Mirror(material));
 		out_Color *= min(shine, 0.97 / max(out_Color.a, 0.001));
 	}
+
+	if (u_SaberInfo.x > 0.0)
+		out_Color.rgb += SaberReflections(mask);
 
 	// Glitter where a wave tips towards the light above and ahead. Done here because it
 	// needs the full resolution. As bright as what the water mirrors, so none in the dark.

@@ -2521,6 +2521,52 @@ static void RB_GetSSRHalf( vec4_t half )
 	VectorSet4(half, on ? 1.0f : 0.0f, (float)(backEndData->realFrameNumber & 1), (float)(width / 2), 0.0f);
 }
 
+// Fills blades with what ssr.glsl needs to draw the reflections of saber blades, three vectors for
+// each: base and core radius, tip and glow radius, colour. Positions are relative to the camera.
+// Returns how many there are, the closest ones if there are too many.
+static int RB_GetSaberBlades( vec4_t *blades )
+{
+	const trRefEntity_t *found[MAX_SSR_SABERS];
+	float distances[MAX_SSR_SABERS];
+	int count = 0;
+
+	for (int i = 0; i < backEnd.refdef.num_entities; i++)
+	{
+		const trRefEntity_t *ent = &backEnd.refdef.entities[i];
+		if (ent->e.reType != RT_LINE || !(ent->e.renderfx & RF_SABER_BLADE) || (ent->e.renderfx & RF_THIRD_PERSON))
+			continue;
+
+		const float distance = DistanceSquared(ent->e.origin, backEnd.viewParms.ori.origin);
+		int at = count;
+		while (at > 0 && distances[at - 1] > distance)
+			at--;
+		if (at == MAX_SSR_SABERS)
+			continue;
+		if (count < MAX_SSR_SABERS)
+			count++;
+		for (int j = count - 1; j > at; j--)
+		{
+			found[j] = found[j - 1];
+			distances[j] = distances[j - 1];
+		}
+		found[at] = ent;
+		distances[at] = distance;
+	}
+
+	for (int i = 0; i < count; i++)
+	{
+		const refEntity_t *e = &found[i]->e;
+		vec4_t *blade = blades + i * 3;
+		VectorSubtract(e->oldorigin, backEnd.viewParms.ori.origin, blade[0]);
+		blade[0][3] = e->radius;
+		VectorSubtract(e->origin, backEnd.viewParms.ori.origin, blade[1]);
+		blade[1][3] = e->axis[1][0];
+		VectorCopy(e->axis[0], blade[2]);
+		blade[2][3] = 0.0f;
+	}
+	return count;
+}
+
 // depthCopied: RB_RenderGTAO has already filled tr.ssrDepthFbo
 static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCopied )
 {
@@ -2540,18 +2586,22 @@ static bool RB_RenderSSR( drawSurf_t *drawSurfs, int numDrawSurfs, bool depthCop
 	backEnd.ssrFill = SSRFILL_MASK;
 	RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
 
-	// half resolution scene depth plus saber blades, which never write depth themselves
+	// half resolution scene depth plus saber blades, which never write depth themselves. With
+	// r_ssrSabers the rays go through the blades and SSR_APPLY draws them
 	if (!depthCopied)
 		RB_HalveDepth();
-	FBO_Bind(tr.ssrDepthFbo);
-	const int depthStep = tr.ssrDepthPercent == 100 ? 1 : 2;
-	GL_SetViewportAndScissor(
-		backEnd.viewParms.viewportX / depthStep, backEnd.viewParms.viewportY / depthStep,
-		backEnd.viewParms.viewportWidth / depthStep, backEnd.viewParms.viewportHeight / depthStep);
-	qglBlendEquation(GL_MIN);
-	backEnd.ssrFill = SSRFILL_LINES;
-	RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
-	qglBlendEquation(GL_FUNC_ADD);
+	if (!r_ssrSabers->integer)
+	{
+		FBO_Bind(tr.ssrDepthFbo);
+		const int depthStep = tr.ssrDepthPercent == 100 ? 1 : 2;
+		GL_SetViewportAndScissor(
+			backEnd.viewParms.viewportX / depthStep, backEnd.viewParms.viewportY / depthStep,
+			backEnd.viewParms.viewportWidth / depthStep, backEnd.viewParms.viewportHeight / depthStep);
+		qglBlendEquation(GL_MIN);
+		backEnd.ssrFill = SSRFILL_LINES;
+		RB_RenderDrawSurfList(drawSurfs, numDrawSurfs);
+		qglBlendEquation(GL_FUNC_ADD);
+	}
 	backEnd.ssrFill = SSRFILL_NONE;
 
 	const vec4_t parms = { r_ssrStrength->value, 0.0f, (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
@@ -2687,6 +2737,16 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene, bool
 		vec4_t fogInfo;
 		RB_GetGlobalFog(fogInfo);
 		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_FOGCOLORMASK, fogInfo);
+
+		vec4_t blades[MAX_SSR_SABERS * 3];
+		const int numBlades = r_ssrSabers->integer ? RB_GetSaberBlades(blades) : 0;
+		const vec4_t saberInfo = { (float)numBlades, Com_Clamp(0.0f, 3.0f, r_ssrSaberBlur->value), 0.0f, 0.0f };
+		GLSL_SetUniformVec4(&tr.ssrShader[2], UNIFORM_SABERINFO, saberInfo);
+		if (numBlades)
+		{
+			GLSL_SetUniformVec4N(&tr.ssrShader[2], UNIFORM_SABERBLADES, blades[0], numBlades * 3);
+			GL_BindToTMU(tr.ssrDepthImage, 3);
+		}
 		RB_InstantTriangle();
 	}
 

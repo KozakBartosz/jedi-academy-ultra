@@ -20,6 +20,8 @@ ROWS=[ # label, description, kind, cvar, values
 ("Reflections:","Reflections on water, floors, metal and stone. Also on the M key.","m","r_ssr",OFF),
 ("Reflection Resolution:","Resolution of the reflections. Lower is faster and softer.","s","r_ssrScale","0.8 .1 1"),
 ("Reflection Strength:","How strong the reflections are.","s","r_ssrStrength","0.31 0 1"),
+("Saber Reflections:","Calculated ones are smooth and never break up. Screen is the old way.","m","r_ssrSabers",'{ "Screen" 0 "Calculated" 1 }'),
+("Saber Reflection Blur:","How soft the reflections of lightsabers are.","s","r_ssrSaberBlur","1 0 3"),
 ("Ambient Occlusion:","Soft shading in corners and under objects. Also on the O key.","m","r_ao",OFF),
 ("Occlusion Resolution:","Resolution of the ambient occlusion. Lower is faster and softer.","s","r_aoScale",".5 .25 1"),
 ("Occlusion Strength:","How dark the ambient occlusion is.","s","r_aoStrength","0.65 0 2"),

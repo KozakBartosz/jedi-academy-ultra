@@ -184,7 +184,9 @@ void main()
 	if (u_Color.x > 10.5)
 	{
 		out_Color = vec4(0.0);
-		out_Glow.z = 0.03;
+		// three steps of 8 bits. The glow is a row of overlapping sprites: with 0.03 the middle
+		// of the blade reached 0.5, counted as crystal, and showed up in reflections again
+		out_Glow.z = 0.012;
 		return;
 	}
 #if defined(USE_ALPHA_TEST)

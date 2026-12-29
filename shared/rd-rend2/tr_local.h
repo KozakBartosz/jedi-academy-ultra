@@ -1041,6 +1041,7 @@ enum ssrFill_t
 
 // how much wider the squares of saber blades are in that copy than on the screen
 #define SSR_LINE_WIDEN 2.5f
+#define MAX_SSR_SABERS 16 // same as in ssr.glsl
 
 struct shader_s;
 AlphaTestType R_SSRCutout( const struct shader_s *sh, const shaderStage_t *stage );
@@ -1486,6 +1487,7 @@ typedef enum
 	UNIFORM_SCENEMAP,
 	UNIFORM_WATERSCENEMAP,
 	UNIFORM_MATERIALMAP,
+	UNIFORM_SCENEDEPTHMAP,
 	UNIFORM_TEXTURECONTRAST,
 
 	UNIFORM_SCREENIMAGEMAP,
@@ -1554,6 +1556,8 @@ typedef enum
 	UNIFORM_CUBEMAPOLDINFO,
 	UNIFORM_ROOMMAPINFO,
 	UNIFORM_ROOMMAPOLDINFO,
+	UNIFORM_SABERBLADES,
+	UNIFORM_SABERINFO,
 
 	UNIFORM_ALPHA_TEST_TYPE,
 
@@ -3069,6 +3073,8 @@ extern  cvar_t  *r_glossiness;
 extern  cvar_t  *r_metalness;
 extern  cvar_t  *r_cubeMapStrength;
 extern  cvar_t  *r_ssrMaterial;
+extern  cvar_t  *r_ssrSabers;
+extern  cvar_t  *r_ssrSaberBlur;
 extern  cvar_t  *r_pshadowDist;
 extern  cvar_t  *r_recalcMD3Normals;
 extern  cvar_t  *r_imageUpsample;
@@ -3589,6 +3595,7 @@ void GLSL_SetUniformFloat(shaderProgram_t *program, int uniformNum, GLfloat valu
 void GLSL_SetUniformFloatN(shaderProgram_t *program, int uniformNum, const float *v, int numFloats);
 void GLSL_SetUniformVec2(shaderProgram_t *program, int uniformNum, const vec2_t v);
 void GLSL_SetUniformVec2N(shaderProgram_t *program, int uniformNum, const float *v, int numVec2s);
+void GLSL_SetUniformVec4N(shaderProgram_t *program, int uniformNum, const float *v, int numVec4s);
 void GLSL_SetUniformVec3(shaderProgram_t *program, int uniformNum, const vec3_t v);
 void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t v);
 void GLSL_SetUniformMatrix4x3(shaderProgram_t *program, int uniformNum, const float *matrix, int numElements = 1);

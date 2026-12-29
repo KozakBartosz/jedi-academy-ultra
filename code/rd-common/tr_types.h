@@ -81,6 +81,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define RF_ALPHA_FADE		0x800000	// hacks blend mode and uses whatever the set alpha is.
 #define RF_PULSATE			0x1000000	// for things like a dropped saber, where we want to add an extra visual clue
 #define RF_G2MINLOD			0x2000000	// force Lowest lod on g2
+#define RF_SABER_BLADE		0x8000000	// RT_LINE: the core of a saber blade, axis[0] is its colour, axis[1][0] the radius of its glow. Reflections draw it from that
 #define RF_MORELIGHT		0x4000000	// allways have some light (viewmodel, some items) | SP version which is different from MP
 
 // refdef flags
