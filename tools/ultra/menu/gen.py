@@ -200,7 +200,7 @@ def main_menu():
     c,m=s.split("\tmenuDef\n",1)
     here=os.path.dirname(os.path.abspath(__file__)); more={"gfx/menus/ultra_start.jpg":open(here+"/start.jpg","rb").read()} if os.path.exists(here+"/start.jpg") else {}
     side=blue_theme.side(); more|={"gfx/menus/ultra_side_l.png":png(side),"gfx/menus/ultra_side_r.png":png(side.transpose(Image.FLIP_LEFT_RIGHT))}
-    if "gfx/menus/ultra_start.jpg" in more: more["menu/splash.jpg"]=splash(here+"/start.jpg",title,YELLOW)
+    if "gfx/menus/ultra_start.jpg" in more: more["menu/splash.jpg"]=more["menu/art/unknownmap.jpg"]=splash(here+"/start.jpg",title,YELLOW)  # the second one is on screen for a moment before every map starts to load
     if EMPTY: more["gfx/menus/ultra_none.png"]=png(Image.new("RGBA",(8,8)))
     return more|{"ui/main.menu":(c+head+"\n\n\tmenuDef\n"+m).replace("\n","\r\n").encode("latin1"),"gfx/menus/ultra_title.png":png(im),"gfx/menus/ultra_shade.png":png(shade),
         "ui/ultra_flight.txt":open(here+"/flight.txt","rb").read()}

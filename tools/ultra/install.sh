@@ -14,4 +14,6 @@ for p in menu water sparks maps textures pbr ground; do
   fi
 done
 install_into "$APP"
+hide_copies
+touch "$APP"; $LSREGISTER -f "$APP"  # shows a new name and icon right away
 echo "Installed. Previous version: $K"

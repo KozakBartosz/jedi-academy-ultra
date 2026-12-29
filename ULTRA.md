@@ -57,6 +57,7 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `tools/ultra/textures/pbr.py` | uses an AI model to compute normal and roughness maps for textures without PBR |
 | `tools/ultra/textures/ground.py` | parallax for the leafy ground on Yavin (its height has the wrong scale in the PBR pack) |
 | `tools/ultra/launcher` | a small program that starts the game and picks the external monitor |
+| `tools/ultra/icon/icon.py` | makes the app icon `ultra.icns` in the sea colours of the menus |
 | `tools/ultra/tests` | test scripts and the `M`/`O` keys (`autoexec_sp.cfg`) |
 | `tools/ultra/comparison/compare.py` | pictures of the same places in the original and in Ultra, the result is `build/comparison/comparison.html`; `--github` updates the pictures in the README and on the page from `docs/` |
 
@@ -92,6 +93,7 @@ tools/ultra/install.sh
 ```
 
 This updates the existing app `/Applications/Jedi Academy Ultra.app`. It changes nothing while the game is running.
+It also sets the app's name, icon and version, and takes the test copies and backups in `build/` off the list of apps that Raycast and Spotlight show.
 It does not create the app from scratch: on a new Mac, copy the app over together with the game folder.
 
 The previous version goes to `build/backups/<date>`. To go back, move the app from there to `/Applications`, and the `zZz_ultra_*.pk3` files to `jaenhanced` in the game folder.

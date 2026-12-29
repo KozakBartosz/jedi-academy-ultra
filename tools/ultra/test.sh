@@ -17,8 +17,7 @@ cp "$GAME_DIR/jaenhanced/jaenhanced_sp.cfg" $H/jaenhanced/
 cp $R/tools/ultra/tests/*.cfg $H/jaenhanced/
 rm -rf "$T/Ultra.app"; cp -Rc "$APP" "$T/Ultra.app"
 # a different name and identifier, so macOS does not mistake the test copy for the real game
-for k v in CFBundleIdentifier local.jaenhanced.ultra.test CFBundleName "Ultra TEST" CFBundleDisplayName "Ultra TEST"; do plutil -replace $k -string "$v" "$T/Ultra.app/Contents/Info.plist"; done
-install_into "$T/Ultra.app"
+install_into "$T/Ultra.app" "Ultra TEST" local.jaenhanced.ultra.test
 cmd=devmap
 # a save from the real game, or a test one from build/test/home/jaenhanced/saves
 if [ -f "$GAME_DIR/jaenhanced/saves/$2.sav" ]; then cp "$GAME_DIR/jaenhanced/saves/$2.sav" $H/jaenhanced/saves/; fi
@@ -26,5 +25,6 @@ if [ -f "$H/jaenhanced/saves/$2.sav" ]; then cmd=load; fi
 c=${1:t:r}; m=$2; shift 2
 "$T/Ultra.app/Contents/MacOS/ja_enhanced.arm64" +set fs_homepath $H +set fs_basepath $H "$@" +$cmd $m +exec $c.cfg </dev/null >$T/log.txt 2>&1 &
 g=$!; for i in {1..${LIMIT:-150}}; do kill -0 $g 2>/dev/null || break; sleep 1; done
+$LSREGISTER -u "$T/Ultra.app" >/dev/null 2>&1 || true
 kill $g 2>/dev/null && { echo "Did not finish in ${LIMIT:-150} s"; exit 1 }
 /bin/ls $H/jaenhanced/screenshots; echo "log: $T/log.txt"

@@ -149,7 +149,7 @@ def run(kind, scenes, installed):
         if not installed:
             for f in os.listdir(ROOT + '/build/ultra'):
                 if re.fullmatch(r'zZz_ultra_\w+\.pk3', f): link(f'{ROOT}/build/ultra/{f}', f'{H}/jaenhanced/{f}')
-            subprocess.run(['zsh', '-c', f'. "$0/tools/ultra/lib.sh"; R="$0"; install_into "$1"', ROOT, app], check=True)
+            subprocess.run(['zsh', '-c', f'. "$0/tools/ultra/lib.sh"; R="$0"; install_into "$1" Comparison local.jaenhanced.comparison', ROOT, app], check=True)
     else:
         for f in ('assets0.pk3', 'assets1.pk3', 'assets2.pk3', 'assets3.pk3'): link(f'{GAME}/base/{f}', f'{H}/base/{f}')
         if kind == 'pbr':

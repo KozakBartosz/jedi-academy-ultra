@@ -76,8 +76,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #else
 #define PRODUCT_NAME			"jaenhanced_sp"
 
-#define CLIENT_WINDOW_TITLE "Jedi Academy: Enhanced"
-#define CLIENT_CONSOLE_TITLE "Jedi Academy: Enhanced Console"
+#define CLIENT_WINDOW_TITLE "Jedi Academy Ultra"
+#define CLIENT_CONSOLE_TITLE "Jedi Academy Ultra Console"
 #define HOMEPATH_NAME_UNIX "jaenhanced"
 #define HOMEPATH_NAME_WIN "JAEnhanced"
 #define HOMEPATH_NAME_MACOSX HOMEPATH_NAME_WIN
