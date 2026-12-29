@@ -606,7 +606,7 @@ float sunShadow(in vec3 viewOrigin, in vec3 viewDir, in vec3 biasOffset, in samp
 
 #if defined(USE_PARALLAXMAP)
 // Search front to back for the point where the view ray goes below the surface.
-// Every ray starts exactly at the top and takes steps of a few texels, otherwise straight edges come out as teeth.
+// Every ray starts exactly at the top and takes steps of a few texels, otherwise straight edges come out jagged.
 // Height is flipped before it is uploaded to the gpu, 0 is the top.
 float RayIntersectDisplaceMap(in vec2 inDp, in vec2 ds, in sampler2D normalMap, in float parallaxBias)
 {
@@ -703,7 +703,7 @@ vec2 ParallaxSlide(in vec2 texCoords, in vec3 viewDir)
 	vec3 u = rx * tx.x + ry * ty.x;
 	vec3 v = rx * tx.y + ry * ty.y;
 
-	// as deep as the smaller side of a texel says, some textures are stretched
+	// the depth follows the smaller side of a texel, because some textures are stretched
 	vec2 size = vec2(textureSize(u_NormalMap, 0));
 	float depth = u_NormalScale.a * max(size.x, size.y) / max(max(length(u) * size.x, length(v) * size.y), 1e-6);
 
@@ -869,7 +869,7 @@ vec3 CalcDiffuse(
 }
 
 // power above 1: a lightsaber. Bright next to the blade, then a long soft end that
-// fills the room. The others are fully bright and then end quickly.
+// fills the room. The other lights are fully bright, then end quickly.
 float CalcLightAttenuation(float normDist, float power)
 {
 	if (power > 1.0)

@@ -21,10 +21,10 @@ uniform sampler2DArrayShadow u_ShadowMap; // AIR_TRACE: sun shadows
 uniform vec4 u_Color;               // x: strength, AIR_TRACE: scale, y: radius, or step, AIR_TRACE: strength, z: noise offset, w: AIR_TRACE: 1 if the light grid is linear, GI_TRACE: number of slices
 uniform vec4 u_BaseColor;           // AIR_TRACE: colour of the sun, w: 1 if it has shadows
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
-uniform vec4 u_FogColorMask;        // GI_APPLY: colour and density of the fog all over the map
+uniform vec4 u_FogColorMask;        // GI_APPLY: colour and density of the fog that covers the whole map
 uniform vec3 u_LightForward;        // AIR_TRACE: towards the sun
 uniform vec3 u_LightGridOrigin;
-uniform vec3 u_LightGridCellInverseSize; // here of the whole grid
+uniform vec3 u_LightGridCellInverseSize; // here for the whole grid, not for one cell
 
 layout(std140) uniform Camera
 {
@@ -265,7 +265,7 @@ void main()
 		vec4 grid = vec4(0.0);
 		if (all(equal(clamp(cell, 0.0, 1.0), cell)))
 			grid = texture(u_VolumetricLightMap, cell);
-		// what is brighter than its surroundings glows, even haze would just look washed out
+		// what is brighter than its surroundings glows, the same haze everywhere would just look washed out
 		vec3 c = grid.rgb * (0.1 + 0.9 * grid.a);
 		if (u_Color.w == 0.0)
 			c *= grid.rgb;

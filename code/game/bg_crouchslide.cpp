@@ -50,11 +50,11 @@ extern qboolean PM_RidingVehicle( void );
 extern void		PM_SetAnim( pmove_t *pm, int setAnimParts, int anim, int setAnimFlags, int blendTime );
 extern qboolean PM_TryRoll( void );
 
-#define SLIDE_TAP				180		// ms, released sooner means a roll
+#define SLIDE_TAP				180		// ms, a key released sooner than this means a roll
 #define SLIDE_START				0.6f	// slower than this part of the running speed just crouches
 #define SLIDE_STOP				0.5f	// here the slide becomes walking crouched
 #define SLIDE_BOOST_ACCEL		420.0f
-#define SLIDE_BOOST_MAX			1.45f	// the push does nothing above this part of the running speed
+#define SLIDE_BOOST_MAX			1.45f	// above this part of the running speed the push adds nothing
 #define SLIDE_BOOST_PAUSE		1500	// ms before the next push
 #define SLIDE_SPEED_MAX			600.0f
 #define SLIDE_TURN				130.0f	// degrees per second
@@ -455,7 +455,7 @@ qboolean PM_CrouchSlide( void )
 		if ( !ground )
 		{
 			if ( slide.held && level.time - ps->lastOnGround > 100 )
-			{//landing slides on
+			{//a landing goes on as a slide
 				slide.fresh = qtrue;
 			}
 			return qfalse;
@@ -467,7 +467,7 @@ qboolean PM_CrouchSlide( void )
 		if ( !Slide_CanStart() )
 		{
 			if ( !PM_InRoll( ps ) && level.time - slide.pressTime > 200 )
-			{//just crouching, no slide later out of nothing
+			{//just crouching, so no slide may start later on its own
 				slide.fresh = qfalse;
 			}
 			return qfalse;

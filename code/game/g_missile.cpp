@@ -686,7 +686,7 @@ static void G_MissileAddAlerts( gentity_t *ent )
 	}
 }
 
-// Player's manual block: a perfect one sends the shot straight back, any other one just somewhere there
+// Player's manual block: a perfect one sends the shot straight back, any other one only roughly that way
 static void G_ManualBlockReflect( gentity_t *player, gentity_t *missile, qboolean perfect )
 {
 	const float speed = VectorNormalize( missile->s.pos.trDelta );
@@ -1446,7 +1446,7 @@ static void G_TraceThroughPlayer( trace_t *tr, gentity_t *ent, const vec3_t star
 {
 	const int contents = ent->contents;
 
-	ent->contents = 0;// it would hit itself, only its owner is left out on its own
+	ent->contents = 0;// or it would hit itself: the trace only skips the player and what they own, like the saber
 	gi.trace( tr, start, ent->mins, ent->maxs, end, 0, ent->clipmask, G2_COLLIDE, 10 );
 	ent->contents = contents;
 }

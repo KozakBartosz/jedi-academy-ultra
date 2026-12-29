@@ -2935,7 +2935,7 @@ extern qboolean PM_KickingAnim( int anim );
 #define MANUALBLOCK_SWINGS			5		// this many swings in a row are always different
 #define MANUALBLOCK_SWING_TIME		200		// ms, the next shot does not break a swing that has just started
 #define MANUALBLOCK_REST_TIME		1500.0f	// ms of rest after which the arms are fresh again
-#define MANUALBLOCK_FORESEE			130		// ms before a shot comes the hands start to move
+#define MANUALBLOCK_FORESEE			130		// ms before a shot arrives when the hands start to move
 #define DASH_TIME					180
 #define DASH_WEAK_TIME				110
 #define DASH_AIR_TIME				250		// a strong one in the air
@@ -3238,8 +3238,8 @@ int WP_ManualBlockSwing( void )
 	return playerAction.swings[0];
 }
 
-// The moves for blocking a shot are only a few and look all the same after a while, so use everything
-// that hits something away or gets hit and the plain blocks between them. Sorted by where the blade ends up.
+// There are only a few moves for blocking a shot and they all look the same after a while. So this mixes
+// the plain blocks with every move that hits something away or gets hit. Sorted by where the blade ends up.
 static void WP_ManualBlockPickSwing( const gentity_t *self, int pose )
 {
 	static const int swings[][6] =

@@ -9,8 +9,8 @@ void main()
 }
 
 /*[Fragment]*/
-// Ground truth ambient occlusion (Jimenez et al. 2016), for each pixel looks how
-// much of the space above it nearby geometry covers.
+// Ground truth ambient occlusion (Jimenez et al. 2016): finds out for each pixel how
+// much of the space above it is covered by nearby geometry.
 // GTAO_TRACE and GTAO_BLUR work at half resolution, GTAO_APPLY blends over the scene
 uniform sampler2D u_TextureMap;     // GTAO_BLUR, GTAO_APPLY: occlusion, linear depth
 uniform sampler2D u_ScreenImageMap; // GTAO_BLUR: scene colour
@@ -19,7 +19,7 @@ uniform sampler2D u_ScreenDepthMap; // raw scene depth, GTAO_TRACE: at half reso
 uniform vec4 u_Color;               // x: strength, y: radius
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 uniform vec4 u_SpecularScale;       // x: 1 if only every other pixel is traced, y: which ones
-uniform vec4 u_FogColorMask;        // GTAO_BLUR: colour and density of the fog all over the map
+uniform vec4 u_FogColorMask;        // GTAO_BLUR: colour and density of the fog that covers the whole map
 
 layout(std140) uniform Camera
 {
@@ -89,7 +89,7 @@ void main()
 	vec2 coords = var_TexCoords;
 	if (u_SpecularScale.x > 0.0)
 	{
-		// the others follow in the next frame. All that are traced are next to each other
+		// the others follow in the next frame. The traced ones are stored side by side
 		pixel.x = pixel.x * 2 + ((pixel.y + int(u_SpecularScale.y)) & 1);
 		coords.x = (float(pixel.x) + 0.5) / float(u_SpecularScale.z);
 	}
@@ -131,7 +131,7 @@ void main()
 	float sliceNoise = (float((((cell.x ^ cell.y) << 2) | cell.x) & 15) + 0.5) / 16.0;
 	float stepNoise = (float((cell.y - cell.x) & 3) + 0.5) / 4.0;
 
-	// the depth buffer is only so exact
+	// the depth buffer is not exact, so start a little in front of the surface
 	pos *= 0.999;
 
 	float visibility = 0.0;

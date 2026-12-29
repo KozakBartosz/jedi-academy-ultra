@@ -3448,7 +3448,7 @@ static void R_PlaceWaterCubemaps( const world_t *world )
 	// the biggest first, then whatever is big and far from the ones already there
 	if (tr.numCubemaps)
 	{
-		// behind the ones every other surface uses
+		// placed after the ones that all other surfaces use
 		cubemap_t *all = (cubemap_t *)Hunk_Alloc((tr.numCubemaps + MAX_WATER_CUBEMAPS) * sizeof(*all), h_low);
 		Com_Memcpy(all, tr.cubemaps, tr.numCubemaps * sizeof(*all));
 		tr.cubemaps = all;

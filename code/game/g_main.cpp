@@ -781,8 +781,8 @@ void G_InitCvars( void ) {
 	g_saberThrowWindup = gi.cvar( "g_saberThrowWindup", "300", 0, "" );//ms the player swings the arm before the saber leaves the hand, 0 = original
 	g_saberThrowStaff = gi.cvar( "g_saberThrowStaff", "1", 0, "" );//the player can throw a saber staff with both blades on
 	g_saberBlockShots = gi.cvar( "g_saberBlockShots", "50", 0, "" );//% of the shots at the body stopped by holding the button with Saber Defense 1
-	g_saberBlockTire = gi.cvar( "g_saberBlockTire", "2500", 0, "" );//ms of holding the button until a sure block of shots gets down to these %
-	g_saberBlockShotsMax = gi.cvar( "g_saberBlockShotsMax", "75", 0, "" );//the same with Saber Defense 3
+	g_saberBlockTire = gi.cvar( "g_saberBlockTire", "2500", 0, "" );//ms of holding the button until the chance to block a shot falls from 100% to g_saberBlockShots
+	g_saberBlockShotsMax = gi.cvar( "g_saberBlockShotsMax", "75", 0, "" );//the same as g_saberBlockShots, with Saber Defense 3
 	g_saberBlockSpread = gi.cvar( "g_saberBlockSpread", "60", 0, "" );//degrees off the enemy that a shot can go when the block was not perfect
 	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
 	g_saberBlockPose = gi.cvar( "g_saberBlockPose", "100", 0, "" );//ms of holding before the guard pose and the walking start, so a click does not slow the player down

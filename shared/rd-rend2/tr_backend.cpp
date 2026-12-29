@@ -2280,7 +2280,7 @@ static void RB_HalveDepth()
 	RB_InstantTriangle();
 }
 
-// The effects that read the finished picture need all of it, and only make sense there
+// The effects that read the finished picture need all of it, and only make sense in the main view
 static bool RB_CanUseScene()
 {
 	return tr.renderFbo && !tr.msaaResolveFbo &&
@@ -2313,7 +2313,7 @@ static void RB_BindCameraBlock()
 		tr.cameraUboOffsets[backEnd.viewParms.currentViewParm]);
 }
 
-// Fog all over the map: colour and density, as fogpass.glsl uses them. The effects are
+// Fog that covers the whole map: colour and density, as fogpass.glsl uses them. The effects are
 // drawn over the finished scene and have to get weaker with it. Zero without such fog.
 static void RB_GetGlobalFog(vec4_t fogInfo)
 {
@@ -2392,7 +2392,7 @@ static bool RB_RenderGTAO()
 RB_RenderSSR
 
 Screen space reflections on water and smooth floors. Everything here works on
-the finished main view, before bloom, anti aliasing and tone mapping.
+the finished main view, before bloom, anti-aliasing and tone mapping.
 =================
 */
 // Picks the closest of the cube maps from first to last (not included) and fades over when it
@@ -2442,8 +2442,8 @@ static float RB_UpdateCubemap( cubemapFade_t *fade, int first, int last, bool sa
 	return 0.0f;
 }
 
-// Binds both cube maps of a fade. In info: origin and weight, the rest is up to the shader
-// when there is none.
+// Binds both cube maps of a fade and writes their origin and weight to info. Without a cube map
+// the weight is 0, and the shader decides what to show.
 static void RB_BindCubemapFade( const cubemapFade_t *fade, float progress, int tmu, vec4_t info[2] )
 {
 	const int index[2] = { fade->current, fade->old };
@@ -2475,7 +2475,7 @@ static bool RB_SSRWanted( drawSurf_t *drawSurfs, int numDrawSurfs )
 	return false;
 }
 
-// With temporal anti aliasing matte surfaces trace every other pixel in turn, see PixelToSlot
+// With temporal anti-aliasing matte surfaces trace every other pixel in turn, see PixelToSlot
 // in ssr.glsl. At a low resolution that would show.
 static void RB_GetSSRHalf( vec4_t half )
 {
@@ -2632,7 +2632,7 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene )
 			GL_BindToTMU(tr.ssrWaterSceneImage, 7);
 			GL_BindToTMU(tr.taaImage[tr.taa.current ^ 1], 8);
 		}
-		// without HDR the target can't take the negative values that need
+		// SSR_APPLY uses negative values where it can, and only an HDR target can hold them
 		const vec4_t parms = { r_ssrStrength->value,
 			(tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f) + (waterScene ? 2.0f : 0.0f), (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
 		GL_BindToTMU(tr.ssrSceneImage, 5);
@@ -2708,7 +2708,7 @@ static void RB_ApplyLight( lightProgram_t program, int spread, float strength )
 	SetViewportAndScissor();
 }
 
-// With temporal anti aliasing the noise changes, so the frames together have less of it
+// With temporal anti-aliasing the noise changes, so the frames together have less of it
 static float RB_LightNoise()
 {
 	return r_taa->integer ? (backEndData->realFrameNumber & 7) * 0.618034f : 0.0f;
@@ -2733,7 +2733,7 @@ static bool RB_RenderBouncedLight( bool depthCopied )
 	GL_Cull(CT_TWO_SIDED);
 	RB_BloomDownscale(tr.renderImage, tr.lightSourceFbo);
 
-	// anti aliasing joins several frames, each with other directions
+	// temporal anti-aliasing joins several frames, each traced in other directions
 	const vec4_t parms = { 1.0f, 320.0f, RB_LightNoise(), r_taa->integer ? 1.0f : 2.0f };
 	GL_BindToTMU(tr.ssrDepthImage, 2);
 	RB_LightPass(tr.lightFbo[0], LIGHT_GI_TRACE, tr.lightSourceImage, parms);
@@ -2759,7 +2759,7 @@ static void RB_RenderAirLight()
 
 	const world_t *world = tr.world;
 	image_t *grid = world->lightGridData ? world->volumetricLightMaps[0] : NULL;
-	// no light grid: a box nothing is in
+	// no light grid: put it so far away that nothing is inside
 	vec3_t gridOrigin = { 1e6f, 1e6f, 1e6f };
 	vec3_t gridInverseSize = { 1.0f, 1.0f, 1.0f };
 	if (grid)
@@ -2956,9 +2956,9 @@ static shader_t *RB_DrawSurfShader( const drawSurf_t& drawSurf )
 RB_RenderSeeThrough
 
 Smoke, flashes, sabers and everything else after the solid world. The reflections of water
-and glass are laid over the finished scene and hide nearly all below, a saber in front of
-the water with it. So this keeps how the scene looks right after the water, ssr.glsl can then
-tell what came in front. Returns true if it did, the copy is in tr.ssrWaterSceneImage.
+and glass are laid over the finished scene and hide nearly everything there, even a saber in
+front of the water. So this keeps a copy of the scene right after the water, and ssr.glsl can
+then tell what came in front. Returns true if it did, the copy is in tr.ssrWaterSceneImage.
 =================
 */
 static bool RB_RenderSeeThrough( drawSurf_t *drawSurfs, int numDrawSurfs, bool solidWater )
@@ -2982,7 +2982,7 @@ static bool RB_RenderSeeThrough( drawSurf_t *drawSurfs, int numDrawSurfs, bool s
 		if (shader->ssrReflectivity > 0.0f && shader->sort <= SS_BLEND0)
 			front = drawSurf + 1;
 	}
-	// panes that just add light come before all other lights, the order makes no difference to those
+	// panes that only add light go before all other lights, for adding light the order makes no difference
 	front = std::stable_partition(front, end, []( const drawSurf_t& drawSurf )
 		{ return RB_DrawSurfShader(drawSurf)->ssrReflectivity > 0.0f; });
 

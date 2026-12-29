@@ -61,9 +61,10 @@ void main()
 }
 
 /*[Fragment]*/
-// x: surface class (0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade -> depth only, y: 1 if its picture is additive, z: how much wider the square is, 10 scorch mark -> negative depth)
-// y: reflectivity
-// z: time in seconds
+// x: surface class: 0 water, 1 polished, 2 metal, 3 stone, 4 ground, 9 saber blade (writes only its
+//    depth), 10 scorch mark (makes the depth negative), 11 glow and trail of a saber
+// y: reflectivity. Saber blade: 1 if its picture is additive
+// z: time in seconds. Saber blade: how much wider its square is
 // w: alpha test, same numbers as AlphaTestType in tr_local.h, -1: a crystal
 uniform vec4 u_Color;
 #if defined(USE_ALPHA_TEST)
@@ -86,7 +87,7 @@ uniform vec4 u_SpecularScale;       // metal, specular, occlusion, roughness
 
 out vec4 out_Color;
 // x: 0 without material maps, otherwise roughness, plus 0.5 for metal. y, w: the flat normal.
-// z: 1 for crystals, little by little more up to 0.4 where a saber is in front. Scorch marks write only there
+// z: 1 for crystals. Where a saber is in front, each of its layers adds a little, up to 0.4. Scorch marks write only z
 out vec4 out_Glow;
 
 vec2 OctWrap(vec2 v)
@@ -166,7 +167,7 @@ vec2 ParallaxSlide(in vec2 texCoords, in vec3 viewDir)
 	vec3 u = rx * tx.x + ry * ty.x;
 	vec3 v = rx * tx.y + ry * ty.y;
 
-	// as deep as the smaller side of a texel says, some textures are stretched
+	// the depth follows the smaller side of a texel, because some textures are stretched
 	vec2 size = vec2(textureSize(u_NormalMap, 0));
 	float depth = u_NormalScale.a * max(size.x, size.y) / max(max(length(u) * size.x, length(v) * size.y), 1e-6);
 

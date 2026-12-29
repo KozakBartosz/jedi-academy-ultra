@@ -3178,7 +3178,7 @@ void R_GatherFrameViews(trRefdef_t *refdef)
 				{ 0.0f, -0.1667f }, { -0.25f, 0.1667f }, { 0.25f, -0.3889f }, { -0.375f, -0.0556f },
 				{ 0.125f, 0.2778f }, { -0.125f, -0.2778f }, { 0.375f, 0.0556f }, { -0.4375f, 0.3889f } };
 			const float *s = shift[backEndData->realFrameNumber & 7];
-			// these are multiplied with -z, and so is what everything gets divided by
+			// these get multiplied by z and then divided by -z: the same shift at any distance, with the other sign
 			tr.viewParms.projectionMatrix[8] -= 2.0f * s[0] / tr.renderWidth;
 			tr.viewParms.projectionMatrix[9] -= 2.0f * s[1] / tr.renderHeight;
 		}

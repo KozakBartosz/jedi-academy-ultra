@@ -2081,7 +2081,7 @@ extern cvar_t	*g_wallRunDebug;
 static struct
 {
 	int		time;
-	float	weight;		// 0 = drawn as usual, 1 = as the wall wants it
+	float	weight;		// 0 = drawn as usual, 1 = fully lined up with the wall
 	vec3_t	forward;
 	vec3_t	up;
 	float	twist;		// 0 = only the body, 1 = the arms aim where the player looks
@@ -8606,7 +8606,7 @@ else
 		VectorCopy( org_, saberTrail->base );
 		VectorMA( end, -1.5f, axis_[0], saberTrail->tip );
 		
-		// It used to reach back one frame: the more frames, the shorter it was, up to being gone
+		// It used to reach back one frame: the higher the frame rate, the shorter the trail, until it was gone
 		CG_SaberBladeBefore( cent, scent ? scent->lerpOrigin : cent->lerpOrigin, saberNum, bladeNum,
 			Com_Clamp( 1.0f, 60.0f, cg_saberTrailLength.value ),
 			saberTrail->base, saberTrail->tip, saberTrail->dualbase, saberTrail->dualtip );

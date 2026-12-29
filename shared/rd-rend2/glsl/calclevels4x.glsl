@@ -24,18 +24,20 @@ out vec4 out_Color;
 
 #if defined(ADAPT)
 uniform sampler2D u_LevelsMap;     // exposure of the last frame
-uniform vec4 u_Color;              // x: seconds since then, y: strength, z: 1 to be there at once
+uniform vec4 u_Color;              // x: seconds since then, y: strength, z: 1 to get there at once
 uniform vec2 u_AutoExposureMinMax; // limits of the exposure in stops
 uniform vec3 u_ToneMinAvgMaxLinear;
 
 void main()
 {
-	// x: average of the logarithm, y: of the brightness, which knows about a bright yard
-	// with dark corners, z: how much is so bright that it turns into a white spot
+	// x: average of the logarithm of the brightness, y: average of the brightness itself, which
+	// notices a bright yard with dark corners, z: how much of the picture is so bright that it
+	// turns into a white spot
 	vec3 levels = texture(u_TextureMap, vec2(0.5)).xyz;
 	float average = mix(levels.x * 20.0 - 10.0, log2(max(levels.y * 4.0, 0.001)), 0.5);
 
-	// in between nothing has to change. Snow should stay white, so less than it could be
+	// Between these two limits nothing has to change. Snow should stay white, so a bright scene is
+	// darkened less than it could be
 	float wanted = max(-1.9 - average, 0.0) - max(average + 1.1, 0.0) * 0.4 - levels.z * 4.0;
 	float limitLow = u_AutoExposureMinMax.x + log2(u_ToneMinAvgMaxLinear.y);
 	float limitHigh = u_AutoExposureMinMax.y + log2(u_ToneMinAvgMaxLinear.y);

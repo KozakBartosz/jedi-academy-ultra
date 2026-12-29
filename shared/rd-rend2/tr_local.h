@@ -1038,7 +1038,7 @@ enum ssrFill_t
 	SSRFILL_LINES	// saber blades, into the depth copy used by the ray march
 };
 
-// how much wider than on the screen the squares of saber blades are in that copy
+// how much wider the squares of saber blades are in that copy than on the screen
 #define SSR_LINE_WIDEN 2.5f
 
 struct shader_s;
@@ -2842,7 +2842,7 @@ typedef struct trGlobals_s {
 	int						ssrPercent;
 	int						ssrDepthPercent;
 
-	// what temporal anti aliasing knows about the last frame
+	// what temporal anti-aliasing knows about the last frame
 	struct
 	{
 		const world_t		*world;		// NULL: nothing

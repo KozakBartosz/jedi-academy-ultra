@@ -242,7 +242,7 @@ float PM_WallAnimSpeed( const gentity_t *ent, int anim )
 	return wallMove.animSpeed;
 }
 
-// Only the running animations go round and round without a jerk, the ones of the original wall runs do
+// Only the running animations loop without a jerk, the ones of the original wall runs do
 // not. The body is turned in PM_WallMoveBody, so one of them is enough for all directions.
 static qboolean WallMove_AnimsReady( void )
 {
@@ -806,7 +806,7 @@ static qboolean WallMove_StartRun( const vec3_t wish )
 		VectorScale( right, side, into );
 		VectorMA( into, side ? 0.5f : 1.0f, heading, into );
 		VectorNormalize( into );
-		//a bit further than it sticks, the view leans before the feet touch
+		//look a bit further than the player sticks to the wall, because the view leans before the feet touch it
 		if ( !WallMove_Find( ps->origin, into, reach, &trace, normal ) )
 		{
 			continue;
@@ -885,7 +885,7 @@ static qboolean WallMove_StartRun( const vec3_t wish )
 		}
 
 		if ( climb < 0.3f )
-		{//high enough, or it would be the ground after a step or two
+		{//there has to be some height, or the run would hit the ground after a step or two
 			vec3_t down = { ps->origin[0], ps->origin[1], ps->origin[2] - WALLRUN_HEIGHT };
 			pm->trace( &trace, ps->origin, pm->mins, pm->maxs, down, ps->clientNum, pm->tracemask, (EG2_Collision)0, 0 );
 			if ( trace.fraction < 1.0f )
@@ -1004,7 +1004,7 @@ static float WallMove_Slide( float speed )
 	}
 	VectorCopy( ps->origin, first );
 
-	//once more a step away from the wall
+	//try again a step away from the wall
 	VectorMA( start, STEPSIZE, wallMove.normal, out );
 	pm->trace( &trace, start, pm->mins, pm->maxs, out, ps->clientNum, pm->tracemask, (EG2_Collision)0, 0 );
 	if ( !trace.allsolid && !trace.startsolid )

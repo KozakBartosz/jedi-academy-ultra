@@ -186,7 +186,7 @@ static bool CL_MenuMap_Parse( void ) {
 }
 
 /*
-Takes the entities and the names of the shaders out of the map file
+Reads the entities and the names of the shaders from the map file
 */
 static bool CL_MenuMap_ReadMap( void ) {
 	const char *name = va( "maps/%s.bsp", flight.map );
@@ -222,7 +222,7 @@ static bool CL_MenuMap_ReadMap( void ) {
 		}
 		flight.numShaders = flight.nextShader = 0;
 		flight.nextEntity = NULL;
-		// HDR lightmaps change how the textures are loaded, those have to wait for the map
+		// HDR lightmaps change how the textures are loaded, so with them the textures have to wait for the map
 		const bool hdr = FS_ReadFile( va( "maps/%s/lm_0000.hdr", flight.map ), NULL ) > 0;
 		for ( int i = 0; i < numShaders; i++ ) {
 			if ( used[i] && !hdr ) {
@@ -416,7 +416,7 @@ void CL_MenuMap_Load( void ) {
 	}
 
 	if ( !flight.nextEntity ) {
-		flight.failed = true;	// until it is done
+		flight.failed = true;	// stays set if the map cannot be loaded
 		re.LoadWorld( va( "maps/%s.bsp", flight.map ) );
 		flight.failed = false;
 		flight.nextEntity = flight.entities;

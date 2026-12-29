@@ -9,8 +9,8 @@ void main()
 }
 
 /*[Fragment]*/
-// Temporal anti aliasing. Each frame is drawn shifted by part of a pixel, together the last
-// ones make a smooth picture that does not flicker.
+// Temporal anti-aliasing. Each frame is drawn shifted by part of a pixel, and the last ones
+// together make a smooth picture that does not flicker.
 uniform sampler2D u_TextureMap;     // this frame
 uniform sampler2D u_ScreenImageMap; // all the frames before
 uniform sampler2D u_ScreenDepthMap;

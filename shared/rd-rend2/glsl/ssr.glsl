@@ -19,12 +19,12 @@ uniform sampler2D u_SceneMap;       // the scene without smoke, flashes and sabe
 uniform sampler2D u_WaterSceneMap;  // SSR_APPLY: the scene with water and glass, but still without what is in front of them
 uniform sampler2D u_BlendMap;       // SSR_APPLY: the finished scene
 
-uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, flat normal in yw. x is 0 without
+uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, flat normal in yw. x is 0 without a map
 
 uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, plus 2 if there are u_WaterSceneMap and u_BlendMap, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 uniform vec4 u_SpecularScale;       // x: 1 if matte surfaces trace just every other pixel, y: which ones, z: half the width, w: strength of u_RoomMap
-uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog all over the map
+uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog that covers the whole map
 
 layout(std140) uniform Camera
 {
@@ -99,9 +99,9 @@ float Sharp(vec3 material)
 	return material.z * u_Color.w * (1.0 - smoothstep(0.08, 0.30, material.x));
 }
 
-// SSR_BLUR averages 5x5 pixels on matte surfaces anyway, and temporal anti
-// aliasing the frames, so there every other pixel is enough, the rest follow in the next
-// frame. Neighbouring pixels always run together on the graphics card, skipping some would
+// SSR_BLUR averages 5x5 pixels on matte surfaces anyway, and temporal anti-aliasing averages
+// the frames, so every other pixel is enough there and the rest follow in the next frame.
+// Neighbouring pixels always run together on the graphics card, skipping some would
 // save nothing. So all that are needed move to the left half of the target, the others to
 // the right.
 ivec2 PixelToSlot(ivec2 p)
@@ -123,7 +123,7 @@ bool NeedsAll(float surfaceClass, vec3 material, vec2 uv)
 
 out vec4 out_Glow;                  // linear depth, class + reflectivity
 
-uniform samplerCube u_CubeMap;      // water: surroundings from the closest point they were rendered at
+uniform samplerCube u_CubeMap;      // water: the surroundings, rendered from the closest point that has a cube map
 uniform samplerCube u_CubeMapOld;   // the one before, while it fades out
 uniform vec4 u_CubeMapInfo;         // origin, weight
 uniform vec4 u_CubeMapOldInfo;
@@ -405,7 +405,7 @@ vec3 Surroundings(vec2 uv, vec4 mask, vec3 viewDir, vec3 dir, vec3 flatDir, floa
 	if (mask.w > 3.0 && mask.w < 4.0)
 		light *= 1.0 + 1.5 * exp(-12.0 * dot(light, vec3(0.2126, 0.7152, 0.0722)));
 	float up = dir.z * 0.5 + 0.5;
-	// and a bright spot above and ahead, picks out the bumps that lean towards it
+	// and a bright spot above and ahead, which picks out the bumps that lean towards it
 	vec2 ahead = viewDir.xy / max(length(viewDir.xy), 0.001);
 	vec3 brightest = normalize(vec3(ahead * 0.7, 1.0));
 	// mostly the bumps, or flat stone would get one big bright patch
@@ -514,7 +514,7 @@ void main()
 	vec3 normal = DecodeNormal(mask.xy);
 	vec2 ndc = coords * 2.0 - 1.0;
 	vec3 toPixel = (u_ViewForward - u_ViewLeft * ndc.x + u_ViewUp * ndc.y) / u_ViewInfo.y;
-	// the mask is only half precision, exact enough to tell a saber blade in front
+	// the mask has only half precision, but that is enough to tell if a saber blade is in front
 	float pixelDepth = LinearDepth(SceneDepth(coords));
 	if (abs(pixelDepth - mask.z) > mask.z * 0.01 + 0.1)
 		pixelDepth = mask.z;
@@ -534,16 +534,16 @@ void main()
 	// smooth enough to be a mirror
 	float mirror = surfaceClass > 0.5 ? Mirror(material) : 0.0;
 	vec3 flatDir = reflect(viewDir, material.z > 0.5 ? DecodeNormal(flatNormal) : normal);
-	// concrete and stone slabs people walk on, tr_shader.cpp marks them by their reflectivity:
-	// worn smooth, they mirror what stands on them instead of only catching some light
 	// railings, machines, ships and grates
 	bool object = textured && !rough && reflectivity > 0.87;
+	// concrete and stone slabs people walk on, tr_shader.cpp marks them by their reflectivity:
+	// worn smooth, they mirror what stands on them instead of only catching some light
 	float slab = rough && !ground ? smoothstep(0.93, 0.98, reflectivity) * smoothstep(0.7, 0.95, material.z > 0.5 ? DecodeNormal(flatNormal).z : normal.z) : 0.0;
 	// WET: rock and floors of the crystal cave, 0.54 in tr_shader.cpp times 1.8 in ssrmask.glsl
 	bool wet = rough && !ground && abs(reflectivity - 0.972) < 0.006;
 
 	// no normal maps in the old art, so take the relief from the texture itself:
-	// brighter is higher. With one just a rest of it
+	// brighter is higher. With a normal map only a little of that is left
 	if (textured)
 	{
 		// the texture is magnified up close, look further apart there

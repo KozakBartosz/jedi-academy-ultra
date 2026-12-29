@@ -4171,7 +4171,7 @@ static void R_ClassifyShaderForSSR( void )
 		"metal", "panel", "steel", "chrome", "garrison", "imperial/", "vjun/", "impdetention/",
 		"doomgiver/", "bespin/", "wedge/", "factory/", "rail/", "byss/", "danger/", "kejim/",
 		"hoth/", "h_evil/", "cairn/", "narshaddaa/", "nar_hideout/", "ships/", nullptr };
-	// only for models: railings, machines, ships and furniture, textures of the same maps are walls
+	// only for models: railings, machines, ships and furniture. In the same maps textures with these names are walls
 	static const char *const modelMetalNames[] = {
 		"desert/", "imp_mine/", "imp_detention/", "roof_top/", "taspir/", "cinematics/",
 		"bounty/", "nar_shaddar/", "ypboxill", "rocky_ruins/pipe", "rocky_ruins/portcullis",
@@ -4214,7 +4214,7 @@ static void R_ClassifyShaderForSSR( void )
 		}
 	}
 
-	// metal grates and fences, ssrmask.glsl leaves the holes out. Leaves and flags are no metal.
+	// metal grates and fences, ssrmask.glsl leaves the holes out. Leaves and flags are not metal.
 	if (cutout)
 	{
 		if (shader.sort <= SS_SEE_THROUGH && !R_ShaderNameHas(dullNames) &&
@@ -4324,7 +4324,7 @@ static void R_ClassifyShaderForSSR( void )
 	if (model && shader.ssrClass == SSRCLASS_METAL)
 		shader.ssrReflectivity = 0.90f;
 
-	// cliffs are models too, wet looking ones are too much
+	// cliffs are models too, and must not look wet
 	if (Q_stristr(shader.name, "terrain"))
 		shader.ssrReflectivity = 0.12f;
 

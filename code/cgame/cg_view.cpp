@@ -1667,7 +1667,7 @@ void CG_SaberClashFlare( void )
 ===============
 CG_WallTilt
 
-The view leans away from the wall the player runs on, a bit already before the feet touch it
+The view leans away from the wall the player runs on, and starts to do so just before the feet touch it
 ===============
 */
 static void CG_WallTilt( void )
