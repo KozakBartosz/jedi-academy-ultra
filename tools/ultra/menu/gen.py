@@ -212,10 +212,15 @@ def blue_menus():
         for n in z.namelist(): files[n.lower()]=(z,n)
     def read(n): z,m=files[n.lower()]; return z.read(m)
     r={}
-    for t in ("ui/menus.txt","ui/ingame.txt"):
+    for t in ("ui/menus.txt","ui/ingame.txt","ui/tier1.txt","ui/tier2.txt","ui/tier3.txt"):
         for n in re.findall(r'loadMenu\s*\{\s*"([^"]+)"',read(t).decode("latin1")):
             k=os.path.basename(n)[:-5].lower()
             if k!="main" and k not in out: r["ui/"+k+".menu"]=blue_theme.add_letters(blue_theme.menu(read(n).decode("latin1"))).encode("latin1")
+    # JA Enhanced leaves the colour sliders of the clothes out of the list for menus opened during the game
+    s=read("ui/ingame.txt").decode("latin1")
+    if "character_rgb.menu" not in s: r["ui/ingame.txt"]=re.sub(r'([ \t]*)(loadMenu\s*\{\s*"ui/ingamecharacter\.menu"[^}\n]*\})',r'\1\2\r\n\1loadMenu { "ui/character_rgb.menu" }',s,count=1).encode("latin1"); assert b"character_rgb" in r["ui/ingame.txt"]
+    # its EXIT opens the quit screen of the main menu, which is not there during the game
+    k="ui/ingamecharacter.menu"; r[k]=re.sub(rb"(open\s+)quitMenu\b",rb"\1ingamequitMenu",r[k])
     for k in out: out[k]=blue_theme.menu(out[k])
     for k in blue_theme.BACK+blue_theme.OTHER:
         e=next(e for e in (".jpg",".tga",".png") if f"gfx/menus/{k}{e}" in files)
@@ -228,7 +233,7 @@ def blue_menus():
         e=next(e for e in (".jpg",".tga",".png") if f"gfx/hud/{k}{e}" in files)
         im=blue_theme.hud(Image.open(io.BytesIO(read(f"gfx/hud/{k}{e}"))),k); f=io.BytesIO()
         im.convert("RGB").save(f,"JPEG",quality=95,subsampling=0) if e==".jpg" else im.save(f,"TGA"); r[f"gfx/hud/{k}{e}"]=f.getvalue()
-    for n in [n for n in files if re.match(r"gfx/mp/(new_)?f_icon_lt_\w+\.tga$",n)]:
+    for n in ["menu/new/slider.tga","menu/new/sliderthumb.tga"]+[n for n in files if re.match(r"gfx/mp/(new_)?f_icon_lt_\w+\.tga$",n)]:
         f=io.BytesIO(); blue_theme.picture(Image.open(io.BytesIO(read(n))),n).save(f,"TGA"); r[n]=f.getvalue()
     for k,n in ("l","menu_side_text"),("r","menu_side_text_right"):
         f=io.BytesIO(); blue_theme.letters(Image.open(io.BytesIO(read(f"gfx/menus/{n}.tga"))),k=="r").save(f,"TGA"); r[f"gfx/menus/ultra_letters_{k}.tga"]=f.getvalue()
