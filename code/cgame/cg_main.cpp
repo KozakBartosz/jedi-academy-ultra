@@ -256,6 +256,7 @@ vmCvar_t	cg_footsteps;
 vmCvar_t	cg_saberEntMarks;
 vmCvar_t	cg_saberSparks;
 vmCvar_t	cg_saberLight;
+vmCvar_t	cg_ultraEffects;
 vmCvar_t	cg_smoothLegs;
 vmCvar_t	cg_paused;
 vmCvar_t	cg_drawTimer;
@@ -406,6 +407,7 @@ static cvarTable_t cvarTable[] = {
 	{ &cg_saberEntMarks, "cg_saberEntMarks", "1", CVAR_ARCHIVE  },
 	{ &cg_smoothLegs, "cg_smoothLegs", "80", 0  },//ms the legs of the player take to turn to where they walk, 0 = the original
 	{ &cg_saberSparks, "cg_saberSparks", "1", 0  },//sparks when a swing hits a wall: 0 = the original few, 2 = twice as many
+	{ &cg_ultraEffects, "cg_ultraEffects", "1", CVAR_ARCHIVE  },//our look of the Force powers and the bowcaster, from zZz_ultra_effects.pk3: 0 = as in the game files. Works from the next map
 	{ &cg_saberLight, "cg_saberLight", "1", CVAR_ARCHIVE  },//how strongly a blade lights up the room: 0 = the original, only what is right next to it
 
 	{ &cg_draw2D, "cg_draw2D", "1", CVAR_ARCHIVE  },
@@ -1716,6 +1718,21 @@ static void CG_RegisterGraphics( void ) {
 	// doing one shader just makes it look like a shell.  By using two shaders with different bulge offsets and different texture scales, it has a much more chaotic look
 	cgs.media.electricBodyShader			= cgi_R_RegisterShader( "gfx/misc/electric" );
 	cgs.media.electricBody2Shader			= cgi_R_RegisterShader( "gfx/misc/fullbodyelectric2" );
+
+	// all zero without zZz_ultra_effects.pk3, then everything looks as in the game files
+	if ( cg_ultraEffects.integer )
+	{
+		cgs.media.auraProtect				= cgi_R_RegisterShader( "gfx/ultra/aura_protect" );
+		cgs.media.auraAbsorb				= cgi_R_RegisterShader( "gfx/ultra/aura_absorb" );
+		cgs.media.auraRage					= cgi_R_RegisterShader( "gfx/ultra/aura_rage" );
+		cgs.media.auraElectric				= cgi_R_RegisterShader( "gfx/ultra/aura_electric" );
+		cgs.media.ultraBolt					= cgi_R_RegisterShader( "gfx/ultra/bolt" );
+		if ( cgs.media.ultraBolt )
+		{
+			theFxScheduler.RegisterEffect( "force/lightning_hand" );
+			theFxScheduler.RegisterEffect( "force/lightning_touch" );
+		}
+	}
 
 	cgs.media.shadowMarkShader	= cgi_R_RegisterShader( "markShadow" );
 	cgs.media.wakeMarkShader	= cgi_R_RegisterShader( "wake" );

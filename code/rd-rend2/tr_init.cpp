@@ -151,6 +151,7 @@ cvar_t  *r_ssrDebug;
 cvar_t  *r_ao;
 cvar_t  *r_taa;
 cvar_t  *r_taaUpscale;
+cvar_t  *r_softParticles;
 cvar_t  *r_gi;
 cvar_t  *r_airLight;
 cvar_t  *r_bloom;
@@ -1593,6 +1594,7 @@ void R_Register( void )
 	r_aoStrength = ri.Cvar_Get( "r_aoStrength", "0.65", CVAR_ARCHIVE, "Ambient occlusion strength" );
 	r_aoRadius = ri.Cvar_Get( "r_aoRadius", "48", CVAR_ARCHIVE, "Ambient occlusion radius in world units" );
 	r_taa = ri.Cvar_Get( "r_taa", "1", CVAR_ARCHIVE, "Temporal anti aliasing: smooth edges that do not flicker" );
+	r_softParticles = ri.Cvar_Get( "r_softParticles", "1", CVAR_ARCHIVE, "Smoke, fire and explosions fade out where they touch walls and floors. 0 = a hard line, as in the original" );
 	r_taaUpscale = ri.Cvar_Get( "r_taaUpscale", "1", CVAR_ARCHIVE, "With r_taa and r_renderScale below 1: join the frames at the full resolution, for a sharper picture" );
 	r_gi = ri.Cvar_Get( "r_gi", "1", CVAR_ARCHIVE, "Strength of the light bounced off walls and floors, 0: off" );
 	r_airLight = ri.Cvar_Get( "r_airLight", "1", CVAR_ARCHIVE, "Strength of the light in the air around lamps, windows and sabers, 0: off" );

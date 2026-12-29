@@ -192,6 +192,11 @@ typedef struct {
 	qhandle_t	solidWhiteShader;
 	qhandle_t	electricBodyShader;
 	qhandle_t	electricBody2Shader;
+	qhandle_t	auraProtect;		// see CG_AddAuras
+	qhandle_t	auraAbsorb;
+	qhandle_t	auraRage;
+	qhandle_t	auraElectric;
+	qhandle_t	ultraBolt;			// Force lightning
 	qhandle_t	refractShader;
 	qhandle_t	boltShader;
 

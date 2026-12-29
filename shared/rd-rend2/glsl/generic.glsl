@@ -101,6 +101,8 @@ uniform vec4 u_LightOrigin;
 out vec2 var_DiffuseTex;
 out vec4 var_Color;
 out vec3 var_WSPosition;
+out vec3 var_WSNormal;
+out vec3 var_ModelPosition;
 
 #if defined(USE_DEFORM_VERTEXES)
 float GetNoiseValue( float x, float y, float z, float t )
@@ -491,6 +493,8 @@ void main()
 #endif
 
 	var_WSPosition = wsPosition.xyz;
+	var_WSNormal = mat3(u_ModelMatrix) * normal;
+	var_ModelPosition = position;
 }
 
 
@@ -559,12 +563,16 @@ uniform sampler2D u_DiffuseMap;
 uniform int u_AlphaTestType;
 #endif
 
-// x = glow out, y = deluxe, z = screen shadow, w = cube
+// x = glow out, y = 1 light shaft or AURA_*, z = soft sprites: pixels of the picture for one of
+// u_ScreenDepthMap, w = what gets softer: 0 only alpha, 1 also the colour
 uniform vec4 u_EnableTextures;
+uniform sampler2D u_ScreenDepthMap;
 
 in vec2 var_DiffuseTex;
 in vec4 var_Color;
 in vec3 var_WSPosition;
+in vec3 var_WSNormal;
+in vec3 var_ModelPosition;
 
 out vec4 out_Color;
 out vec4 out_Glow;
@@ -669,11 +677,124 @@ float LightShaft(float s)
 	return shaft * mix(0.25, 1.45, smoothstep(0.15, 0.85, rays));
 }
 
+// How much of a sprite is seen, 0..1: it fades out where it goes into a wall or the floor. The
+// sprite was moved closer to the camera by 0.3 of its radius for this, see RB_SurfaceSprite.
+float SoftSprite()
+{
+	ivec2 size = textureSize(u_ScreenDepthMap, 0);
+	ivec2 pixel = min(ivec2(gl_FragCoord.xy / u_EnableTextures.z), size - 1);
+	float scene = texelFetch(u_ScreenDepthMap, pixel, 0).r;
+	vec2 depth = u_ViewInfo.y / mix(u_ViewInfo.xx, vec2(1.0), vec2(scene, gl_FragCoord.z));
+	// the texture goes from 0 to 1 over two radii
+	float radius = 0.5 * length(dFdx(var_WSPosition)) / max(length(dFdx(var_DiffuseTex)), 1e-6);
+	return smoothstep(0.0, 1.0, (depth.x - depth.y) / clamp(radius * 0.42, 0.5, 24.0));
+}
+
+#define AURA_PROTECT 2
+#define AURA_ABSORB 3
+#define AURA_RAGE 4
+#define AURA_ELECTRIC 5
+
+float AuraHash(vec3 p)
+{
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+float AuraNoise(vec3 p)
+{
+	vec3 i = floor(p);
+	vec3 f = p - i;
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(mix(AuraHash(i), AuraHash(i + vec3(1, 0, 0)), f.x),
+			mix(AuraHash(i + vec3(0, 1, 0)), AuraHash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(AuraHash(i + vec3(0, 0, 1)), AuraHash(i + vec3(1, 0, 1)), f.x),
+			mix(AuraHash(i + vec3(0, 1, 1)), AuraHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// Thin lines where the noise crosses the middle
+float AuraLines(vec3 p, float width)
+{
+	return 1.0 - smoothstep(0.0, width, abs(AuraNoise(p) - 0.5));
+}
+
+// The light of a Force power on a body: strongest at its outline, nearly nothing in the middle.
+// tint: colour and strength, in alpha 1 - how fresh the last hit is.
+// The position is in the space of the model: z up, feet at -24, the top of the head at about 40.
+vec4 Aura(int kind, vec4 tint)
+{
+	vec3 toViewer = normalize(u_ViewOrigin - var_WSPosition);
+	float rim = 1.0 - clamp(abs(dot(normalize(var_WSNormal), toViewer)), 0.0, 1.0);
+	float rim2 = rim * rim;
+	vec3 p = var_ModelPosition;
+	float t = u_frameTime;
+	float hit = 1.0 - tint.a;
+	float light;
+	float white = 0.0;	// how much of the colour turns white
+
+	if (kind == AURA_ELECTRIC)
+	{
+		// arcs that jump to a new place many times a second
+		float jump = floor(t * 14.0);
+		vec3 q = p * 0.16 + vec3(jump * 7.3, jump * 3.1, -t * 0.7);
+		q += (AuraNoise(p * 0.5 + jump) - 0.5) * 0.7;
+		float patches = smoothstep(0.42, 0.7, AuraNoise(p * 0.07 + jump * 1.7));
+		float arc = AuraLines(q, 0.045) * patches;
+		float haze = AuraLines(q, 0.22) * patches;
+		light = arc * 1.1 + haze * 0.18 + rim2 * rim * 0.16;
+		white = arc * 0.55;
+	}
+	else if (kind == AURA_RAGE)
+	{
+		// two beats of a heart, then a pause
+		float beat = fract(t * 1.15);
+		beat = exp(-beat * 9.0) + 0.7 * exp(-abs(beat - 0.28) * 14.0);
+		float heat = AuraNoise(vec3(p.xy * 0.22, p.z * 0.09 - t * 1.9));
+		heat = heat * 0.65 + AuraNoise(vec3(p.xy * 0.5, p.z * 0.2 - t * 3.1)) * 0.35;
+		light = rim2 * (0.22 + 0.75 * smoothstep(0.35, 0.8, heat)) * (0.75 + 0.45 * beat);
+		tint.g += tint.r * 0.28 * smoothstep(0.5, 0.85, heat) * rim;
+	}
+	else
+	{
+		// protect: a calm net of light that slowly rises. absorb: rings that sink into the body
+		vec3 drift = kind == AURA_PROTECT ? vec3(t * 0.12, 0.0, -t * 0.22) : vec3(0.0, -t * 0.1, t * 0.34);
+		vec3 bend = vec3(AuraNoise(p * 0.05 + t * 0.15), AuraNoise(p * 0.05 + 17.0 - t * 0.13), 0.0) * 1.6;
+		float lines = AuraLines(p * 0.13 + bend + drift, 0.07);
+		lines *= AuraNoise(p * 0.06 - drift * 1.5);
+		float breath = 0.88 + 0.12 * sin(t * 1.7);
+		if (kind == AURA_ABSORB)
+		{
+			float ring = fract(length(p - vec3(0.0, 0.0, 10.0)) * 0.03 + t * 0.55);
+			breath += 0.35 * smoothstep(0.75, 0.95, ring) * smoothstep(1.0, 0.95, ring);
+		}
+		light = (rim2 * rim * 0.62 + lines * (0.05 + 0.4 * rim2)) * breath;
+		white = 0.25 * lines * rim;
+	}
+
+	if (hit > 0.0)
+	{
+		// a wave from the chest over the whole body
+		float wave = (length(p - vec3(0.0, 0.0, 12.0)) - (1.0 - hit) * 62.0) * 0.16;
+		wave = exp(-wave * wave) * hit;
+		light += (wave * (0.25 + 0.75 * rim)) * 0.9 + hit * rim2 * 0.6;
+		white += wave * 0.35;
+	}
+
+	float brightest = max(tint.r, max(tint.g, tint.b));
+	return vec4(mix(tint.rgb, vec3(brightest), clamp(white, 0.0, 1.0)) * light, 0.0);
+}
+
 void main()
 {
 	vec4 color  = texture(u_DiffuseMap, var_DiffuseTex);
 	color *= var_Color;
-	if (u_EnableTextures.y > 0.0)
+	if (u_EnableTextures.y > 1.0)
+	{
+		color = Aura(int(u_EnableTextures.y), var_Color);
+	}
+	else if (u_EnableTextures.y > 0.0)
 	{
 		float haze = texture(u_DiffuseMap, vec2(0.5, var_DiffuseTex.y)).r;
 		haze = min(haze * var_Color.a * LightShaft(var_DiffuseTex.x), 1.0);
@@ -718,6 +839,12 @@ void main()
 	color *= vec4(1.0) - u_FogColorMask * fogColorOpacity.a;
 #endif
 #endif
+
+	if (u_EnableTextures.z > 0.0)
+	{
+		float soft = SoftSprite();
+		color *= u_EnableTextures.w > 0.0 ? vec4(soft) : vec4(1.0, 1.0, 1.0, soft);
+	}
 
 	out_Color = color;
 	out_Glow = mix(vec4(0.0, 0.0, 0.0, color.a), color, u_EnableTextures.x);

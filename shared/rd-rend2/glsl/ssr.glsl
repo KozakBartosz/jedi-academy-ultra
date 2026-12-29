@@ -21,7 +21,7 @@ uniform sampler2D u_BlendMap;       // SSR_APPLY: the finished scene
 
 uniform sampler2D u_MaterialMap;    // from material maps: roughness and metal, flat normal in yw. x is 0 without a map
 
-uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, plus 2 if there are u_WaterSceneMap and u_BlendMap, z: debug, w: how much material maps count
+uniform vec4 u_Color;               // x: strength, y: 1 if the target holds negative values, plus 2 if there are u_WaterSceneMap and u_BlendMap, plus 4 if alpha of u_BlendMap is what shows through smoke, z: debug, w: how much material maps count
 uniform vec4 u_NormalScale;         // view -> texture coordinates, scale and offset
 uniform vec4 u_SpecularScale;       // x: 1 if matte surfaces trace just every other pixel, y: which ones, z: half the width, w: strength of u_RoomMap
 uniform vec4 u_FogColorMask;        // SSR_APPLY, w: density of the fog that covers the whole map
@@ -871,11 +871,13 @@ void main()
 	{
 		out_Color.rgb -= out_Color.a * textureLod(u_SceneMap, ToTexture(var_TexCoords), 0.0).rgb;
 		out_Color.a = 0.0;
+		if (u_Color.y > 3.5)
+			out_Color.rgb *= clamp(textureLod(u_BlendMap, ToTexture(var_TexCoords), 0.0).a, 0.0, 1.0);
 	}
 	// Water mirrors nearly everything away, so put back what is in front of it. The scene got
 	// brighter there from sabers and sparks, darker behind smoke. A blade also outshines the
 	// water, or both together would be a wide white bar.
-	else if (seeThrough && u_Color.y > 1.5 && u_Color.z < 0.5 && out_Color.a > 0.0)
+	else if (seeThrough && mod(u_Color.y, 4.0) > 1.5 && u_Color.z < 0.5 && out_Color.a > 0.0)
 	{
 		vec2 uv = ToTexture(var_TexCoords);
 		vec3 water = textureLod(u_WaterSceneMap, uv, 0.0).rgb;

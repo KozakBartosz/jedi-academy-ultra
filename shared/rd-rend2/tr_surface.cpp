@@ -291,6 +291,25 @@ static void RB_SurfaceSprite( void ) {
 
 	VectorScale4(ent->e.shaderRGBA, 1.0f / 255.0f, colors);
 
+	if ( tess.softSprites )
+	{
+		// Smoke is not flat. Moved a little closer, and made smaller to look the same size, it goes
+		// a bit into the floor or wall and SoftSprite in generic.glsl has room to fade it there.
+		vec3_t toViewer, origin;
+		VectorSubtract( backEnd.viewParms.ori.origin, ent->e.origin, toViewer );
+		const float dist = DotProduct( toViewer, backEnd.viewParms.ori.axis[0] ) * -1.0f;
+		const float closer = MIN( MIN( radius * 0.3f, 16.0f ), dist * 0.25f );
+		if ( closer > 0.0f )
+		{
+			const float part = closer / dist;
+			VectorMA( ent->e.origin, part, toViewer, origin );
+			VectorScale( left, 1.0f - part, left );
+			VectorScale( up, 1.0f - part, up );
+			RB_AddQuadStamp( origin, left, up, colors );
+			return;
+		}
+	}
+
 	RB_AddQuadStamp( ent->e.origin, left, up, colors );
 }
 

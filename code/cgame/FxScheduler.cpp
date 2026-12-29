@@ -472,7 +472,18 @@ int CFxScheduler::RegisterEffect( const char *path, bool bHasCorrectPath /*= fal
 
 	// Let the generic parser process the whole file
 	CGenericParser2	parser;
-	if( !parser.Parse( pfile ) )
+	bool			ours = false;
+
+	// our version of an effect, if there is one, see tools/ultra/effects/effects.py
+	extern vmCvar_t cg_ultraEffects;
+	if ( !bHasCorrectPath && cg_ultraEffects.integer )
+	{
+		char ultraFile[MAX_QPATH];
+		Com_sprintf( ultraFile, sizeof( ultraFile ), "%s/ultra/%s.efx", FX_FILE_PATH, filenameNoExt );
+		ours = parser.Parse( ultraFile );
+	}
+
+	if( !ours && !parser.Parse( pfile ) )
 	{
 		if( !parser.ValidFile() )
 		{

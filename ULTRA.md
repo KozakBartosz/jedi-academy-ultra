@@ -15,7 +15,9 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - a lower 3D resolution stays sharp, because several frames are joined at the size of the screen (`r_taaUpscale`, 0 stretches the picture as before; needs Smooth Picture),
 - sabers light up the whole room, not just what is next to the blade (slider in Light & Materials, `cg_saberLight`, 0 = as in the original),
 - water is no longer blue and reflects its surroundings,
-- lava with a solid crust and glowing cracks.
+- lava with a solid crust and glowing cracks,
+- smoke, fire and glows fade out near walls and floors instead of being cut off in a hard line, and floors do not shine through smoke (`r_softParticles`, 0 = as in the original),
+- Force powers: Protect, Absorb and Rage are a thin light around the body that flares up when something hits it, lightning is violet as in Outcast with thin arcs that catch on bodies, sabers and objects, and Heal has no blue cloud; the bowcaster is green again (`cg_ultraEffects`, 0 = as in the game files, from the next map).
 
 **Camera** (the Gameplay tab): over-the-shoulder view, field of view, distance, switching shoulders.
 
@@ -25,7 +27,7 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - a shot stopped without a perfect block costs Force: 8, 7 or 6 points by Saber Defense level, and the Force does not come back for half a second (`g_saberBlockForce`, 0 = free); without the Force only 25% of the shots are stopped (`g_saberBlockEmpty`); a perfect block gives 5 points and a dodged attack 3 (`g_saberBlockReward`, `g_dodgeReward`),
 - dash: block + direction + jump, or crouch in mid-air with any weapon; once per flight and longer in the air, with the body stretched out in the direction of the jump; crouch without a direction dashes where the player looks, and right before the ground it is kept for a roll or slide; a higher Force Jump level makes it stronger; it costs 15 Force points and is much weaker without them (`g_dash`, `g_dashSpeed`, `g_dashForce`, `g_dashPause`),
 - the player's legs turn more smoothly (`cg_smoothLegs`: time in ms, 0 = as in the original),
-- holding the block stops 60% of the damage from Force lightning (`g_saberBlockLightning`),
+- holding the block stops 60% of the damage from Force lightning (`g_saberBlockLightning`), and the blade collects it: arcs wind around the blade and die out slowly,
 - a burst of sparks and a strong sound when a swing hits a wall, and a flash as well when it hits an enemy (`cg_saberSparks`: 0 = as in the original, 1 = default, 2 = twice as many sparks),
 - the edge of the saber trail follows a round arc (`CG_SaberArc`),
 - the player runs at 85% of the original speed, walking and enemies are unchanged (slider in Gameplay, `g_playerSpeed`),
@@ -66,6 +68,7 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `tools/ultra/water/water.py` | changes the water textures |
 | `tools/ultra/lava/lava.py` | makes the lava and the darker fog on `taspir1` |
 | `tools/ultra/sparks/sparks.py` | makes the saber spark effects |
+| `tools/ultra/effects/effects.py` | makes the lightning, Rage, Heal and bowcaster effects; the light around the body is `Aura` in `glsl/generic.glsl` and `CG_AddAuras` in `code/cgame/cg_players.cpp` |
 | `tools/ultra/textures/textures.py` | picks HD textures from the Texture Overhaul where there is no PBR |
 | `tools/ultra/textures/pbr.py` | uses an AI model to compute normal and roughness maps for textures without PBR |
 | `tools/ultra/textures/outcast.py` | makes HD textures with PBR maps for the Outcast maps, with the materials of Academy where the pattern is the same |
@@ -87,6 +90,7 @@ python3 tools/ultra/outcast/build_pack.py  # the Outcast campaign, once; needs J
 python3 tools/ultra/water/water.py      # water, only after a change to water.py
 python3 tools/ultra/lava/lava.py        # lava, only after a change to lava.py; pip install pillow numpy
 python3 tools/ultra/sparks/sparks.py    # sparks, only after a change to sparks.py
+python3 tools/ultra/effects/effects.py  # Force powers and the bowcaster, only after a change to effects.py; pip install pillow numpy
 python3 tools/ultra/textures/textures.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zip  # HD textures, once; pip install pillow numpy
 python3 tools/ultra/textures/pbr.py     # maps for textures without PBR, after textures.py, about 5 min; pip install torch torchvision spandrel packaging
 python3 tools/ultra/outcast/probes.py   # reflections on the Outcast maps, after build_pack.py, about 2 min

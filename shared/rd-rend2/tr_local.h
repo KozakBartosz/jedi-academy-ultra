@@ -953,6 +953,7 @@ typedef struct {
 	qboolean		glow;
 	qboolean		cloth;
 	qboolean		lightShaft;		// see LightShaft in generic.glsl
+	int				aura;			// Force powers on a body, AURA_* in generic.glsl, 0 = none
 
 	AlphaTestType	alphaTestType;
 
@@ -2543,6 +2544,8 @@ typedef struct {
 	qboolean    depthFill;
 	qboolean    refractionFill;
 	int         ssrFill;		// see ssrFill_t
+	bool        softSprites;	// tr.ssrDepthFbo has the depth of the solid world, see RB_IsSoftSprite
+	bool        alphaIsCover;	// alpha of the picture is what still shows through smoke, see RB_StartSmokeCover
 } backEndState_t;
 
 typedef enum
@@ -3028,6 +3031,7 @@ extern  cvar_t  *r_ssrDebug;
 extern  cvar_t  *r_ao;
 extern  cvar_t  *r_taa;
 extern  cvar_t  *r_taaUpscale;
+extern  cvar_t  *r_softParticles;
 extern  cvar_t  *r_gi;
 extern  cvar_t  *r_airLight;
 extern  cvar_t  *r_bloom;
@@ -3348,6 +3352,7 @@ struct shaderCommands_s
 	int			fogNum;
 	int         cubemapIndex;
 	bool		entityMergable;
+	bool		softSprites;	// all of them are moved by RB_SurfaceSprite, see SoftSprite in generic.glsl
 	g2Tints_t	tintType;	// saber tint slot of the ghoul2 model being tessellated
 #ifdef REND2_SP_GORE
 	bool		scale;		// uses texCoords[input->firstIndex] for storage

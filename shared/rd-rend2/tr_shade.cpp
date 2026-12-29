@@ -2086,7 +2086,17 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input, const VertexArrays
 			samplerBindingsWriter.AddAnimatedImage(&pStage->bundle[0], 0);
 			vec4_t enableTextures = {};
 			enableTextures[0] = (float)pStage->glow;
-			enableTextures[1] = (float)pStage->lightShaft;
+			enableTextures[1] = pStage->aura ? (float)pStage->aura : (float)pStage->lightShaft;
+			if (input->softSprites)
+			{
+				const int src = stateBits & GLS_SRCBLEND_BITS;
+				if (src == GLS_SRCBLEND_ONE || src == GLS_SRCBLEND_SRC_ALPHA)
+				{
+					samplerBindingsWriter.AddStaticImage(tr.ssrDepthImage, TB_SHADOWMAP);
+					enableTextures[2] = tr.ssrDepthPercent == 100 ? 1.0f : 2.0f;
+					enableTextures[3] = src == GLS_SRCBLEND_ONE ? 1.0f : 0.0f;
+				}
+			}
 			uniformDataWriter.SetUniformVec4(UNIFORM_ENABLETEXTURES, enableTextures);
 		}
 

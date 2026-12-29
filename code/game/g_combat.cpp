@@ -5892,6 +5892,11 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 		//protect
 		if ( (targ->client->ps.forcePowersActive & (1 << FP_PROTECT)) )
 		{
+			extern int g_auraHitTime[MAX_GENTITIES];
+			if ( damage > 0 )
+			{
+				g_auraHitTime[targ->s.number] = level.time;
+			}
 			/*
 			qboolean doSound = qfalse;
 			switch ( targ->client->ps.forcePowerLevel[FP_PROTECT] )

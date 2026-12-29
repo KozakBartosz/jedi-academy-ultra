@@ -276,7 +276,15 @@ void GL_State( uint32_t stateBits )
 				qglEnable(GL_BLEND);
 				glState.blend = true;
 			}
-			qglBlendFunc( srcFactor, dstFactor );
+			if ( backEnd.alphaIsCover )
+			{
+				const bool covers = srcFactor == GL_SRC_ALPHA && dstFactor == GL_ONE_MINUS_SRC_ALPHA;
+				qglBlendFuncSeparate( srcFactor, dstFactor, GL_ZERO, covers ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE );
+			}
+			else
+			{
+				qglBlendFunc( srcFactor, dstFactor );
+			}
 		}
 		else
 		{
@@ -1324,6 +1332,28 @@ static void RB_SubmitDrawSurfsForDepthFill(
 	}
 }
 
+/*
+=============
+RB_IsSoftSprite
+
+Smoke, fire and flashes that always face the camera. Flat marks on walls would fade out
+completely, and sprites in the hands of the first person view are not in the world.
+=============
+*/
+static bool RB_IsSoftSprite( const drawSurf_t *drawSurf, const shader_t *shader, int entityNum )
+{
+	if (!backEnd.softSprites || *drawSurf->surface != SF_ENTITY ||
+		entityNum < 0 || entityNum >= backEnd.refdef.num_entities)
+		return false;
+
+	const refEntity_t *e = &backEnd.refdef.entities[entityNum].e;
+	return e->reType == RT_SPRITE &&
+		!(e->renderfx & (RF_FIRST_PERSON | RF_DEPTHHACK | RF_NODEPTH)) &&
+		shader->sort > SS_SEE_THROUGH && !shader->polygonOffset && !shader->useDistortion &&
+		shader->stages[0] &&
+		!(shader->stages[0]->stateBits & (GLS_DEPTHMASK_TRUE | GLS_DEPTHTEST_DISABLE));
+}
+
 static void RB_SubmitDrawSurfs(
 	drawSurf_t *drawSurfs,
 	int numDrawSurfs,
@@ -1335,6 +1365,7 @@ static void RB_SubmitDrawSurfs(
 	int oldDlighted = 0;
 	int oldPostRender = 0;
 	int oldCubemapIndex = -1;
+	bool oldSoft = false;
 	CBoneCache *oldBoneCache = nullptr;
 
 	drawSurf_t *drawSurf = drawSurfs;
@@ -1351,6 +1382,7 @@ static void RB_SubmitDrawSurfs(
 		assert(shader != nullptr);
 		fogNum = drawSurf->fogIndex;
 		dlighted = drawSurf->dlightBits;
+		const bool soft = RB_IsSoftSprite(drawSurf, shader, entityNum);
 
 		if (*drawSurf->surface == SF_MDX)
 		{
@@ -1371,6 +1403,7 @@ static void RB_SubmitDrawSurfs(
 				cubemapIndex == oldCubemapIndex &&
 				entityNum == oldEntityNum &&
 				dlighted == oldDlighted &&
+				soft == oldSoft &&
 				backEnd.refractionFill == shader->useDistortion )
 		{
 			// fast path, same as previous sort
@@ -1386,6 +1419,7 @@ static void RB_SubmitDrawSurfs(
 				fogNum != oldFogNum ||
 				dlighted != oldDlighted ||
 				postRender != oldPostRender ||
+				soft != oldSoft ||
 				cubemapIndex != oldCubemapIndex ||
 				(entityNum != oldEntityNum && !tess.entityMergable)) )
 		{
@@ -1399,6 +1433,8 @@ static void RB_SubmitDrawSurfs(
 			oldShader = shader;
 			oldFogNum = fogNum;
 			oldDlighted = dlighted;
+			oldSoft = soft;
+			tess.softSprites = soft;
 			oldPostRender = postRender;
 			oldCubemapIndex = cubemapIndex;
 			tess.dlightBits = dlighted;
@@ -1425,6 +1461,7 @@ static void RB_SubmitDrawSurfs(
 	{
 		RB_EndSurface();
 	}
+	tess.softSprites = false;
 }
 
 static void RB_SubmitDrawSurfsForSSR(
@@ -2582,9 +2619,10 @@ RB_ApplyScreenSpaceEffects
 Blends the results of RB_RenderGTAO and RB_RenderSSR over the scene, into the colour
 buffer alone: on tile based GPUs all that is attached has to be loaded and stored.
 waterScene: tr.ssrWaterSceneImage belongs to this view, see RB_RenderSeeThrough.
+smokeCover: see RB_StartSmokeCover
 =============
 */
-static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene )
+static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene, bool smokeCover )
 {
 	if (!ao && !ssr)
 		return;
@@ -2622,7 +2660,7 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene )
 
 	if (ssr)
 	{
-		if (waterScene)
+		if (waterScene || smokeCover)
 		{
 			// the shader can't read what it draws to
 			FBO_FastBlit(tr.sceneColorFbo, NULL, tr.ssrWaterCopyFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -2633,7 +2671,7 @@ static void RB_ApplyScreenSpaceEffects( bool ao, bool ssr, bool waterScene )
 		}
 		// SSR_APPLY uses negative values where it can, and only an HDR target can hold them
 		const vec4_t parms = { r_ssrStrength->value,
-			(tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f) + (waterScene ? 2.0f : 0.0f), (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
+			(tr.renderImage->internalFormat == GL_RGBA16F ? 1.0f : 0.0f) + (waterScene ? 2.0f : 0.0f) + (smokeCover ? 4.0f : 0.0f), (float)r_ssrDebug->integer, Com_Clamp(0.0f, 1.0f, r_ssrMaterial->value) };
 		GL_BindToTMU(tr.ssrSceneImage, 5);
 		GL_BindToTMU(tr.ssrMaterialImage, 6);
 		GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
@@ -3005,8 +3043,39 @@ static bool RB_RenderSeeThrough( drawSurf_t *drawSurfs, int numDrawSurfs, bool s
 	return true;
 }
 
+/*
+=============
+RB_StartSmokeCover
+
+Reflections are added after everything else. Without this they would shine through smoke and a
+floor under it would be much brighter than the wall behind it. So while the see-through surfaces
+are drawn, alpha of the picture goes from 1 to 0 with everything that covers what is behind it.
+=============
+*/
+static bool RB_StartSmokeCover( drawSurf_t *drawSurfs, int numDrawSurfs )
+{
+	const uint32_t smoke = GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
+
+	for (int i = 0; i < numDrawSurfs; i++)
+	{
+		const shader_t *shader = RB_DrawSurfShader(drawSurfs[i]);
+		if (*drawSurfs[i].surface == SF_ENTITY && shader->stages[0] &&
+			(shader->stages[0]->stateBits & (GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS)) == smoke)
+		{
+			const vec4_t clear = { 0.0f, 0.0f, 0.0f, 1.0f };
+			GL_State(0);	// so the blending is set again
+			qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+			qglClearBufferfv(GL_COLOR, 0, clear);
+			qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+			return true;
+		}
+	}
+	return false;
+}
+
 // depthCopied: tr.ssrDepthFbo has the depth of the scene, waterScene: see RB_RenderSeeThrough
-static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs, bool& depthCopied, bool& waterScene )
+// smokeCover: see RB_StartSmokeCover
+static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs, bool& depthCopied, bool& waterScene, bool& smokeCover )
 {
 	if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
 	{
@@ -3028,9 +3097,22 @@ static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs, bool& de
 	RB_RenderDrawSurfList(drawSurfs, numSolid);
 
 	depthCopied = RB_RenderGTAO();
-	RB_ApplyScreenSpaceEffects(depthCopied, false, false);
+	RB_ApplyScreenSpaceEffects(depthCopied, false, false, false);
 	if (RB_RenderBouncedLight(depthCopied))
 		depthCopied = true;
+
+	// soft sprites read the depth from a copy, they cannot read the one they are tested against
+	if (r_softParticles->integer && numSolid < numDrawSurfs && RB_CanUseScene())
+	{
+		if (!depthCopied)
+		{
+			RB_HalveDepth();
+			depthCopied = true;
+			FBO_Bind(tr.renderFbo);
+			SetViewportAndScissor();
+		}
+		backEnd.softSprites = true;
+	}
 
 	// reflections belong to the solid world too, but should show the flashes and sabers.
 	// So they are done last and need to know what the surfaces look like without them.
@@ -3042,10 +3124,21 @@ static void RB_RenderMainPass( drawSurf_t *drawSurfs, int numDrawSurfs, bool& de
 		SetViewportAndScissor();
 	}
 
+	// without HDR the alpha has too few steps
+	if (ssr && r_softParticles->integer && tr.renderImage->internalFormat == GL_RGBA16F)
+		smokeCover = RB_StartSmokeCover(drawSurfs + numSolid, numDrawSurfs - numSolid);
+	backEnd.alphaIsCover = smokeCover;
+
 	if (ssr)
 		waterScene = RB_RenderSeeThrough(drawSurfs + numSolid, numDrawSurfs - numSolid, solidWater);
 	else if (numSolid < numDrawSurfs)
 		RB_RenderDrawSurfList(drawSurfs + numSolid, numDrawSurfs - numSolid);
+	backEnd.softSprites = false;
+	if (smokeCover)
+	{
+		backEnd.alphaIsCover = false;
+		GL_State(0);
+	}
 
 	if (r_drawSun->integer)
 	{
@@ -4303,10 +4396,10 @@ static const void *RB_DrawSurfs(const void *data) {
 	{
 		RB_RenderAllDepthRelatedPasses(cmd->drawSurfs, cmd->numDrawSurfs);
 
-		bool depthCopied = false, waterScene = false;
-		RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs, depthCopied, waterScene);
+		bool depthCopied = false, waterScene = false, smokeCover = false;
+		RB_RenderMainPass(cmd->drawSurfs, cmd->numDrawSurfs, depthCopied, waterScene, smokeCover);
 		const bool ssr = RB_RenderSSR(cmd->drawSurfs, cmd->numDrawSurfs, depthCopied);
-		RB_ApplyScreenSpaceEffects(false, ssr, waterScene);
+		RB_ApplyScreenSpaceEffects(false, ssr, waterScene, smokeCover);
 		RB_RenderAirLight();
 	}
 

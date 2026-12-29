@@ -6,7 +6,7 @@ game_running && { echo "The game is running, close it first."; exit 1 }
 [ -d "$APP" ] || { echo "$APP not found. This script only updates an existing app."; exit 1 }
 K=$R/build/backups/$(date +%Y-%m-%d_%H%M%S); mkdir -p $K
 cp -Rc "$APP" $K/
-for p in menu water sparks maps textures pbr ground; do
+for p in menu water sparks effects maps textures pbr ground; do
   f=zZz_ultra_$p.pk3
   if [ -f $R/build/ultra/$f ]; then
     [ -f "$GAME_DIR/jaenhanced/$f" ] && cp -c "$GAME_DIR/jaenhanced/$f" $K/

@@ -559,6 +559,7 @@ extern PFNGLBLITFRAMEBUFFERPROC qglBlitFramebuffer;
 extern PFNGLGENERATEMIPMAPPROC qglGenerateMipmap;
 extern PFNGLDRAWBUFFERSPROC qglDrawBuffers;
 extern PFNGLCLEARBUFFERFVPROC qglClearBufferfv;
+extern PFNGLBLENDFUNCSEPARATEPROC qglBlendFuncSeparate;
 
 // Query objects
 extern PFNGLGENQUERIESPROC qglGenQueries;

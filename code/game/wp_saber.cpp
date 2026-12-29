@@ -177,6 +177,13 @@ extern int g_crosshairEntNum;
 
 qboolean g_saberNoEffects = qfalse;
 qboolean g_noClashFlare = qfalse;
+// For the effects in cg_players.cpp, by entity number
+int		g_auraHitTime[MAX_GENTITIES];			//Protect or Absorb has just stopped something
+int		g_lightningHitTime[MAX_GENTITIES];		//hit by Force lightning...
+int		g_lightningHitBy[MAX_GENTITIES];		//...of this one
+bool	g_lightningHitSaber[MAX_GENTITIES];		//and the saber stopped it
+int		g_lightningSaberTime[MAX_GENTITIES];	//the last time the saber stopped any
+int		g_lightningCaughtTime[MAX_GENTITIES];	//the last time a saber stopped the lightning of this one
 int		g_saberFlashTime = 0;
 vec3_t	g_saberFlashPos = {0,0,0};
 
@@ -13449,6 +13456,15 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 					dmg = floor((float)dmg/2.0f);
 				}
 			}
+			g_lightningHitTime[traceEnt->s.number] = level.time;
+			g_lightningHitBy[traceEnt->s.number] = self->s.number;
+			g_lightningHitSaber[traceEnt->s.number] = blockedWithSaber && traceEnt->client;
+			if ( blockedWithSaber )
+			{
+				g_lightningSaberTime[traceEnt->s.number] = level.time;
+				g_lightningCaughtTime[self->s.number] = level.time;
+			}
+
 			//FIXME: if ForceDrain, sap force power and add health to self, use different sound & effects
 			if ( dmg )
 			{
@@ -13475,17 +13491,21 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, flo
 				else if (blockedWithSaber)
 				{
 					traceEnt->client->ps.powerups[PW_SHOCKED] = 0;
-					vec3_t	end, fwd, right, up;
-					VectorNegate(dir, fwd);
+					extern bool CG_UltraLightning( void );
+					if ( !CG_UltraLightning() )
+					{//otherwise the blade keeps it, see CG_ChargedBlade
+						vec3_t	end, fwd, right, up;
+						VectorNegate(dir, fwd);
 					
-					//randomise direction a bit
-					MakeNormalVectors(fwd, right, up);
-					VectorMA(fwd, Q_flrand(0.0f, 1.0f), right, fwd);
-					VectorMA(fwd, Q_flrand(0.0f, 1.0f), up, fwd);
-					VectorNormalize(fwd);
+						//randomise direction a bit
+						MakeNormalVectors(fwd, right, up);
+						VectorMA(fwd, Q_flrand(0.0f, 1.0f), right, fwd);
+						VectorMA(fwd, Q_flrand(0.0f, 1.0f), up, fwd);
+						VectorNormalize(fwd);
 					
-					VectorMA( traceEnt->client->ps.saber[0].blade[0].muzzlePoint, traceEnt->client->ps.saber[0].blade[0].length*Q_flrand(0, 1), traceEnt->client->ps.saber[0].blade[0].muzzleDir, end );//FIXME: pick a random blade?
-					G_PlayEffect( G_EffectIndex("force/lightning"), end, fwd);
+						VectorMA( traceEnt->client->ps.saber[0].blade[0].muzzlePoint, traceEnt->client->ps.saber[0].blade[0].length*Q_flrand(0, 1), traceEnt->client->ps.saber[0].blade[0].muzzleDir, end );//FIXME: pick a random blade?
+						G_PlayEffect( G_EffectIndex("force/lightning"), end, fwd);
+					}
 				}
 				else if (blockedWithHand)
 				{
@@ -15548,6 +15568,7 @@ int WP_AbsorbConversion(gentity_t *attacked, int atdAbsLevel, gentity_t *attacke
 		attacked->client->ps.forcePower = attacked->client->ps.forcePowerMax;
 	}
 
+	g_auraHitTime[attacked->s.number] = level.time;
 	G_SoundOnEnt( attacked, CHAN_ITEM, "sound/weapons/force/absorbhit.wav" );
 
 	return getLevel;

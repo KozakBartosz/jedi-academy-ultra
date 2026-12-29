@@ -202,6 +202,7 @@ PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC qglRenderbufferStorageMultisample;
 PFNGLBLITFRAMEBUFFERPROC qglBlitFramebuffer;
 PFNGLGENERATEMIPMAPPROC qglGenerateMipmap;
 PFNGLCLEARBUFFERFVPROC qglClearBufferfv;
+PFNGLBLENDFUNCSEPARATEPROC qglBlendFuncSeparate;
 PFNGLDRAWBUFFERSPROC qglDrawBuffers;
 
 // Query objects
@@ -507,6 +508,7 @@ void GLimp_InitCoreFunctions()
 	GetGLFunction (qglGenerateMipmap, "glGenerateMipmap", qtrue);
 	GetGLFunction (qglDrawBuffers, "glDrawBuffers", qtrue);
 	GetGLFunction (qglClearBufferfv, "glClearBufferfv", qtrue);
+	GetGLFunction (qglBlendFuncSeparate, "glBlendFuncSeparate", qtrue);
 	GetGLFunction (qglStencilOpSeparate, "glStencilOpSeparate", qtrue);
 
 	// Queries

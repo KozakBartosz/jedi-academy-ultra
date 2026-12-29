@@ -5227,6 +5227,12 @@ static void CG_ForcePushBodyBlur( centity_t *cent, const vec3_t origin, vec3_t t
 
 static void CG_ForceElectrocution( centity_t *cent, const vec3_t origin, vec3_t tempAngles, qhandle_t shader, qboolean alwaysDo = qfalse )
 {
+	const qboolean lightning = (qboolean)( shader == cgs.media.boltShader && cgs.media.ultraBolt );
+	if ( lightning )
+	{
+		shader = cgs.media.ultraBolt;
+	}
+
 	// Undoing for now, at least this code should compile if I ( or anyone else ) decides to work on this effect
 	qboolean	found = qfalse;
 	vec3_t		fxOrg, fxOrg2, dir;
@@ -5339,10 +5345,186 @@ static void CG_ForceElectrocution( centity_t *cent, const vec3_t origin, vec3_t 
 	if ( tr.fraction < 1.0f || Q_flrand(0.0f, 1.0f) > 0.94f || alwaysDo )
 	{
 		FX_AddElectricity( -1, fxOrg, tr.endpos,
-			1.5f, 4.0f, 0.0f,
+			lightning ? 1.2f : 1.5f, lightning ? 2.0f : 4.0f, 0.0f,
 			1.0f, 0.5f, 0.0f,
 			rgb, rgb, 0.0f,
 			5.5f, Q_flrand(0.0f, 1.0f) * 50 + 100, shader, FX_ALPHA_LINEAR | FX_SIZE_LINEAR | FX_BRANCH | FX_GROW | FX_TAPER, -1, -1 );
+	}
+}
+
+// A lit blade in the hand, any of them. NULL if there is none.
+static const bladeInfo_t *CG_RandomBlade( const gentity_t *owner )
+{
+	const playerState_t	&ps = owner->client->ps;
+	const bladeInfo_t	*lit[MAX_BLADES * 2];
+	int					count = 0;
+
+	for ( int i = ps.saberInFlight ? 1 : 0; i < ( ps.dualSabers ? 2 : 1 ); i++ )
+	{
+		for ( int j = 0; j < ps.saber[i].numBlades; j++ )
+		{
+			if ( ps.saber[i].blade[j].active && ps.saber[i].blade[j].length > 4.0f )
+			{
+				lit[count++] = &ps.saber[i].blade[j];
+			}
+		}
+	}
+	return count ? lit[Q_irand( 0, count - 1 )] : NULL;
+}
+
+#define GRAB_PAUSE	45		// ms between new arcs to one target, an arc lives twice as long
+#define GRAB_TIME	250		// ms since the last hit, lightning hits every 100 ms
+
+// Force lightning reaches for what it hits: thin arcs from the hand to the arms, legs and head of the
+// target, to the blade that stops them, or to any place on a thing without a body.
+// Returns true if a blade catches the lightning, then nothing flies past it.
+static bool CG_LightningGrab( centity_t *cent, const vec3_t hand )
+{
+	extern int	g_lightningHitTime[MAX_GENTITIES];
+	extern int	g_lightningHitBy[MAX_GENTITIES];
+	extern bool	g_lightningHitSaber[MAX_GENTITIES];
+	extern int	g_lightningCaughtTime[MAX_GENTITIES];
+	static int	nextTime[MAX_GENTITIES];
+
+	if ( !cgs.media.ultraBolt )
+	{
+		return false;
+	}
+
+	for ( int i = 0; i < ENTITYNUM_WORLD; i++ )
+	{
+		const int ago = cg.time - g_lightningHitTime[i];
+		if ( g_lightningHitBy[i] != cent->currentState.number || i == cent->currentState.number
+			|| !g_lightningHitTime[i] || ago < -100 || ago > GRAB_TIME || !g_entities[i].inuse )
+		{
+			continue;
+		}
+		gentity_t			*target = &g_entities[i];
+		const bladeInfo_t	*blade = target->client && g_lightningHitSaber[i] ? CG_RandomBlade( target ) : NULL;
+		// the times of an older game or map can be far ahead
+		if ( nextTime[i] > cg.time && nextTime[i] - cg.time <= GRAB_PAUSE )
+		{
+			continue;
+		}
+		nextTime[i] = cg.time + GRAB_PAUSE;
+
+		// a blade draws in the whole fan, a few arcs still get past it like the damage does
+		const int arcs = blade ? Q_irand( 3, 5 ) : 1;
+		for ( int arc = 0; arc < arcs; arc++ )
+		{
+			const bool	toBlade = blade && ( !arc || Q_irand( 0, 4 ) );
+			vec3_t		start, end;
+			float		spread = 3.0f;
+			VectorCopy( hand, start );
+			VectorClear( end );
+			if ( toBlade )
+			{
+				blade = CG_RandomBlade( target );
+				VectorMA( blade->muzzlePoint, blade->length * Q_flrand( 0.1f, 1.0f ), blade->muzzleDir, end );
+				spread = 0.0f;
+			}
+			else if ( target->client )
+			{
+				const renderInfo_t &body = target->client->renderInfo;
+				const float *places[] = { body.torsoPoint, body.torsoPoint, body.headPoint, body.handLPoint,
+					body.handRPoint, body.crotchPoint, body.footLPoint, body.footRPoint };
+				VectorCopy( places[Q_irand( 0, ARRAY_LEN( places ) - 1 )], end );
+			}
+			// the places are only known once the body has been drawn
+			if ( !toBlade && ( !target->client || Distance( end, target->currentOrigin ) > 200.0f ) )
+			{
+				trace_t	tr;
+				for ( int j = 0; j < 3; j++ )
+				{
+					end[j] = Q_flrand( target->absmin[j], target->absmax[j] );
+				}
+				CG_Trace( &tr, hand, NULL, NULL, end, cent->currentState.number, MASK_SHOT );
+				VectorCopy( tr.endpos, end );
+				spread = 0.0f;
+			}
+			for ( int j = 0; j < 3; j++ )
+			{
+				end[j] += Q_flrand( -spread, spread );
+			}
+
+			vec3_t		white = { 1.0f, 1.0f, 1.0f };
+			const float	size = toBlade ? Q_flrand( 1.8f, 4.5f ) : Q_flrand( 1.6f, 2.8f );
+			FX_AddElectricity( -1, start, end,
+				size, 1.0f, 0.0f,
+				1.0f, 0.4f, 0.0f,
+				white, white, 0.0f,
+				Q_flrand( 0.7f, 1.8f ), GRAB_PAUSE * 2, cgs.media.ultraBolt, FX_ALPHA_LINEAR | FX_SIZE_LINEAR | FX_BRANCH, -1, -1 );
+			if ( !arc )
+			{
+				vec3_t back;
+				VectorSubtract( start, end, back );
+				VectorNormalize( back );
+				theFxScheduler.PlayEffect( "force/lightning_touch", end, back );
+			}
+		}
+	}
+	const int caught = cg.time - g_lightningCaughtTime[cent->currentState.number];
+	return g_lightningCaughtTime[cent->currentState.number] && caught >= -100 && caught <= GRAB_TIME;
+}
+
+// True if the effects of zZz_ultra_effects.pk3 are used, for the game code
+bool CG_UltraLightning( void )
+{
+	return cgs.media.ultraBolt != 0;
+}
+
+#define CHARGE_PAUSE	30		// ms between new arcs on a blade
+#define CHARGE_TIME		1100	// ms until the last arc is gone after the lightning has stopped
+
+// A saber that stops Force lightning collects it: arcs wind around the blade, run to its end and
+// slowly die out when the lightning stops.
+static void CG_ChargedBlade( const centity_t *cent )
+{
+	extern int	g_lightningSaberTime[MAX_GENTITIES];
+	static int	nextTime[MAX_GENTITIES];
+	const int	num = cent->currentState.number;
+	const int	ago = cg.time - g_lightningSaberTime[num];
+
+	if ( !cgs.media.ultraBolt || !g_lightningSaberTime[num] || ago < -100 || ago > CHARGE_TIME )
+	{
+		return;
+	}
+	const bladeInfo_t *blade = CG_RandomBlade( cent->gent );
+	if ( !blade )
+	{
+		return;
+	}
+	const float	charge = ago < 150 ? 1.0f : 1.0f - ( ago - 150.0f ) / ( CHARGE_TIME - 150.0f );
+	vec3_t		middle;
+	VectorMA( blade->muzzlePoint, blade->length * 0.6f, blade->muzzleDir, middle );
+	cgi_R_AddLightToScene( middle, ( 70.0f + Q_flrand( 0.0f, 50.0f ) ) * charge, 0.5f, 0.2f, 1.0f );
+
+	if ( nextTime[num] > cg.time && nextTime[num] - cg.time <= CHARGE_PAUSE )
+	{
+		return;
+	}
+	nextTime[num] = cg.time + CHARGE_PAUSE;
+
+	vec3_t	white = { 1.0f, 1.0f, 1.0f };
+	const int arcs = Q_flrand( 0.0f, 1.0f ) < charge ? Q_irand( 1, 1 + (int)( charge * 2.0f ) ) : 0;
+	for ( int i = 0; i < arcs; i++ )
+	{
+		// the renderer draws nothing shorter than 16 units, and longer than 32 it bends too far away
+		const float	from = Q_flrand( 0.0f, Q_max( 0.0f, blade->length - 17.0f ) );
+		const float	to = from + Q_flrand( 18.0f, 28.0f );
+		vec3_t		start, end;
+		VectorMA( blade->muzzlePoint, from, blade->muzzleDir, start );
+		VectorMA( blade->muzzlePoint, to, blade->muzzleDir, end );
+		for ( int j = 0; j < 3; j++ )
+		{// the core of the blade is white, only what is next to it can be seen
+			start[j] += Q_flrand( -1.5f, 1.5f );
+			end[j] += Q_flrand( -2.5f, 2.5f );
+		}
+		FX_AddElectricity( -1, start, end,
+			Q_flrand( 0.9f, 1.8f ), 0.5f, 0.0f,
+			0.5f + 0.5f * charge, 0.2f, 0.0f,
+			white, white, 0.0f,
+			Q_flrand( 2.0f, 4.5f ), Q_irand( 50, 100 ), cgs.media.ultraBolt, FX_ALPHA_LINEAR | FX_SIZE_LINEAR | FX_BRANCH, -1, -1 );
 	}
 }
 
@@ -5428,6 +5610,79 @@ qboolean CG_PlayerCanSeeCent( centity_t *cent )
 	}
 
 	return qtrue;
+}
+
+/*
+===============
+CG_AddAuras
+
+Protect, Absorb, Rage and electric shocks as a thin light around the body, drawn by Aura in
+generic.glsl. They fade in and out, and a hit that Protect or Absorb stops sends a wave over the body.
+===============
+*/
+enum { AURA_PROTECT, AURA_ABSORB, AURA_RAGE, AURA_DRAIN, AURA_SHOCK, AURA_COUNT };
+
+static void CG_AddAuras( const refEntity_t *ent, const centity_t *cent )
+{
+	extern int g_auraHitTime[MAX_GENTITIES];
+	static struct { int time; float level[AURA_COUNT]; } auras[MAX_GENTITIES];
+
+	const int			num = cent->currentState.number;
+	const playerState_t	&ps = cent->gent->client->ps;
+	auto				&aura = auras[num];
+
+	const bool on[AURA_COUNT] = {
+		( ps.forcePowersActive & ( 1 << FP_PROTECT ) ) != 0,
+		( ps.forcePowersActive & ( 1 << FP_ABSORB ) ) != 0,
+		( ps.forcePowersActive & ( 1 << FP_RAGE ) ) != 0,
+		( ps.eFlags & EF_FORCE_DRAINED ) || ( ps.forcePowersActive & ( 1 << FP_DRAIN ) ),
+		( cent->currentState.powerups & ( 1 << PW_SHOCKED ) ) && ps.powerups[PW_SHOCKED] > cg.time };
+	static const int fadeTime[AURA_COUNT] = { 350, 350, 500, 150, 200 };
+
+	int msec = cg.time - aura.time;
+	aura.time = cg.time;
+	if ( msec < 0 || msec > 1000 )
+	{//another map or an older game, or not drawn for a while
+		msec = 1000;
+	}
+	for ( int i = 0; i < AURA_COUNT; i++ )
+	{
+		const float step = (float)msec / fadeTime[i];
+		aura.level[i] = on[i] ? Q_min( 1.0f, aura.level[i] + step ) : Q_max( 0.0f, aura.level[i] - step );
+	}
+
+	const int	ago = cg.time - g_auraHitTime[num];
+	const float	hit = g_auraHitTime[num] && ago >= 0 && ago < 450 ? 1.0f - ago / 450.0f : 0.0f;
+
+	refEntity_t	shell = *ent;
+	shell.renderfx &= ~( RF_RGB_TINT | RF_ALPHA_FADE | RF_FORCE_ENT_ALPHA );
+	const auto add = [&shell]( qhandle_t shader, float r, float g, float b, float strength, float fresh )
+	{
+		if ( strength <= 0.0f || !shader )
+		{
+			return;
+		}
+		shell.customShader = shader;
+		shell.shaderRGBA[0] = r * strength * 255;
+		shell.shaderRGBA[1] = g * strength * 255;
+		shell.shaderRGBA[2] = b * strength * 255;
+		shell.shaderRGBA[3] = 255 - (int)( fresh * 255 );
+		cgi_R_AddRefEntityToScene( &shell );
+	};
+
+	const bool	visible = cg.renderingThirdPerson || num != cg.snap->ps.clientNum;
+	const float	*level = aura.level;
+	// the higher the level of the power, the brighter
+	const float	protect = level[AURA_PROTECT] * ( 0.7f + 0.1f * ps.forcePowerLevel[FP_PROTECT] );
+	const float	absorb = level[AURA_ABSORB] * ( 0.7f + 0.1f * ps.forcePowerLevel[FP_ABSORB] );
+	add( cgs.media.auraProtect, 0.25f, 1.0f, 0.45f, protect, on[AURA_PROTECT] ? hit : 0.0f );
+	add( cgs.media.auraAbsorb, 0.12f, 0.36f, 1.0f, absorb, on[AURA_ABSORB] ? hit : 0.0f );
+	if ( visible )
+	{
+		add( cgs.media.auraRage, 1.0f, 0.12f, 0.04f, level[AURA_RAGE], 0.0f );
+		add( cgs.media.auraElectric, 1.0f, 0.1f, 0.08f, level[AURA_DRAIN], 0.0f );
+	}
+	add( cgs.media.auraElectric, 0.62f, 0.3f, 1.0f, level[AURA_SHOCK], 0.0f );
 }
 
 /*
@@ -5787,7 +6042,12 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 	{
 		int	dif = gent->client->ps.powerups[PW_SHOCKED] - cg.time;
 
-		if ( dif > 0 && Q_flrand(0.0f, 1.0f) > 0.4f )
+		if ( cgs.media.auraElectric )
+		{//drawn by CG_AddAuras
+			if ( dif > 0 && Q_flrand(0.0f, 1.0f) > 0.94f )
+				cgi_S_StartSound ( ent->origin, gent->s.number, CHAN_AUTO, cgi_S_RegisterSound( "sound/effects/energy_crackle.wav" ) );
+		}
+		else if ( dif > 0 && Q_flrand(0.0f, 1.0f) > 0.4f )
 		{
 			// fade out over the last 500 ms
 			int brightness = 255;
@@ -5942,9 +6202,15 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 		CG_ForcePushBlur( ent->origin );
 	}
 
+	const bool auras = cgs.media.auraProtect && cgs.media.auraAbsorb && cgs.media.auraRage && cgs.media.auraElectric;
+	if ( auras )
+	{
+		CG_AddAuras( ent, cent );
+	}
+
 	//new Jedi Academy force powers
 	//Rage effect
-	if ((cent->gent->client->ps.forcePowersActive & (1 << FP_RAGE)) &&
+	if (!auras && (cent->gent->client->ps.forcePowersActive & (1 << FP_RAGE)) &&
 		(cg.renderingThirdPerson || cent->currentState.number != cg.snap->ps.clientNum))
 	{
 		//ent->renderfx &= ~RF_FORCE_ENT_ALPHA;
@@ -5970,7 +6236,10 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 	//FIXME: Tavion possessed effect?  White?
 	//For now, these two are using the old shield shader. This is just so that you
 	//can tell it apart from the JM/duel shaders, but it's still very obvious.
-	if ( (cent->gent->client->ps.forcePowersActive & (1 << FP_PROTECT))
+	if ( auras )
+	{//already drawn
+	}
+	else if ( (cent->gent->client->ps.forcePowersActive & (1 << FP_PROTECT))
 		&& (cent->gent->client->ps.forcePowersActive & (1 << FP_ABSORB)) )
 	{//using both at once, save ourselves some rendering
 		//protect+absorb is represented by cyan..
@@ -6047,7 +6316,7 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, int powerups, centity_t *cen
 	}
 
 	//temp stuff for drain
-	if ( ( (cent->gent->client->ps.eFlags&EF_FORCE_DRAINED) || cent->gent->client->ps.forcePowersActive&(1<<FP_DRAIN) ) &&
+	if ( !auras && ( (cent->gent->client->ps.eFlags&EF_FORCE_DRAINED) || cent->gent->client->ps.forcePowersActive&(1<<FP_DRAIN) ) &&
 		(cg.renderingThirdPerson || cent->currentState.number != cg.snap->ps.clientNum))
 	{//draining or being drained
 		ent->renderfx |= RF_RGB_TINT;
@@ -10477,6 +10746,8 @@ SkipTrueView:
 				CG_ForceElectrocution( cent, ent.origin, tempAngles, cgs.media.boltShader );
 			}
 
+			CG_ChargedBlade( cent );
+
 			if ( cent->gent->client->ps.eFlags & EF_FORCE_DRAINED
 				|| (cent->currentState.powerups&(1<<PW_DRAINED)) )
 			{//being drained
@@ -10486,10 +10757,16 @@ SkipTrueView:
 
 			if ( cent->gent->client->ps.forcePowersActive&(1<<FP_LIGHTNING) )
 			{//doing the electrocuting
+				const bool caught = CG_LightningGrab( cent, cent->gent->client->renderInfo.handLPoint );
 				//FIXME: if the target is absorbing or blocking lightning w/saber, draw a beam from my hand to his (hand?chest?saber?)
 				vec3_t tAng, fxDir;
 				VectorCopy( cent->lerpAngles, tAng );
-				if ( cent->gent->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2 )
+				if ( caught )
+				{//only the light and the short arcs at the hand
+					AngleVectors( tAng, fxDir, NULL, NULL );
+					theFxScheduler.PlayEffect( "force/lightning_hand", cent->gent->client->renderInfo.handLPoint, fxDir );
+				}
+				else if ( cent->gent->client->ps.forcePowerLevel[FP_LIGHTNING] > FORCE_LEVEL_2 )
 				{//arc
 					vec3_t	fxAxis[3];
 					AnglesToAxis( tAng, fxAxis );

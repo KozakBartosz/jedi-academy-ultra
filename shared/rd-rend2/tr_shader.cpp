@@ -2086,6 +2086,21 @@ static qboolean ParseStage( shaderStage_t *stage, const char **text )
 			continue;
 		}
 		//
+		// aura <protect|absorb|rage|electric>: light of a Force power on a body
+		//
+		else if ( Q_stricmp( token, "aura" ) == 0 )
+		{
+			static const char *auras[] = { "protect", "absorb", "rage", "electric" };
+			token = COM_ParseExt( text, qfalse );
+			for ( int i = 0; i < (int)ARRAY_LEN( auras ); i++ )
+			{
+				if ( !Q_stricmp( token, auras[i] ) )
+					stage->aura = i + 2;	// AURA_* in generic.glsl, 1 is a light shaft
+			}
+
+			continue;
+		}
+		//
 		// If this stage is cloth
 		else if (Q_stricmp(token, "cloth") == 0)
 		{
