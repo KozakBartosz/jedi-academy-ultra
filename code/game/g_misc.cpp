@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_items.h"
 #include "../cgame/cg_local.h"
 #include "b_local.h"
+#include "g_skilltree.h"
 
 extern gentity_t *G_FindDoorTrigger( gentity_t *door );
 extern void G_SetEnemy( gentity_t *self, gentity_t *enemy );
@@ -1344,7 +1345,7 @@ void health_use( gentity_t *self, gentity_t *other, gentity_t *activator)
 			{	// Health
 				dif = other->client->ps.stats[STAT_MAX_HEALTH] - other->client->ps.stats[STAT_HEALTH];
 				// Armor
-				dif2 = other->client->ps.stats[STAT_MAX_HEALTH] - other->client->ps.stats[STAT_ARMOR];
+				dif2 = G_SkillMaxArmor( other ) - other->client->ps.stats[STAT_ARMOR];
 				hold = (dif2 - dif);
 				// For every 3 points of health, you get 1 point of armor
 				// BUT!!! after health is filled up, you get the full energy going to armor
@@ -2034,7 +2035,9 @@ void shield_power_converter_use( gentity_t *self, gentity_t *other, gentity_t *a
 	{
 		self->setTime = level.time + 100;
 
-		dif = 100 - activator->client->ps.stats[STAT_ARMOR]; // FIXME: define for max armor?
+		const int maxArmor = 100 + G_SkillMaxArmor( activator ) - activator->client->ps.stats[STAT_MAX_HEALTH];
+
+		dif = maxArmor - activator->client->ps.stats[STAT_ARMOR]; // FIXME: define for max armor?
 
 		if ( dif > 0 && self->count )	// Already at full armor?..and do I even have anything to give
 		{
@@ -2071,7 +2074,7 @@ void shield_power_converter_use( gentity_t *self, gentity_t *other, gentity_t *a
 	 			self->s.frame = 1;
 			}
 		}
-		else if ( activator->client->ps.stats[STAT_ARMOR] >= 100 ) // FIXME: define for max
+		else if ( activator->client->ps.stats[STAT_ARMOR] >= maxArmor ) // FIXME: define for max
 		{
 			// play full sound
 			G_Sound( self, G_SoundIndex( "sound/interface/shieldcon_done.mp3" ));

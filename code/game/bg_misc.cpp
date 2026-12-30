@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_public.h"
 #include "g_items.h"
 #include "g_vehicles.h"
+#include "g_skilltree.h"
 
 
 extern weaponData_t weaponData[WP_NUM_WEAPONS];
@@ -412,7 +413,7 @@ qboolean	BG_CanItemBeGrabbed( const entityState_t *ent, const playerState_t *ps 
 
 	case IT_ARMOR:
 		// we also clamp armor to the maxhealth for handicapping
-		if ( ps->stats[STAT_ARMOR] >= ps->stats[STAT_MAX_HEALTH] ) {
+		if ( ps->stats[STAT_ARMOR] >= ( !ps->clientNum && player && player->client ? G_SkillMaxArmor( player ) : ps->stats[STAT_MAX_HEALTH] ) ) {
 			return qfalse;
 		}
 		return qtrue;

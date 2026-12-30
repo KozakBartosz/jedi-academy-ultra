@@ -1013,6 +1013,7 @@ void set_mission_stats_cvars( void )
 }
 
 #include "../cgame/cg_media.h"	//access to cgs
+#include "g_skilltree.h"
 extern void G_ChangeMap (const char *mapname, const char *spawntarget, qboolean hub);	//g_utils
 void target_level_change_use(gentity_t *self, gentity_t *other, gentity_t *activator)
 {
@@ -1050,6 +1051,7 @@ void target_level_change_use(gentity_t *self, gentity_t *other, gentity_t *activ
 			cgi_S_StartSound( NULL, 0, CHAN_VOICE, cgs.sound_precache[ self->noise_index ] );
 		}
 	}
+	G_SkillTreeLevelDone();
 
 	set_mission_stats_cvars();
 

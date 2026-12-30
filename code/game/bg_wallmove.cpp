@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "wp_saber.h"
 #include "g_functions.h"
 #include "bg_wallmove.h"
+#include "g_skilltree.h"
 
 extern float	forceJumpHeight[];
 extern cvar_t	*g_wallRun;
@@ -152,6 +153,7 @@ static struct
 	int				groundTime;
 	qboolean		jumped;			// left the ground with a jump, or already was on a wall
 	qboolean		lastWall;		// the last wall since the ground
+	float			tired;			// ms taken from the run by the walls before, only with the skill tree
 	vec3_t			lastNormal;
 	float			lastHeight;
 	int				jumpTime;
@@ -289,6 +291,14 @@ static qboolean WallMove_AnimsReady( void )
 	return (qboolean)( anims[WALLANIM_RUN].firstFrame == anims[BOTH_RUN1].firstFrame );
 }
 
+// The skill tree lets the player run on walls without a Force jump
+static int WallMove_Level( void )
+{
+	const int jump = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, pm->ps->forcePowerLevel[FP_LEVITATION] );
+
+	return pm->gent ? Q_max( jump, G_SkillRank( pm->gent, SKILL_WALL_RUN ) ) : jump;
+}
+
 static qboolean WallMove_Allowed( void )
 {
 	playerState_t *ps = pm->ps;
@@ -304,7 +314,7 @@ static qboolean WallMove_Allowed( void )
 		|| ps->stasisTime > level.time
 		|| ( ps->viewEntity > 0 && ps->viewEntity < ENTITYNUM_WORLD )
 		|| ( ps->eFlags&(EF_LOCKED_TO_WEAPON|EF_IN_ATST|EF_HELD_BY_RANCOR|EF_HELD_BY_WAMPA|EF_HELD_BY_SAND_CREATURE|EF_FORCE_GRIPPED|EF_FORCE_DRAINED) )
-		|| ps->forcePowerLevel[FP_LEVITATION] < FORCE_LEVEL_1
+		|| WallMove_Level() < FORCE_LEVEL_1
 		|| ( pm->gent->flags&FL_LOCK_PLAYER_WEAPONS )//the scripts took the Force away
 		|| ( ps->pm_flags&(PMF_TRIGGER_PUSHED|PMF_TIME_WATERJUMP) )
 		|| ps->saberLockTime > level.time
@@ -436,7 +446,7 @@ static qboolean WallMove_JumpPressed( void )
 
 static float WallMove_MaxHeight( void )
 {
-	return forceJumpHeight[Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, pm->ps->forcePowerLevel[FP_LEVITATION] )];
+	return forceJumpHeight[WallMove_Level()];
 }
 
 // Full body unless the arms have something to do
@@ -484,7 +494,7 @@ static void WallMove_Pass( void )
 	{
 		return;
 	}
-	wallMove.force += g_wallRunForce->value * pml.frametime;
+	wallMove.force += g_wallRunForce->value * pml.frametime * ( G_SkillRank( pm->gent, SKILL_WALL_RUN ) >= 2 ? 0.5f : 1.0f );
 
 	const int points = (int)wallMove.force;
 
@@ -518,6 +528,14 @@ static void WallMove_Grab( void )
 	if ( !ps->forceJumpZStart )
 	{
 		ps->forceJumpZStart = ps->origin[2];
+	}
+	if ( wallMove.lastWall && G_SkillTreeOn( pm->gent ) && G_SkillRank( pm->gent, SKILL_WALL_RUN ) < 3 )
+	{//tired from the walls before, a half of what the first one gives is the least
+		wallMove.tired = Q_min( wallMove.tired + wallMove.time * 0.5f, g_wallRunTime->value * 0.5f );
+	}
+	else
+	{
+		wallMove.tired = 0;
 	}
 	wallMove.time = 0;
 	wallMove.touchTime = level.time;
@@ -1072,7 +1090,7 @@ static qboolean WallMove_Run( const vec3_t wish )
 	const float		runSpeed = WallMove_RunSpeed();
 	const float		maxSpeed = runSpeed * g_wallRunSpeed->value;
 	static const float levelScale[NUM_FORCE_POWER_LEVELS] = { 0.6f, 0.7f, 0.85f, 1.0f };
-	const float		limit = Q_max( 200.0f, g_wallRunTime->value * levelScale[Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, ps->forcePowerLevel[FP_LEVITATION] )] );
+	const float		limit = Q_max( 200.0f, g_wallRunTime->value * levelScale[WallMove_Level()] - wallMove.tired );
 	const float		dt = pml.frametime;
 	vec3_t			in, normal, ahead;
 	trace_t			trace;

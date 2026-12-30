@@ -52,6 +52,14 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - a kick with any weapon, and a separate key for the special attack,
 - a pistol in the left hand on its own key (T): works with every saber and style, draws and holsters itself.
 
+**Path of Jedi, the skill tree** (the Combat tab, `g_skillTree`, 1 = on, the default; 0 = the original Force powers)
+- the player starts with 3 points and gets 2 for each finished mission; an older save gets the points for the missions it has behind it. One rank in a skill opens the skills connected to it. The design is in `docs/path-of-jedi.html`,
+- it is the SKILLS tab of the datapad (Tab). The first 3 points are spent before a new game, on a screen between the character and the lightsaber. The tab opens by itself once after loading an older save. Between missions the tree takes the place of the Force power choice,
+- between missions every point can be moved for free. During a mission only the ranks taken since the datapad was opened can be given back, except when the player lacks Jump, Push or Pull that the story has already given: then Respec works, so nobody gets stuck,
+- skills that are not in the game yet are crossed out and cannot be bought; the path leads through them to the skills behind,
+- the ranks are kept in the save in `g_skillTreeData`, next to the Force levels of the story, so turning the tree off brings those levels back. Force points that were not spent on the original screen while the tree was on do not come back,
+- the canister of bacta heals when it is picked up, so Toughness doubles that.
+
 **Jedi Outcast** (New Game, the JEDI OUTCAST button; it shows up when the Outcast pack is installed)
 - the whole campaign of the previous game with the combat, graphics and characters of Academy; the scenes keep Kyle,
 - before the start the player picks the weapons, with or without the lightsaber (`g_outcastArsenal`: the sum of 2^number of each weapon from `code/game/weapons.h`, -1 = all of them, 0 = as in Outcast). The chosen weapons are there on every map, the story can only add to them,
@@ -66,6 +74,9 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `shared/rd-rend2`, `code/rd-rend2` | graphics, the effects are in `glsl/ssr.glsl`, `ssrmask.glsl`, `gtao.glsl`, `tonemap.glsl` |
 | `code/game`, `code/cgame` | combat and camera |
 | `code/ui`, `tools/ultra/menu/gen.py` | menus, the tabs are described at the top of `gen.py` |
+| `code/game/bg_skilltree.cpp` | the skill tree: skills, prices, texts and rules, built into the game and the engine |
+| `code/game/g_skilltree.cpp` | the skill tree in the game: points, saves and what each rank does |
+| `code/ui/ui_skilltree.cpp`, `tools/ultra/menu/skilltree.py` | the screen of the skill tree, its tab in the datapad and its pictures |
 | `code/game/g_outcast.cpp` | the Outcast campaign: weapons, Force and objectives |
 | `tools/ultra/outcast/build_pack.py` | turns the owner's copy of Jedi Outcast into a pack for this game: maps, scenes, animations, texts |
 | `tools/ultra/water/water.py` | changes the water textures |
@@ -115,6 +126,8 @@ For the Outcast maps add the pack, for example:
 EXTRA_PAKS=build/ultra_outcast tools/ultra/test.sh outcast.cfg kejim_post
 tools/ultra/test.sh menu_story.cfg none      # choice of the story and Kyle; menu_outcast.cfg: weapons and sabers
 ```
+
+The skill tree: `tools/ultra/test.sh skill_tree.cfg jedi_05`, with a save made without the tree, and `tools/ultra/test.sh skill_tree_new_game.cfg none` for the screen before a new game. `g_skillTreeDebug 1` prints what each click and skill did, `skilltree print` shows the state, `skilltree points 20` adds points (cheats), and `ui_skillTreeTest "<skill or button> <0, 1 or 2>"` clicks on the screen. Commands that the game sends to the console wait for the end of the script, so a script opens the screen with `uimenu datapadSkillsMenu`. The other scripts run without the tree, `test.sh` turns it off.
 
 Lips move with the sound of the voice, so they stand still while the game window is in the background and muted.
 

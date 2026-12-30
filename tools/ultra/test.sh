@@ -23,7 +23,8 @@ cmd=devmap
 if [ -f "$GAME_DIR/jaenhanced/saves/$2.sav" ]; then cp "$GAME_DIR/jaenhanced/saves/$2.sav" $H/jaenhanced/saves/; fi
 if [ -f "$H/jaenhanced/saves/$2.sav" ]; then cmd=load; fi
 c=${1:t:r}; m=$2; shift 2
-"$T/Ultra.app/Contents/MacOS/ja_enhanced.arm64" +set fs_homepath $H +set fs_basepath $H "$@" +$cmd $m +exec $c.cfg </dev/null >$T/log.txt 2>&1 &
+# without the skill tree, because the scripts use Force powers and moves that a new player does not have. skill_tree.cfg turns it on
+"$T/Ultra.app/Contents/MacOS/ja_enhanced.arm64" +set fs_homepath $H +set fs_basepath $H +set g_skillTree 0 "$@" +$cmd $m +exec $c.cfg </dev/null >$T/log.txt 2>&1 &
 g=$!; for i in {1..${LIMIT:-150}}; do kill -0 $g 2>/dev/null || break; sleep 1; done
 $LSREGISTER -u "$T/Ultra.app" >/dev/null 2>&1 || true
 kill $g 2>/dev/null && { echo "Did not finish in ${LIMIT:-150} s"; exit 1 }

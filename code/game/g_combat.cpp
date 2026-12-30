@@ -33,6 +33,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_vehicles.h"
 #include "Q3_Interface.h"
 #include "g_navigator.h"
+#include "g_skilltree.h"
 
 #define TURN_OFF			0x00000100
 
@@ -6112,6 +6113,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 	
 	}
 
+	damage = G_SkillDamage( targ, inflictor, attacker, damage, dflags, mod );
+
 	knockback = damage;
 
 	//Attempt to apply extra knockback
@@ -6572,6 +6575,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 		alreadyDead = qtrue;
 	}
 
+	const qboolean rageSaves = (qboolean)( targ->client && ( targ->client->ps.forcePowersActive & (1 << FP_RAGE) )
+		&& ( !G_SkillTreeOn( targ ) || G_SkillRank( targ, SKILL_RAGE ) >= 3 ) );
+
 	// Undying If:
 	//--------------------------------------------------------------------------
 	qboolean targUndying = (qboolean)(
@@ -6580,7 +6586,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 		((targ->flags&FL_UNDYING) ||
 			(dflags&DAMAGE_NO_KILL) ||
 			((targ->client) &&
-				(targ->client->ps.forcePowersActive & (1 << FP_RAGE)) &&
+				rageSaves &&
 				!(dflags&DAMAGE_NO_PROTECTION) &&
 				!(dflags&DAMAGE_DIE_ON_IMPACT))));
 
@@ -6748,7 +6754,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 				if ( takeDamage )
 				{
 					targ->health = targ->health - take;
-					if ( !alreadyDead && ((((targ->flags&FL_UNDYING)||targ->client->ps.forcePowersActive & (1 << FP_RAGE)) && !(dflags&DAMAGE_NO_PROTECTION) && attacker->s.number != 0) || (dflags&DAMAGE_NO_KILL) ) )
+					if ( !alreadyDead && ((((targ->flags&FL_UNDYING)||rageSaves) && !(dflags&DAMAGE_NO_PROTECTION) && attacker->s.number != 0) || (dflags&DAMAGE_NO_KILL) ) )
 					{//guy is marked undying and we're not the player or we're in combat
 						if ( targ->health < 1 )
 						{
@@ -6757,7 +6763,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 							targ->health = 1;
 						}
 					}
-					else if ( !alreadyDead && ((((targ->flags&FL_UNDYING)||targ->client->ps.forcePowersActive & (1 << FP_RAGE)) && !(dflags&DAMAGE_NO_PROTECTION) && !attacker->s.number && !targ->s.number) || (dflags&DAMAGE_NO_KILL)) )
+					else if ( !alreadyDead && ((((targ->flags&FL_UNDYING)||rageSaves) && !(dflags&DAMAGE_NO_PROTECTION) && !attacker->s.number && !targ->s.number) || (dflags&DAMAGE_NO_KILL)) )
 					{// player is undying and he's attacking himself, don't let him die
 						if ( targ->health < 1 )
 						{
@@ -6880,6 +6886,10 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const
 				targ->enemy = attacker;
 			}
 
+			if ( !alreadyDead )
+			{
+				G_SkillKill( targ, attacker );
+			}
 			GEntity_DieFunc( targ, inflictor, attacker, take, mod, dflags, hitLoc );
 		}
 		else

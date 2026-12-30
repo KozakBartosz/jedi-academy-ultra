@@ -30,6 +30,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_crouchslide.h"
 #include "b_local.h"
 #include "g_navigator.h"
+#include "g_skilltree.h"
 
 #ifdef _DEBUG
 	#include <float.h>
@@ -2033,7 +2034,7 @@ gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t k
 					{//hit in head
 						if ( hitEnt->health > 0 )
 						{//knock down
-							if ( kickPush >= 150.0f/*75.0f*/ && !Q_irand( 0, 1 ) )
+							if ( G_SkillKickFells( ent ) || ( kickPush >= 150.0f/*75.0f*/ && !Q_irand( 0, 1 ) ) )
 							{//knock them down
 								if ( !(hitEnt->flags&FL_NO_KNOCKBACK) )
 								{
@@ -2115,7 +2116,7 @@ gentity_t *G_KickTrace( gentity_t *ent, vec3_t kickDir, float kickDist, vec3_t k
 						{
 							G_Throw( hitEnt, kickDir, kickPush );
 						}
-						if ( kickPush >= 150.0f/*75.0f*/ && !Q_irand( 0, 2 ) )
+						if ( G_SkillKickFells( ent ) || ( kickPush >= 150.0f/*75.0f*/ && !Q_irand( 0, 2 ) ) )
 						{
 							G_Knockdown( hitEnt, ent, kickDir, 300, qtrue );
 						}

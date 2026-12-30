@@ -7,7 +7,7 @@ gen.py empty      -> build/ultra/zZz_ultra_menu.pk3 with a main menu without tex
 """
 import re,sys,zipfile,os,io
 from PIL import Image,ImageChops,ImageFilter
-import blue_theme
+import blue_theme,skilltree
 ROOT=os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),"../../.."))
 GAME_DIR=os.environ.get("GAME_DIR",os.path.expanduser("~/Library/Application Support/JAEnhanced-Rend2"))
 ORIG=zipfile.ZipFile(GAME_DIR+"/jaenhanced/zZz_ja_enhanced.pk3")
@@ -65,6 +65,7 @@ GAME=[
 ("Status Display:","Health, armor, ammo and Force. Off gives a clean screen.","m","cg_drawStatus",OFF),
 ("Bodies Stay:","How long dead enemies stay. Forever can slow down big fights.","m","g_corpseRemovalTime",'{ "10 Seconds" 10 "1 Minute" 60 "5 Minutes" 300 "Forever" 0 }')]
 COMBAT=[
+("Skill Tree:","Path of Jedi: missions give points for the Skills tab of the datapad. Off: the original Force powers.","m","g_skillTree",OFF),
 ("Saber Block:","Manual: right button blocks, best just before the hit. Automatic: the original.","m","g_saberManualBlock",'{ "Automatic" 0 "Manual" 1 }'),
 ("Blade Thickness:","How thick lightsaber blades are.","s","cg_saberThickness","0.8 0.4 1.4"),
 ("Blade Trail:","How long the streak of light behind a swinging blade is.","s","cg_saberTrailLength","22 5 50"),
@@ -354,7 +355,7 @@ def main_menu(weapons):
     s=open(os.path.dirname(os.path.abspath(__file__))+"/main.menu").read().replace("@TITLE@",f"{320-W//2} 24 {W} {H}")
     o=orig("main.menu"); head=o[o.index("{"):o.index("menuDef")].rstrip()
     if EMPTY: s=s[:s.index("\n\t\t// darkens the top")]+"\n\t}\n}\n"; head=re.sub(r"(?m)^(\s*cursor\s+).*$",r'\1"gfx/menus/ultra_none"',head)
-    else: s=s.rstrip()[:-1]+story_menu(s)+outcast_weapons(weapons)+"}\n"
+    else: s=s.rstrip()[:-1]+story_menu(s)+outcast_weapons(weapons)+skilltree.MENU.strip()[1:-1]+"}\n"
     c,m=s.split("\tmenuDef\n",1)
     here=os.path.dirname(os.path.abspath(__file__)); more={"gfx/menus/ultra_start.jpg":open(here+"/start.jpg","rb").read()} if os.path.exists(here+"/start.jpg") else {}
     side=blue_theme.side(); more|={"gfx/menus/ultra_side_l.png":png(side),"gfx/menus/ultra_side_r.png":png(side.transpose(Image.FLIP_LEFT_RIGHT))}
@@ -397,6 +398,9 @@ def blue_menus():
     # JA Enhanced leaves the colour sliders of the clothes out of the list for menus opened during the game
     s=read("ui/ingame.txt").decode("latin1")
     if "character_rgb.menu" not in s: r["ui/ingame.txt"]=re.sub(r'([ \t]*)(loadMenu\s*\{\s*"ui/ingamecharacter\.menu"[^}\n]*\})',r'\1\2\r\n\1loadMenu { "ui/character_rgb.menu" }',s,count=1).encode("latin1"); assert b"character_rgb" in r["ui/ingame.txt"]
+    s=r.get("ui/ingame.txt",s.encode("latin1")).decode("latin1")
+    r["ui/ingame.txt"]=re.sub(r'([ \t]*)(loadMenu\s*\{\s*"ui/ingamecharacter\.menu"[^}\n]*\})',r'\1\2\r\n\1loadMenu { "ui/ingameskilltree.menu" }\r\n\1loadMenu { "ui/datapadskills.menu" }',s,count=1).encode("latin1"); assert b"ingameskilltree" in r["ui/ingame.txt"]
+    r|=skilltree.files(read)|skilltree.datapad(lambda k: r[k].decode("latin1"))
     # its EXIT opens the quit screen of the main menu, which is not there during the game
     k="ui/ingamecharacter.menu"; r[k]=re.sub(rb"(open\s+)quitMenu\b",rb"\1ingamequitMenu",r[k])
     for k in out: out[k]=blue_theme.menu(out[k])
@@ -407,6 +411,9 @@ def blue_menus():
         r[f"gfx/menus/{k}{e}"]=f.getvalue()
     # BACK goes to the choice of the story
     k="ui/newgame_first.menu"; r[k],n=re.subn(rb"(open\s+)mainMenu\b",rb"\1storyMenu",r[k]); assert n==2
+    # a new game goes: character, skill tree, lightsaber
+    k="ui/character.menu"; r[k],n=re.subn(rb"open(\s+)saberMenu\b",rb'uiScript\1"skilltreenext"',r[k]); assert n==1
+    k="ui/saber.menu"; r[k],n=re.subn(rb"open(\s+)characterMenu\b",rb'uiScript\1"skilltreeback"',r[k]); assert n==1
     # in Outcast the first lightsaber can be of any kind: 3 in saber_menu is a new game like 0, with the two hidden kinds shown
     k="ui/character.menu"; r[k],n=re.subn(rb"setcvar\s+saber_menu\s+0\b",b'uiScript "newgamesaber"',r[k]); assert n==1
     def kinds(m): return m[1]+{b'"0"':b'"0" "3"',b'"2"':b'"2" "3"'}.get(m[2],m[2])+m[3]

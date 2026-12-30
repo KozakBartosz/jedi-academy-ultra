@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "wp_saber.h"
 #include "../cgame/cg_local.h"
 #include "b_local.h"
+#include "g_skilltree.h"
 
 extern qboolean	missionInfo_Updated;
 
@@ -577,6 +578,10 @@ int Pickup_Health (gentity_t *ent, gentity_t *other) {
 	} else {
 		quantity = ent->item->quantity;
 	}
+	if ( G_SkillRank( other, SKILL_TOUGHNESS ) >= 2 )
+	{// bacta canisters heal when picked up
+		quantity *= 2;
+	}
 
 	other->health += quantity;
 
@@ -598,9 +603,9 @@ int ITM_AddArmor (gentity_t *ent, int count)
 
 	ent->client->ps.stats[STAT_ARMOR] += count;
 
-	if (ent->client->ps.stats[STAT_ARMOR] > ent->client->ps.stats[STAT_MAX_HEALTH])
+	if (ent->client->ps.stats[STAT_ARMOR] > G_SkillMaxArmor( ent ))
 	{
-		ent->client->ps.stats[STAT_ARMOR] = ent->client->ps.stats[STAT_MAX_HEALTH];
+		ent->client->ps.stats[STAT_ARMOR] = G_SkillMaxArmor( ent );
 		return qfalse;
 	}
 
@@ -614,8 +619,8 @@ int Pickup_Armor( gentity_t *ent, gentity_t *other ) {
 	other->client->ps.powerups[PW_BATTLESUIT] = Q3_INFINITE;
 
 	other->client->ps.stats[STAT_ARMOR] += ent->item->quantity;
-	if ( other->client->ps.stats[STAT_ARMOR] > other->client->ps.stats[STAT_MAX_HEALTH] ) {
-		other->client->ps.stats[STAT_ARMOR] = other->client->ps.stats[STAT_MAX_HEALTH];
+	if ( other->client->ps.stats[STAT_ARMOR] > G_SkillMaxArmor( other ) ) {
+		other->client->ps.stats[STAT_ARMOR] = G_SkillMaxArmor( other );
 	}
 
 	return 30;
@@ -646,6 +651,10 @@ int Pickup_Holocron( gentity_t *ent, gentity_t *other )
 		}
 	}
 
+	if ( G_SkillTreeStoryForce( other, forcePower, forceLevel ) )
+	{
+		return 1;
+	}
 	other->client->ps.forcePowerLevel[forcePower] = forceLevel;
 	other->client->ps.forcePowersKnown |= ( 1 << forcePower );
 
@@ -1717,7 +1726,7 @@ void ItemUse_Bacta(gentity_t *ent)
 		return;
 	}
 
-	ent->health += MAX_BACTA_HEAL_AMOUNT;
+	ent->health += MAX_BACTA_HEAL_AMOUNT * ( G_SkillRank( ent, SKILL_TOUGHNESS ) >= 2 ? 2 : 1 );
 
 	if (ent->health > ent->client->ps.stats[STAT_MAX_HEALTH])
 	{

@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define __G_OUTCAST_H__
 
 qboolean	G_OutcastMap( void );
+int			G_OutcastMapNumber( void );				// in the order of the story, -1 = a map of Academy
 qboolean	G_OutcastArsenal( void );
 qboolean	G_OutcastArsenalHas( int weapon );
 void		G_OutcastRegisterArsenal( void );

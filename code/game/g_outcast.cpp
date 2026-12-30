@@ -42,16 +42,21 @@ static const char *const outcastMaps[] = {
 	"yavin_swamp", "yavin_canyon", "yavin_courtyard", "yavin_final", "pit",
 };
 
-qboolean G_OutcastMap( void )
+int G_OutcastMapNumber( void )
 {
 	for ( size_t i = 0; i < ARRAY_LEN( outcastMaps ); i++ )
 	{
 		if ( !Q_stricmp( level.mapname, outcastMaps[i] ) )
 		{
-			return qtrue;
+			return (int)i;
 		}
 	}
-	return qfalse;
+	return -1;
+}
+
+qboolean G_OutcastMap( void )
+{
+	return (qboolean)( G_OutcastMapNumber() >= 0 );
 }
 
 qboolean G_OutcastArsenal( void )

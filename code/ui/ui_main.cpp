@@ -1289,6 +1289,15 @@ static void UI_OutcastWeapon( const char *what )
 	}
 }
 
+#ifndef JK2_MODE
+static void UI_StartNewGame( void )
+{
+	UI_SkillTreeStartGame();
+	// the main menu sets it, Outcast is there only with its pack from tools/ultra/outcast
+	ui.Cmd_ExecuteText( EXEC_APPEND, !Q_stricmp( Cvar_VariableString( "ui_story" ), "outcast" ) ? "map kejim_post\n" : "map yavin1\n");
+}
+#endif
+
 /*
 ===============
 UI_RunMenuScript
@@ -1302,6 +1311,12 @@ static qboolean UI_RunMenuScript ( const char **args )
 
 	if (String_Parse(args, &name))
 	{
+#ifndef JK2_MODE
+		if ( UI_SkillTreeScript( name ) )
+		{
+			return qtrue;
+		}
+#endif
 		if (Q_stricmp(name, "resetdefaults") == 0)
 		{
 			UI_ResetDefaults();
@@ -1467,8 +1482,7 @@ static qboolean UI_RunMenuScript ( const char **args )
 #ifdef JK2_MODE
 			ui.Cmd_ExecuteText( EXEC_APPEND, "map kejim_post\n" );
 #else
-			// the main menu sets it, Outcast is there only with its pack from tools/ultra/outcast
-			ui.Cmd_ExecuteText( EXEC_APPEND, !Q_stricmp( Cvar_VariableString( "ui_story" ), "outcast" ) ? "map kejim_post\n" : "map yavin1\n");
+			UI_StartNewGame();
 #endif
 		}
 		else if (Q_stricmp(name, "startmap") == 0)
@@ -1526,8 +1540,12 @@ static qboolean UI_RunMenuScript ( const char **args )
 			// if we're in the saber menu when creating a character, close this down
 			if( UI_NewGameSaberMenu() )
 			{
+#ifdef JK2_MODE
 				Menus_CloseByName( "saberMenu" );
 				Menus_OpenByName( "characterMenu" );
+#else
+				UI_SkillTreeNewGame( "characterMenu" );
+#endif
 			}
 		}
 		else if (Q_stricmp(name, "clearmouseover") == 0)
@@ -2901,6 +2919,11 @@ static qboolean UI_OwnerDrawHandleKey(int ownerDraw, int flags, float *special, 
 		case UI_CROSSHAIR:
 			UI_Crosshair_HandleKey(flags, special, key);
 			break;
+#ifndef JK2_MODE
+		case UI_SKILLTREE:
+			UI_SkillTreeKey( key );
+			break;
+#endif
 		default:
 			break;
 	}
@@ -5269,6 +5292,12 @@ static void UI_OwnerDraw(float x, float y, float w, float h, float text_x, float
 			ui.Draw_DataPad(DP_HUD);
 			ui.Draw_DataPad(DP_FORCEPOWERS);
 			break;
+
+#ifndef JK2_MODE
+		case UI_SKILLTREE:
+			UI_SkillTreeDraw();
+			break;
+#endif
 
 		case UI_ALLMAPS_SELECTION://saved game thumbnail
 

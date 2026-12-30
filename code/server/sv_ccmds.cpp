@@ -270,6 +270,8 @@ static void SV_Map_f( void )
 	Cvar_Set( "spawntarget", "" );
 	Cvar_Set("tier_storyinfo", "0");
 	Cvar_Set("tiers_complete", "");
+	Cvar_Set("g_skillTreeData", Cvar_VariableString("ui_skillTreeStart"));	// chosen before a new game, see ui_skilltree.cpp
+	Cvar_Set("ui_skillTreeStart", "");
 #ifdef JK2_MODE
 	SCR_UnprecacheScreenshot();
 #endif

@@ -38,6 +38,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define	CG_SWINGSPEED		0.3f
 
 #include "animtable.h"
+#include "../game/g_skilltree.h"
 
 extern qboolean WP_SaberBladeUseSecondBladeStyle( saberInfo_t *saber, int bladeNum );
 extern void WP_SaberSwingSound( gentity_t *ent, int saberNum, swingType_t swingType );
@@ -5770,6 +5771,10 @@ void CG_AddForceSightShell( refEntity_t *ent, centity_t *cent )
 		{//draw a health bar over them
 			CG_AddHealthBarEnt( cent->currentState.clientNum );
 		}
+	}
+	if ( G_SkillRank( player, SKILL_SENSE ) == 1 )
+	{//walls hide them
+		ent->renderfx &= ~RF_NODEPTH;
 	}
 
 	/*

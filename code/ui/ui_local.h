@@ -256,6 +256,15 @@ typedef struct {
 
 extern uiInfo_t uiInfo;
 
+// ui_skilltree.cpp
+void		UI_SkillTreePaused( void );
+void		UI_SkillTreeNewGame( const char *without );
+void		UI_SkillTreeStartGame( void );
+void		UI_SkillTreeDraw( void );
+void		UI_SkillTreeKey( int key );
+qboolean	UI_SkillTreeScript( const char *name );
+const char	*UI_SkillTreeMenu( const char *menu );
+
 //
 // ui_main.c
 //

@@ -42,6 +42,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_vehicles.h"
 #include "g_navigator.h"
 #include "qcommon/ojk_saved_game_helper.h"
+#include "g_skilltree.h"
 
 extern	cvar_t	*com_buildScript;
 
@@ -2478,9 +2479,9 @@ static void Q3_SetArmor( int entID, int data )
 	ent->client->ps.stats[STAT_ARMOR] = data;
 	if ( ent->s.number == 0 )
 	{//clamp armor to max_health
-		if ( ent->client->ps.stats[STAT_ARMOR] > ent->client->ps.stats[STAT_MAX_HEALTH] )
+		if ( ent->client->ps.stats[STAT_ARMOR] > G_SkillMaxArmor( ent ) )
 		{
-			ent->client->ps.stats[STAT_ARMOR] = ent->client->ps.stats[STAT_MAX_HEALTH];
+			ent->client->ps.stats[STAT_ARMOR] = G_SkillMaxArmor( ent );
 		}
 	}
 }
@@ -4121,6 +4122,10 @@ static void Q3_SetForcePowerLevel ( int entID, int forcePower, int forceLevel )
 		}
 	}
 
+	if ( G_SkillTreeStoryForce( self, forcePower, forceLevel ) )
+	{
+		return;
+	}
 	if ( entID == 0 && G_OutcastArsenalHas( WP_SABER ) )
 	{
 		forceLevel = Q_max( forceLevel, self->client->ps.forcePowerLevel[forcePower] );

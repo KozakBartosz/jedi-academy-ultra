@@ -486,6 +486,7 @@ qboolean	Int_Parse(const char **p, int *i);
 void		Init_Display(displayContextDef_t *dc);
 void		Menus_Activate(menuDef_t *menu);
 menuDef_t	*Menus_ActivateByName(const char *p);
+menuDef_t	*Menus_FindByName(const char *p);
 qboolean	Menus_AnyFullScreenVisible(void);
 void		Menus_CloseAll(void);
 int			Menu_Count(void);

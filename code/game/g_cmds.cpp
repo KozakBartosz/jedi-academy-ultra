@@ -28,6 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_functions.h"
 #include "../cgame/cg_local.h"
 #include "b_local.h"
+#include "g_skilltree.h"
 
 extern	bool		in_camera;
 extern stringID_table_t SaberStyleTable[];
@@ -1576,7 +1577,7 @@ void ClientCommand( int clientNum ) {
 		}
 
 		int addStyle = GetIDForString( SaberStyleTable, gi.argv(1) );
-		if ( addStyle > SS_NONE && addStyle < SS_STAFF )
+		if ( addStyle > SS_NONE && addStyle < SS_STAFF && !G_SkillTreeStoryStyles( ent, 1<<addStyle, qtrue ) )
 		{
 			ent->client->ps.saberStylesKnown |= (1<<addStyle);
 		}
@@ -1596,7 +1597,7 @@ void ClientCommand( int clientNum ) {
 		}
 
 		int setStyle = GetIDForString( SaberStyleTable, gi.argv(1) );
-		if ( setStyle > SS_NONE && setStyle < SS_STAFF )
+		if ( setStyle > SS_NONE && setStyle < SS_STAFF && !G_SkillTreeStoryStyles( ent, 1<<setStyle, qfalse ) )
 		{
 			ent->client->ps.saberStylesKnown = (1<<setStyle);
 			cg.saberAnimLevelPending = ent->client->ps.saberAnimLevel = setStyle;

@@ -47,6 +47,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "wp_saber.h"
 #include "g_vehicles.h"
 #include <float.h>
+#include "g_skilltree.h"
 
 extern qboolean G_DoDismemberment( gentity_t *self, vec3_t point, int mod, int damage, int hitLoc, qboolean force = qfalse );
 extern qboolean G_EntIsUnlockedDoor( int entityNum );
@@ -12586,7 +12587,10 @@ void PM_WeaponLightsaber(void)
 		//OR:	Make it so that attacks don't start until 100ms after you
 		//		press the attack button...???
 		if ( (pm->ps->clientNum < MAX_CLIENTS||PM_ControlledByPlayer()) //player
-			&& PM_SaberInReturn( pm->ps->saberMove )//in a saber return move - FIXME: what about transitions?
+			&& ( PM_SaberInReturn( pm->ps->saberMove )//in a saber return move - FIXME: what about transitions?
+				|| ( WP_PlayerKickWanted( pm->gent ) && G_SkillKickFells( pm->gent )
+					&& ( PM_SaberInAttack( pm->ps->saberMove ) || PM_SaberInTransitionAny( pm->ps->saberMove ) )
+					&& !PM_SaberInSpecialAttack( pm->ps->torsoAnim ) ) )
 			//&& pm->ps->torsoAnimTimer<=250//towards the end of a saber return anim
 			&& pm->ps->saberBlocked == BLOCKED_NONE//not interacting with any other saber
 			&& !(pm->cmd.buttons&BUTTON_ATTACK)//not trying to swing the saber

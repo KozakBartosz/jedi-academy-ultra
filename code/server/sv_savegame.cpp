@@ -1332,7 +1332,17 @@ qboolean SG_ReadSavegame(
 		INT_ID('M', 'P', 'C', 'M'),
 		sMapCmd);
 
+	// A save made without the skill tree knows nothing about this cvar, so the value of the last game would stay.
+	// Coming back to a map that waits in hub/ is not loading a game: the skills taken since then have to stay.
+	char skillTree[MAX_CVAR_VALUE_STRING];
+
+	::Cvar_VariableStringBuffer( "g_skillTreeData", skillTree, sizeof( skillTree ) );
+	::Cvar_Set( "g_skillTreeData", "" );
 	::SG_ReadCvars();
+	if ( qbLoadTransition )
+	{
+		::Cvar_Set( "g_skillTreeData", skillTree );
+	}
 
 	// read game state
 	const qboolean qbAutosave = ::ReadGame();

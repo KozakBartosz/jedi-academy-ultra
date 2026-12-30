@@ -22,6 +22,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "g_local.h"
+#include "g_skilltree.h"
 #include "g_functions.h"
 #include "Q3_Interface.h"
 #include "g_nav.h"
@@ -226,6 +227,8 @@ cvar_t	*g_slideDebug;
 cvar_t	*g_saberBlockLightning;
 cvar_t	*g_saberThrowStaff;
 cvar_t	*g_saberThrowWindup;
+cvar_t	*g_skillTree;
+cvar_t	*g_skillTreeDebug;
 cvar_t	*g_saberBlockShots;
 cvar_t	*g_saberBlockShotsMax;
 cvar_t	*g_saberBlockForce;
@@ -883,6 +886,9 @@ void G_InitCvars( void ) {
 
 	gi.cvar( "tier_storyinfo", "0", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );
 	gi.cvar( "tiers_complete", "", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );
+	gi.cvar( "g_skillTreeData", "", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );//see bg_skilltree.cpp
+	g_skillTree = gi.cvar( "g_skillTree", "1", CVAR_ARCHIVE, "" );//1 = points for missions are spent in the Path of Jedi skill tree, 0 = original Force powers and saber styles
+	g_skillTreeDebug = gi.cvar( "g_skillTreeDebug", "0", 0, "" );
 
 	gi.cvar( "ui_prisonerobj_currtotal", "0", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );
 	gi.cvar( "ui_prisonerobj_maxtotal", "0", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );
@@ -985,6 +991,8 @@ void InitGame(  const char *mapname, const char *spawntarget, int checkSum, cons
 
 	// clear out old nav info, attempt to load from file
 	NAV::LoadFromFile(level.mapname, giMapChecksum);
+
+	G_SkillTreeInit();
 
 	// parse the key/value pairs and spawn gentities
 	G_SpawnEntitiesFromString( entities );
@@ -2129,6 +2137,8 @@ void G_RunFrame( int levelTime ) {
 
 
 
+
+	G_SkillTreeFrame();
 
 	//Look to clear out old events
 	ClearPlayerAlertEvents();

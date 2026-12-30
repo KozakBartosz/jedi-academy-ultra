@@ -5578,6 +5578,9 @@ menuDef_t *Menus_ActivateByName(const char *p)
 	menuDef_t *m = NULL;
 	menuDef_t *focus = Menu_GetFocused();
 
+#ifndef JK2_MODE
+	p = UI_SkillTreeMenu( p );
+#endif
 	for (i = 0; i < menuCount; i++)
 	{
 		// Look for the name in the current list of windows

@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_functions.h"
 #include "wp_saber.h"
 #include "w_local.h"
+#include "g_skilltree.h"
 
 //-------------------
 //	Heavy Repeater
@@ -183,8 +184,8 @@ void WP_FireRepeater( gentity_t *ent, qboolean alt_fire )
 			else
 			{
 				// add some slop to the alt-fire direction
-				angs[PITCH] += Q_flrand(-1.0f, 1.0f) * REPEATER_SPREAD;
-				angs[YAW]	+= Q_flrand(-1.0f, 1.0f) * REPEATER_SPREAD;
+				angs[PITCH] += Q_flrand(-1.0f, 1.0f) * REPEATER_SPREAD * G_SkillGunSpread( ent );
+				angs[YAW]	+= Q_flrand(-1.0f, 1.0f) * REPEATER_SPREAD * G_SkillGunSpread( ent );
 			}
 		}
 

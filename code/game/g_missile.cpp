@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_local.h"
 #include "../cgame/cg_local.h"
 #include "b_local.h"
+#include "g_skilltree.h"
 
 #ifdef _DEBUG
 	#include <float.h>
@@ -536,6 +537,34 @@ static qboolean G_IsLaserShot( const gentity_t *missile )
 	}
 }
 
+// The shot flies on from the other side of the body
+static qboolean G_MissilePierce( gentity_t *ent, const gentity_t *other, const vec3_t impactPos )
+{
+	vec3_t	dir, end;
+	trace_t	trace;
+
+	VectorCopy( ent->s.pos.trDelta, dir );
+	const float speed = VectorNormalize( dir );
+	if ( ent->s.pos.trType != TR_LINEAR || speed <= 0.0f )
+	{
+		return qfalse;
+	}
+	VectorMA( impactPos, ( other->maxs[0] - other->mins[0] ) * 1.5f + 8.0f, dir, end );
+	gi.trace( &trace, impactPos, ent->mins, ent->maxs, end, other->s.number, MASK_SOLID, G2_NOCOLLIDE, 0 );
+	if ( trace.startsolid || trace.fraction < 1.0f )
+	{//a wall right behind
+		return qfalse;
+	}
+	G_PlayEffect( "blaster/flesh_impact", impactPos, dir );
+	G_SetOrigin( ent, end );
+	ent->s.pos.trType = TR_LINEAR;
+	ent->s.pos.trTime = level.time;
+	VectorScale( dir, speed, ent->s.pos.trDelta );
+	perfectShotTime[ent->s.number] = level.time;
+	gi.linkentity( ent );
+	return qtrue;
+}
+
 void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3_t normal, int hitLoc=HL_NONE )
 {
 	// impact damage
@@ -564,7 +593,7 @@ void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3
 			if ( perfectShot )
 			{
 				perfectShotTime[ent->s.number] = 0;
-				damage = (int)( damage * g_saberBlockDamage->value );
+				damage = (int)( damage * g_saberBlockDamage->value * ( G_SkillTreeOn( ent->owner ) ? 0.5f + 0.25f * G_SkillDeflect( ent->owner ) : 1.0f ) );
 			}
 
 			if( other->client )
@@ -594,6 +623,11 @@ void G_MissileImpacted( gentity_t *ent, gentity_t *other, vec3_t impactPos, vec3
 			if ( g_saberBlockDebug->integer )
 			{
 				gi.Printf( "%sshot hit %d: damage %d instead of %d, health %d to %d\n", perfectShot ? "perfect " : "", other->s.number, damage, ent->damage, healthBefore, other->health );
+			}
+
+			if ( perfectShot && other->client && G_SkillDeflect( ent->owner ) >= 2 && G_MissilePierce( ent, other, impactPos ) )
+			{
+				return;
 			}
 
 			if ( ent->s.weapon == WP_DEMP2 )

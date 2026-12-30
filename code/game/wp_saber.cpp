@@ -32,6 +32,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "../qcommon/tri_coll_test.h"
 #include "../cgame/cg_local.h"
 #include "AI_BobaFett.h"
+#include "g_skilltree.h"
 
 #define JK2_RAGDOLL_GRIPNOHEALTH
 
@@ -3147,6 +3148,11 @@ static int WP_ManualBlockPerfectTime( gentity_t *self )
 {
 	int defense = self->client->ps.forcePowerLevel[FP_SABER_DEFENSE];
 
+	if ( G_SkillTreeOn( self ) )
+	{
+		static const float scale[] = { 0.6f, 0.8f, 1.0f };
+		return (int)( g_saberBlockPerfect->integer * scale[G_SkillDeflect( self )] + 0.5f );
+	}
 	return g_saberBlockPerfect->integer + ( defense > FORCE_LEVEL_1 ? ( defense - FORCE_LEVEL_1 ) * 30 : 0 );
 }
 
@@ -3443,6 +3449,10 @@ static int WP_ManualBlockForceCost( const gentity_t *self )
 	{
 		return 0;
 	}
+	if ( G_SkillTreeOn( self ) )
+	{
+		return Q_max( 1, G_SkillHeldDefense( self ) ? g_saberBlockForce->integer / 2 : g_saberBlockForce->integer );
+	}
 	return Q_max( 1, g_saberBlockForce->integer - Q_max( 0, self->client->ps.forcePowerLevel[FP_SABER_DEFENSE] - FORCE_LEVEL_1 ) );
 }
 
@@ -3490,7 +3500,7 @@ static void WP_PlayerForceReward( gentity_t *self, int amount, const char *what 
 }
 
 // Is the saber free to block at all?
-static qboolean WP_ManualBlockReady( const gentity_t *self )
+static qboolean WP_ManualBlockReady( const gentity_t *self, qboolean duringSwing = qfalse )
 {
 	playerState_t *ps = &self->client->ps;
 
@@ -3503,12 +3513,24 @@ static qboolean WP_ManualBlockReady( const gentity_t *self )
 		|| (ps->forcePowersActive&((1<<FP_GRIP)|(1<<FP_LIGHTNING)|(1<<FP_DRAIN)))
 		|| ps->saberBlocked == BLOCKED_PARRY_BROKEN
 		|| PM_SaberInBrokenParry( ps->saberMove )
-		|| PM_SaberInAttack( ps->saberMove )
+		|| ( !duringSwing && PM_SaberInAttack( ps->saberMove ) )
 		|| PM_SaberInSpecialAttack( ps->torsoAnim )
 		|| PM_KickingAnim( ps->legsAnim )
 		|| PM_InKnockDown( ps )
 		|| PM_SuperBreakLoseAnim( ps->torsoAnim )
 		|| PM_SuperBreakWinAnim( ps->torsoAnim ) );
+}
+
+static qboolean WP_ManualBlockNoForce( const gentity_t *self );
+
+// One of the two sabers stops shots while the other one attacks
+static qboolean WP_DualSwingBlocks( const gentity_t *self )
+{
+	return (qboolean)( G_SkillRank( self, SKILL_DUAL ) >= 3
+		&& self->client->ps.dualSabers
+		&& PM_SaberInAttack( self->client->ps.saberMove )
+		&& WP_ManualBlockReady( self, qtrue )
+		&& !WP_ManualBlockNoForce( self ) );
 }
 
 // 0 to 1, says how likely it is that something not touching the blade gets blocked anyway
@@ -3538,7 +3560,8 @@ static float WP_ManualBlockChance( gentity_t *self, qboolean *perfect, qboolean 
 
 	if ( missile && ( !playerAction.early || WP_ManualBlockHolding() ) )
 	{//everything at first, then the arms get tired and it depends on the skill
-		const float skill = Com_Clamp( 0.0f, 1.0f, ( ps->forcePowerLevel[FP_SABER_DEFENSE] - FORCE_LEVEL_1 ) / (float)( FORCE_LEVEL_3 - FORCE_LEVEL_1 ) );
+		const float skill = G_SkillTreeOn( self ) ? ( G_SkillHeldDefense( self ) >= 2 ? 1.0f : 0.0f )
+			: Com_Clamp( 0.0f, 1.0f, ( ps->forcePowerLevel[FP_SABER_DEFENSE] - FORCE_LEVEL_1 ) / (float)( FORCE_LEVEL_3 - FORCE_LEVEL_1 ) );
 
 		const float tired = g_saberBlockShots->value + ( g_saberBlockShotsMax->value - g_saberBlockShots->value ) * skill;
 
@@ -3899,7 +3922,16 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 		result = WP_ManualBlockPerfectTouch( self ) ? MANUALBLOCK_PERFECT : MANUALBLOCK_NORMAL;
 		touched = qtrue;
 	}
-	if ( result == MANUALBLOCK_PERFECT )
+	VectorMA( start, 256.0f, shotDir, far );
+	const qboolean duringSwing = (qboolean)( result <= MANUALBLOCK_NONE
+		&& WP_ManualBlockCovers( self, cameFrom )
+		&& WP_ManualBlockBodyDist( self, start, far, onBody ) <= MANUALBLOCK_BODY_DIST
+		&& WP_DualSwingBlocks( self ) );
+	if ( duringSwing )
+	{//the swing goes on
+		result = MANUALBLOCK_NORMAL;
+	}
+	else if ( result == MANUALBLOCK_PERFECT )
 	{//no swing, the blade only goes to the way of the shot
 		VectorCopy( onBlade, contact );
 	}
@@ -3912,7 +3944,7 @@ manualBlock_t WP_ManualBlockMissile( gentity_t *self, gentity_t *missile, const 
 		WP_ManualBlockPose( self, contact, cameFrom, qtrue, qtrue );
 	}
 
-	if ( result > MANUALBLOCK_NONE )
+	if ( result > MANUALBLOCK_NONE && !duringSwing )
 	{
 		WP_ManualBlockMoveTo( missile, start, qtrue );
 	}
@@ -3948,7 +3980,13 @@ static struct
 
 static qboolean WP_RollSafe( void )
 {
-	return (qboolean)( g_rollDodge->value > 0 && PM_PlayerRollSafe() );
+	return (qboolean)( g_rollDodge->value > 0
+		&& ( PM_PlayerRollSafe() || ( G_SkillRank( player, SKILL_SPEED ) >= 2 && PM_InRoll( &player->client->ps ) ) ) );
+}
+
+qboolean WP_PlayerDashing( void )
+{
+	return (qboolean)( playerAction.dashEnd > level.time );
 }
 
 // Does this shot go right through the rolling player? Every call is a new throw of the dice.
@@ -4292,7 +4330,7 @@ static void WP_PlayerDash( gentity_t *self, usercmd_t *ucmd, qboolean blocking, 
 		{
 			const qboolean strong = (qboolean)( ps->forcePower >= g_dashForce->integer );
 			static const float levelScale[NUM_FORCE_POWER_LEVELS] = { 1.0f, 1.2f, 1.45f, 1.7f };
-			const int jumpLevel = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, ps->forcePowerLevel[FP_LEVITATION] );
+			const int jumpLevel = Com_Clampi( FORCE_LEVEL_0, FORCE_LEVEL_3, Q_max( ps->forcePowerLevel[FP_LEVITATION], G_SkillRank( self, SKILL_SPEED ) ) );
 			const float speed = g_dashSpeed->value * levelScale[jumpLevel] * ( strong ? 1.0f : 0.5f );
 			const int time = !strong ? DASH_WEAK_TIME : ( onGround ? DASH_TIME : DASH_AIR_TIME );
 			const qboolean sideways = (qboolean)( abs( ucmd->rightmove ) > abs( ucmd->forwardmove ) );
@@ -4485,7 +4523,7 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 
 	if ( playerAction.specialUntil > level.time )
 	{
-		if ( saberLocked || PM_SaberInKata( (saberMoveName_t)ps->saberMove ) || PM_SaberInSpecialAttack( ps->torsoAnim ) )
+		if ( saberLocked || !G_SkillSaberSpecial( self ) || PM_SaberInKata( (saberMoveName_t)ps->saberMove ) || PM_SaberInSpecialAttack( ps->torsoAnim ) )
 		{
 			playerAction.specialUntil = 0;
 		}
@@ -4503,6 +4541,7 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 	}
 
 	if ( ( playerAction.pistolHeld || playerAction.pistolUntil > level.time )
+		&& G_SkillAllows( self, SKILL_OFFHAND_PISTOL )
 		&& !playerAction.held
 		&& !playerAction.throwTime
 		&& playerAction.kickUntil <= level.time
@@ -6217,6 +6256,10 @@ qboolean WP_BrokenParryKnockDown( gentity_t *victim )
 
 qboolean G_TryingKataAttack( gentity_t *self, usercmd_t *cmd )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
@@ -6250,6 +6293,10 @@ qboolean G_TryingKataAttack( gentity_t *self, usercmd_t *cmd )
 
 qboolean G_TryingPullAttack( gentity_t *self, usercmd_t *cmd, qboolean amPulling )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
@@ -6295,6 +6342,10 @@ qboolean G_TryingPullAttack( gentity_t *self, usercmd_t *cmd, qboolean amPulling
 
 qboolean G_TryingCartwheel( gentity_t *self, usercmd_t *cmd )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
@@ -6337,6 +6388,10 @@ qboolean G_TryingCartwheel( gentity_t *self, usercmd_t *cmd )
 
 qboolean G_TryingSpecial( gentity_t *self, usercmd_t *cmd )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
@@ -6356,6 +6411,10 @@ qboolean G_TryingSpecial( gentity_t *self, usercmd_t *cmd )
 
 qboolean G_TryingJumpAttack( gentity_t *self, usercmd_t *cmd )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
@@ -6391,6 +6450,10 @@ qboolean G_TryingJumpAttack( gentity_t *self, usercmd_t *cmd )
 
 qboolean G_TryingJumpForwardAttack( gentity_t *self, usercmd_t *cmd )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( g_saberNewControlScheme->integer )
 	{//use the new control scheme: force focus button
 		if ( (cmd->buttons&BUTTON_FORCE_FOCUS) )
@@ -6433,6 +6496,10 @@ qboolean G_TryingJumpForwardAttack( gentity_t *self, usercmd_t *cmd )
 
 qboolean G_TryingLungeAttack( gentity_t *self, usercmd_t *cmd )
 {
+	if ( !G_SkillSaberSpecial( self ) )
+	{
+		return qfalse;
+	}
 	if ( self && self->client && PM_CrouchSlideActive( &self->client->ps ) )
 	{//just a usual swing
 		return qfalse;
@@ -7018,7 +7085,10 @@ void WP_SaberDamageTrace( gentity_t *ent, int saberNum, int bladeNum )
 	{
 		if ( (ent->client->ps.forcePowersActive&(1<<FP_RAGE)) )
 		{//add some damage if raged
-			baseDamage += ent->client->ps.forcePowerLevel[FP_RAGE] * 5.0f;
+			if ( !G_SkillTreeOn( ent ) )
+			{//G_SkillDamage makes all attacks stronger instead
+				baseDamage += ent->client->ps.forcePowerLevel[FP_RAGE] * 5.0f;
+			}
 		}
 		else if ( ent->client->ps.forceRageRecoveryTime )
 		{//halve it if recovering
@@ -11916,6 +11986,7 @@ void ForceThrow( gentity_t *self, qboolean pull, qboolean fake )
 					}
 					//actually push/pull the enemy
 					G_Throw( push_list[x], pushDir, knockback );
+					G_SkillPushed( self, push_list[x], pull );
 					//make it so they don't actually hurt me when pulled at me...
 					push_list[x]->forcePuller = self->s.number;
 
@@ -12688,6 +12759,99 @@ qboolean WP_CheckBreakControl( gentity_t *self )
 }
 extern bool	Pilot_AnyVehiclesRegistered();
 
+#define SKILL_AROUND	300.0f	// how far from the target Mind Trick and Stasis work with the skill tree
+
+// Enemies around the target of a Force power that see it too. Returns how many are in list.
+static int WP_EnemiesAround( const gentity_t *self, const gentity_t *target, gentity_t **list )
+{
+	vec3_t	mins, maxs;
+	int		count = 0;
+
+	for ( int i = 0; i < 3; i++ )
+	{
+		mins[i] = target->currentOrigin[i] - SKILL_AROUND;
+		maxs[i] = target->currentOrigin[i] + SKILL_AROUND;
+	}
+	const int found = gi.EntitiesInBox( mins, maxs, list, MAX_GENTITIES );
+	for ( int i = 0; i < found; i++ )
+	{
+		gentity_t	*ent = list[i];
+		trace_t		tr;
+
+		if ( ent == target || ent == self || !ent->client || !ent->NPC || ent->health <= 0
+			|| ent->client->playerTeam == self->client->playerTeam
+			|| ent->client->playerTeam == TEAM_NEUTRAL
+			|| ( ent->NPC->scriptFlags & SCF_NO_FORCE )
+			|| ent->s.weapon == WP_SABER
+			|| ent->client->NPC_class == CLASS_REBORN
+			|| Distance( ent->currentOrigin, target->currentOrigin ) > SKILL_AROUND )
+		{
+			continue;
+		}
+		gi.trace( &tr, target->currentOrigin, NULL, NULL, ent->currentOrigin, target->s.number, MASK_OPAQUE, (EG2_Collision)0, 0 );
+		if ( tr.fraction < 1.0f && tr.entityNum != ent->s.number )
+		{
+			continue;
+		}
+		list[count++] = ent;
+	}
+	return count;
+}
+
+static void ForceTelepathyAround( gentity_t *self, const gentity_t *target )
+{
+	gentity_t	*list[MAX_GENTITIES];
+	const int	count = WP_EnemiesAround( self, target, list );
+	const int	time = mindTrickTime[self->client->ps.forcePowerLevel[FP_TELEPATHY]];
+
+	for ( int i = 0; i < count; i++ )
+	{
+		gentity_t *ent = list[i];
+
+		switch ( ent->client->NPC_class )
+		{//the same ones that the power never works on
+		case CLASS_GALAKMECH:
+		case CLASS_ATST:
+		case CLASS_PROBE:
+		case CLASS_GONK:
+		case CLASS_R2D2:
+		case CLASS_R5D2:
+		case CLASS_MARK1:
+		case CLASS_MARK2:
+		case CLASS_MOUSE:
+		case CLASS_SEEKER:
+		case CLASS_REMOTE:
+		case CLASS_PROTOCOL:
+		case CLASS_ASSASSIN_DROID:
+		case CLASS_SABER_DROID:
+		case CLASS_BOBAFETT:
+			continue;
+		default:
+			break;
+		}
+		if ( ( ent->NPC->scriptFlags & SCF_NO_MIND_TRICK )
+			|| ent->behaviorSet[BSET_MINDTRICK]
+			|| ent->NPC->darkCharmedTime >= level.time
+			|| ent->NPC->insanityTime >= level.time )
+		{
+			continue;
+		}
+		ent->NPC->confusionTime = level.time + time;
+		if ( ent->ghoul2.size() && ent->headBolt != -1 )
+		{
+			G_PlayEffect( G_EffectIndex( "force/confusion" ), ent->playerModel, ent->headBolt, ent->s.number, ent->currentOrigin, time, qtrue );
+		}
+		if ( ent->enemy )
+		{
+			G_ClearEnemy( ent );
+		}
+	}
+	if ( g_saberBlockDebug->integer )
+	{
+		gi.Printf( "mind trick %d: %d more around %d\n", level.time, count, target->s.number );
+	}
+}
+
 void ForceTelepathy( gentity_t *self )
 {
 	trace_t	tr;
@@ -12844,6 +13008,10 @@ void ForceTelepathy( gentity_t *self )
 					{
 						G_ClearEnemy( traceEnt );
 					}
+				}
+				if ( G_SkillRank( self, SKILL_MIND_TRICK ) >= 2 )
+				{
+					ForceTelepathyAround( self, traceEnt );
 				}
 			}
 			else
@@ -13243,7 +13411,7 @@ void ForceGrip( gentity_t *self )
 
 qboolean ForceLightningCheck2Handed( gentity_t *self )
 {
-	if ( self && self->client )
+	if ( self && self->client && G_SkillAllows( self, SKILL_STORM ) )
 	{
 		if ( self->s.weapon == WP_NONE
 			||  self->s.weapon == WP_MELEE
@@ -15384,6 +15552,35 @@ qboolean PlayerAffectedByStasis( void )
 	return qfalse;
 }
 
+static void WP_StasisFreeze( gentity_t *traceEnt, int time )
+{
+	float currentFrame, animSpeed;
+	int junk;
+
+	//doesn't affect jedi for now...but affects everything else??
+	if (traceEnt->client)
+	{
+		traceEnt->client->ps.stasisTime = level.time + time;//stuck for 5-10 seconds
+		VectorClear(traceEnt->client->ps.velocity);
+	}
+
+	if ( gi.G2API_HaveWeGhoul2Models( traceEnt->ghoul2 ) )
+	{
+		gi.G2API_GetBoneAnimIndex( &traceEnt->ghoul2[traceEnt->playerModel], traceEnt->rootBone,
+								  level.time, &currentFrame, &junk, &junk, &junk, &animSpeed, NULL );
+
+		gi.G2API_SetBoneAnimIndex( &traceEnt->ghoul2[traceEnt->playerModel], traceEnt->rootBone,
+								  currentFrame, currentFrame+1,
+								  BONE_ANIM_OVERRIDE_FREEZE/*|BONE_ANIM_OVERRIDE_FREEZE|BONE_ANIM_BLEND*/, animSpeed, level.time, currentFrame, 100 );
+		if (traceEnt->headModel > 0)
+		{
+			gi.G2API_SetBoneAnimIndex( &traceEnt->ghoul2[traceEnt->headModel], traceEnt->headRootBone,
+									  currentFrame, currentFrame+1,
+									  BONE_ANIM_OVERRIDE_FREEZE/*|BONE_ANIM_OVERRIDE_FREEZE|BONE_ANIM_BLEND*/, animSpeed, level.time, currentFrame, 100 );
+		}
+	}
+}
+
 extern void PM_SetTorsoAnimTimer( gentity_t *ent, int *torsoAnimTimer, int time );
 void ForceStasis( gentity_t *self )
 {
@@ -15391,8 +15588,6 @@ void ForceStasis( gentity_t *self )
 	vec3_t	end, forward;
 	gentity_t	*traceEnt;
 	int anim, soundIndex;
-	float currentFrame, animSpeed;
-	int junk, actualTime;
 	
 	if ( self->health <= 0 )
 	{
@@ -15451,27 +15646,15 @@ void ForceStasis( gentity_t *self )
 		
 		if (actualPowerLevel > 0)
 		{
-			//doesn't affect jedi for now...but affects everything else??
-			if (traceEnt->client)
+			WP_StasisFreeze( traceEnt, stasisTime[actualPowerLevel] );
+			if ( G_SkillRank( self, SKILL_STASIS ) )
 			{
-				traceEnt->client->ps.stasisTime = level.time + stasisTime[actualPowerLevel];//stuck for 5-10 seconds
-				VectorClear(traceEnt->client->ps.velocity);
-			}
-			
-			if ( gi.G2API_HaveWeGhoul2Models( traceEnt->ghoul2 ) )
-			{
-				actualTime = (cg.time?cg.time:level.time);
-				gi.G2API_GetBoneAnimIndex( &traceEnt->ghoul2[traceEnt->playerModel], traceEnt->rootBone,
-										  level.time, &currentFrame, &junk, &junk, &junk, &animSpeed, NULL );
-				
-				gi.G2API_SetBoneAnimIndex( &traceEnt->ghoul2[traceEnt->playerModel], traceEnt->rootBone,
-										  currentFrame, currentFrame+1,
-										  BONE_ANIM_OVERRIDE_FREEZE/*|BONE_ANIM_OVERRIDE_FREEZE|BONE_ANIM_BLEND*/, animSpeed, level.time, currentFrame, 100 );
-				if (traceEnt->headModel > 0)
+				gentity_t	*list[MAX_GENTITIES];
+				const int	count = WP_EnemiesAround( self, traceEnt, list );
+
+				for ( int i = 0; i < count; i++ )
 				{
-					gi.G2API_SetBoneAnimIndex( &traceEnt->ghoul2[traceEnt->headModel], traceEnt->headRootBone,
-											  currentFrame, currentFrame+1,
-											  BONE_ANIM_OVERRIDE_FREEZE/*|BONE_ANIM_OVERRIDE_FREEZE|BONE_ANIM_BLEND*/, animSpeed, level.time, currentFrame, 100 );
+					WP_StasisFreeze( list[i], stasisTime[actualPowerLevel] );
 				}
 			}
 		}
