@@ -719,6 +719,52 @@ extern gitem_t	*FindItemForInventory( int inv );
     }
 }
 
+// Weapons for the loading screen. The player enters the map after it is loaded, so this repeats what ClientSpawn will do.
+void G_LoadScreenWeapons( char *weapons )
+{
+	extern SavedGameJustLoaded_e	g_eSavedGameJustLoaded;
+	extern qboolean					g_qbLoadTransition;
+	char							s[MAX_STRING_CHARS];
+
+	memset( weapons, 0, MAX_WEAPONS );
+	if ( g_eSavedGameJustLoaded == eFULL && !g_qbLoadTransition )
+	{//the save has put everything in place. The cvars still hold the weapons from some other game.
+		if ( g_entities[0].client )
+		{
+			memcpy( weapons, g_entities[0].client->ps.weapons, MAX_WEAPONS );
+		}
+		return;
+	}
+
+	const gentity_t *spot = level.spawntarget[0] ? G_Find( NULL, FOFS(targetname), level.spawntarget )
+		: SelectRandomDeathmatchSpawnPoint( TEAM_FREE );
+	const int flags = spot ? spot->spawnflags : 0;
+
+	gi.Cvar_VariableStringBuffer( "playerweaps", s, sizeof( s ) );
+	if ( s[0] )
+	{
+		int i = 0;
+		for ( const char *var = strtok( s, " " ); var && i < MAX_WEAPONS; var = strtok( NULL, " " ) )
+		{
+			weapons[i++] = atoi( var ) > 0;
+		}
+	}
+	else if ( flags & 32 )	// STUN_BATON
+	{
+		weapons[WP_STUN_BATON] = 1;
+		weapons[WP_BLASTER_PISTOL] = G_OutcastMap() && !G_OutcastArsenal();
+	}
+	else
+	{
+		weapons[WP_SABER] = 1;
+	}
+	if ( flags & 64 )		// NOWEAPON
+	{
+		memset( weapons, 0, MAX_WEAPONS );
+	}
+	G_OutcastShowArsenal( weapons );
+}
+
 /*
 ============
 Player_RestoreFromPrevLevel

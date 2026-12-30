@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_vehicles.h"
 #include "../qcommon/tri_coll_test.h"
 #include "../cgame/cg_local.h"
+#include "g_skilltree.h"
 
 extern qboolean WP_ForcePowerUsable( gentity_t *self, forcePowers_t forcePower, int overrideAmt );
 extern qboolean WP_ForceThrowable( gentity_t *ent, gentity_t *forwardEnt, gentity_t *self, qboolean pull, float cone, float radius, vec3_t forward );
@@ -466,6 +467,7 @@ void ForceRepulseThrow( gentity_t *self, int chargeTime )
 				}
 				//actually push/pull the enemy
 				G_Throw( push_list[x], pushDir, knockback );
+				G_SkillTouched( self, push_list[x] );
 				//make it so they don't actually hurt me when pulled at me...
 				push_list[x]->forcePuller = self->s.number;
 				

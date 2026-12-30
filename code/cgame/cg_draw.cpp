@@ -29,6 +29,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cg_media.h"
 #include "../game/objectives.h"
 #include "../game/bg_playerguns.h"
+#include "../game/g_skilltree.h"
 #include "../game/g_vehicles.h"
 
 extern vmCvar_t	cg_debugHealthBars;
@@ -4295,6 +4296,88 @@ CG_Draw2D
 =================
 */
 extern void CG_SaberClashFlare( void );
+static void CG_DrawSkillMessage( void )
+{
+	const char	*text;
+	qboolean	point;
+	vec4_t		color;
+	const float	visible = G_SkillMessage( &text, &point ), scale = point ? 1.0f : 0.8f;
+
+	if ( visible <= 0.0f )
+	{
+		return;
+	}
+	VectorCopy4( colorTable[point ? CT_YELLOW : CT_WHITE], color );
+	color[3] = visible;
+	// below the line about a new goal
+	const int width = cgi_R_Font_StrLenPixels( text, cgs.media.qhFontMedium, scale, cgs.widthRatioCoef );
+	cgi_R_Font_DrawString( ( SCREEN_WIDTH - width ) / 2, 44, text, color, cgs.media.qhFontMedium, -1, scale, cgs.widthRatioCoef );
+}
+
+// XP to the next skill point. The tree in the datapad has the same bar next to it, see ST_DrawXP.
+static void CG_DrawSkillBar( void )
+{
+	static const vec4_t	back = { 0.016f, 0.07f, 0.094f, 0.65f }, border = { 0.32f, 0.55f, 0.62f, 0.9f }, line = { 0.17f, 0.35f, 0.41f, 0.8f };
+	static const vec4_t	fill = { 0.25f, 0.8f, 0.82f, 0.9f }, bright = { 0.75f, 1.0f, 1.0f, 1.0f }, dim = { 0.55f, 0.705f, 0.75f, 0.9f };
+	static float		shown;		// follows the XP slowly
+	static int			lastXP = -1, gainTime, lastTime;
+	const skillTree_t	*tree = G_SkillProgress();
+	const float			ratio = cgs.widthRatioCoef, w = 180.0f * ratio, h = 7.0f, x = ( SCREEN_WIDTH - w ) * 0.5f, y = SCREEN_HEIGHT - 14.0f;
+	const float			px = ratio, scale = 0.55f, textY = y - 2.5f;
+
+	if ( !cg_skillXPBar.integer || !cg_drawStatus.integer || cg.zoomMode || !tree )
+	{
+		return;
+	}
+	const int passed = cg.time - lastTime;
+	if ( lastXP < 0 || tree->xp < lastXP || passed < 0 || passed > 1000 )
+	{//a new map or a loaded game
+		shown = tree->xp;
+		gainTime = 0;
+	}
+	else if ( tree->xp > lastXP )
+	{
+		gainTime = cg.time;
+	}
+	lastXP = tree->xp;
+	lastTime = cg.time;
+	shown += ( tree->xp - shown ) * Q_min( 1.0f, Q_max( 0, passed ) * 0.005f );
+	if ( tree->xp - shown < 1.0f )
+	{
+		shown = tree->xp;
+	}
+
+	if ( cg.weaponSelectTime + WEAPON_SELECT_TIME > cg.time || cg.forcepowerSelectTime + WEAPON_SELECT_TIME > cg.time
+		|| cg.inventorySelectTime + WEAPON_SELECT_TIME > cg.time )
+	{//their icons need the place
+		return;
+	}
+
+	vec4_t		color;
+	const float	part = fmodf( shown, SKILL_XP_POINT ) / SKILL_XP_POINT;
+	const float	glow = gainTime ? Com_Clamp( 0.0f, 1.0f, 1.0f - ( cg.time - gainTime ) / 1000.0f ) : 0.0f;
+
+	for ( int i = 0; i < 4; i++ )
+	{
+		color[i] = fill[i] + ( bright[i] - fill[i] ) * glow;
+	}
+	CG_FillRect( x, y, w, h, back );
+	CG_FillRect( x + 2.0f * px, y + 2.0f, ( w - 4.0f * px ) * part, h - 4.0f, color );
+	for ( int i = 1; i < 4; i++ )
+	{
+		CG_FillRect( x + w * i / 4, y + 1.0f, px, h - 2.0f, line );
+	}
+	CG_FillRect( x, y, w, 1.0f, border );
+	CG_FillRect( x, y + h - 1.0f, w, 1.0f, border );
+	CG_FillRect( x, y + 1.0f, px, h - 2.0f, border );
+	CG_FillRect( x + w - px, y + 1.0f, px, h - 2.0f, border );
+
+	const char	*level = va( "LEVEL %d", BG_SkillLevel( tree ) );
+	const int	width = cgi_R_Font_StrLenPixels( level, cgs.media.qhFontMedium, scale, ratio );
+	cgi_R_Font_DrawString( x - 7.0f * px - width, textY, level, color, cgs.media.qhFontMedium, -1, scale, ratio );
+	cgi_R_Font_DrawString( x + w + 7.0f * px, textY, va( "%d / %d XP", BG_SkillXP( tree ), SKILL_XP_POINT ), dim, cgs.media.qhFontMedium, -1, scale, ratio );
+}
+
 static void CG_Draw2D( void )
 {
 	char	text[1024]={0};
@@ -4388,6 +4471,7 @@ static void CG_Draw2D( void )
 		{
 			CG_DrawStats();
 		}
+		CG_DrawSkillBar();
 		CG_DrawAmmoWarning();
 
 		//CROSSHAIR is now done from the crosshair ent trace
@@ -4428,6 +4512,7 @@ static void CG_Draw2D( void )
 	// don't draw center string if scoreboard is up
 	if ( !CG_DrawScoreboard() ) {
 		CG_DrawCenterString();
+		CG_DrawSkillMessage();
 	}
 
 /*	if (cg.showInformation)

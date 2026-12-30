@@ -63,9 +63,11 @@ GAME=[
 ("Crouch Slide:","Crouch while running: tap to roll, hold to slide. Original: always roll.","m","g_slide",'{ "Original" 0 "Slide" 1 }'),
 ("Crosshair Size:","How big the crosshair is.","s","cg_crosshairSize","24 8 48"),
 ("Status Display:","Health, armor, ammo and Force. Off gives a clean screen.","m","cg_drawStatus",OFF),
+("XP Bar:","Experience to the next skill point, at the bottom of the screen.","m","cg_skillXPBar",OFF),
 ("Bodies Stay:","How long dead enemies stay. Forever can slow down big fights.","m","g_corpseRemovalTime",'{ "10 Seconds" 10 "1 Minute" 60 "5 Minutes" 300 "Forever" 0 }')]
 COMBAT=[
 ("Skill Tree:","Path of Jedi: missions give points for the Skills tab of the datapad. Off: the original Force powers.","m","g_skillTree",OFF),
+("Skill Points:","With XP a mission gives 1 point, and goals, enemies, secrets and supplies the rest, also during it. Without: 2 for a mission.","m","g_skillTreeXP",'{ "Missions Only" 0 "Missions and XP" 1 }'),
 ("Saber Block:","Manual: right button blocks, best just before the hit. Automatic: the original.","m","g_saberManualBlock",'{ "Automatic" 0 "Manual" 1 }'),
 ("Blade Thickness:","How thick lightsaber blades are.","s","cg_saberThickness","0.8 0.4 1.4"),
 ("Blade Trail:","How long the streak of light behind a swinging blade is.","s","cg_saberTrailLength","22 5 50"),

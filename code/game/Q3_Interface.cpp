@@ -889,6 +889,10 @@ static void Q3_SetObjective(const char *ObjEnum, int status)
 	}
 	objective = &client->sess.mission_objectives[objectiveID];
 	objectivesShown = &client->sess.missionObjectivesShown;
+	if ( status == SET_OBJ_SHOW || status == SET_OBJ_SUCCEEDED )
+	{
+		G_SkillGoal( objectiveID, (qboolean)( status == SET_OBJ_SUCCEEDED ) );
+	}
 
 
 	switch (status)

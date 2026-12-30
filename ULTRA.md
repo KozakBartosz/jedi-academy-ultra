@@ -60,7 +60,10 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - through the eyes the guns are closer and larger (`cg_gunClose`, 1 = as in the original) and rest a little to the side until the player aims (`cg_gunAside`, 0 = always in the middle). While crouching and sliding they point lower and turn to the left (`cg_gunTilt`, 0 = off). The hands of the character hold the guns that have our own models: DL-44, Bryar and E-11 (`cg_gunHands`, 0 = as in the original; the places are in `viewGrips` in `code/cgame/cg_weapons.cpp`).
 
 **Path of Jedi, the skill tree** (the Combat tab, `g_skillTree`, 1 = on, the default; 0 = the original Force powers)
-- the player starts with 3 points and gets 2 for each finished mission; an older save gets the points for the missions it has behind it. One rank in a skill opens the skills connected to it. The design is in `docs/path-of-jedi.html`,
+- the player starts with 3 points and gets 1 for each finished mission and 1 for every 1000 XP; an older save gets the points for the missions it has behind it. One rank in a skill opens the skills connected to it. The design is in `docs/path-of-jedi.html`,
+- XP comes during the mission: 100 for a goal, also for each planted or disarmed charge, 50 for a secret, 5 for ammo and supplies that lie on the map, and 5 to 100 for an enemy, at most 2000 for the enemies of one map. A fall or a trap counts when the player pushed or hurt the enemy just before. `g_skillTreeXP 0` turns XP off and gives 2 points for a mission,
+- a bar at the bottom of the screen shows the level and the XP to the next point (`cg_skillXPBar`, 0 = off), the same bar is next to the tree,
+- the loading screen shows the weapons and the skills that the player will have on the map,
 - it is the SKILLS tab of the datapad (Tab). The first 3 points are spent before a new game, on a screen between the character and the lightsaber. The tab opens by itself once after loading an older save. Between missions the tree takes the place of the Force power choice,
 - between missions every point can be moved for free. During a mission only the ranks taken since the datapad was opened can be given back, except when the player lacks Jump, Push or Pull that the story has already given: then Respec works, so nobody gets stuck,
 - skills that are not in the game yet are crossed out and cannot be bought; the path leads through them to the skills behind,
@@ -141,7 +144,7 @@ EXTRA_PAKS=build/ultra_outcast tools/ultra/test.sh outcast.cfg kejim_post
 tools/ultra/test.sh menu_story.cfg none      # choice of the story and Kyle; menu_outcast.cfg: weapons and sabers
 ```
 
-The skill tree: `tools/ultra/test.sh skill_tree.cfg jedi_05`, with a save made without the tree, and `tools/ultra/test.sh skill_tree_new_game.cfg none` for the screen before a new game. `g_skillTreeDebug 1` prints what each click and skill did, `skilltree print` shows the state, `skilltree points 20` adds points (cheats), and `ui_skillTreeTest "<skill or button> <0, 1 or 2>"` clicks on the screen. Commands that the game sends to the console wait for the end of the script, so a script opens the screen with `uimenu datapadSkillsMenu`. The other scripts run without the tree, `test.sh` turns it off.
+The skill tree: `tools/ultra/test.sh skill_tree.cfg jedi_05`, with a save made without the tree, and `tools/ultra/test.sh skill_tree_new_game.cfg none` for the screen before a new game. XP and its bars: `tools/ultra/test.sh skill_xp.cfg auto_artus_topside`. `g_skillTreeDebug 1` prints what each click and skill did, `skilltree print` shows the state, `skilltree points 20` adds points and `skilltree points -5` takes them away, `skilltree xp 500` adds XP, and `ui_skillTreeTest "<skill or button> <0, 1 or 2>"` clicks on the screen. Commands that the game sends to the console wait for the end of the script, so a script opens the screen with `uimenu datapadSkillsMenu`. The other scripts run without the tree, `test.sh` turns it off.
 
 Lips move with the sound of the voice, so they stand still while the game window is in the background and muted.
 

@@ -228,6 +228,7 @@ cvar_t	*g_saberBlockLightning;
 cvar_t	*g_saberThrowStaff;
 cvar_t	*g_saberThrowWindup;
 cvar_t	*g_skillTree;
+cvar_t	*g_skillTreeXP;
 cvar_t	*g_skillTreeDebug;
 cvar_t	*g_saberBlockShots;
 cvar_t	*g_saberBlockShotsMax;
@@ -916,6 +917,7 @@ void G_InitCvars( void ) {
 	gi.cvar( "tiers_complete", "", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );
 	gi.cvar( "g_skillTreeData", "", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );//see bg_skilltree.cpp
 	g_skillTree = gi.cvar( "g_skillTree", "1", CVAR_ARCHIVE, "" );//1 = points for missions are spent in the Path of Jedi skill tree, 0 = original Force powers and saber styles
+	g_skillTreeXP = gi.cvar( "g_skillTreeXP", "1", CVAR_ARCHIVE, "" );//1 = a point for a mission and one for every 1000 XP, 0 = two points for a mission and no XP
 	g_skillTreeDebug = gi.cvar( "g_skillTreeDebug", "0", 0, "" );
 
 	gi.cvar( "ui_prisonerobj_currtotal", "0", CVAR_ROM|CVAR_SAVEGAME|CVAR_NORESTART, "" );

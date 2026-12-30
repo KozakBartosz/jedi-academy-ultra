@@ -47,16 +47,6 @@ extern void	UI_ForceMenuOff( void );
 static const float	ringRadius[4] = { 0.0f, 186.0f, 250.0f, 316.0f };
 static const float	nodeRadius[4] = { 0.0f, 21.0f, 23.0f, 26.0f };
 
-static const vec4_t	branchColors[NUM_BRANCHES] =
-{
-	{ 0.47f, 0.78f, 0.51f, 1.0f },	// saber
-	{ 0.85f, 0.60f, 0.32f, 1.0f },	// mercenary
-	{ 0.82f, 0.32f, 0.38f, 1.0f },	// dark
-	{ 0.42f, 0.67f, 0.85f, 1.0f },	// force
-	{ 0.77f, 0.89f, 0.94f, 1.0f },	// light
-	{ 0.65f, 0.51f, 0.82f, 1.0f },	// movement
-};
-
 static vec4_t	colBack		= { 0.016f, 0.07f, 0.094f, 0.93f };
 static vec4_t	colBar		= { 0.06f, 0.21f, 0.27f, 1.0f };
 static vec4_t	colPanel	= { 0.027f, 0.114f, 0.15f, 1.0f };
@@ -66,6 +56,7 @@ static vec4_t	colLine		= { 0.14f, 0.31f, 0.36f, 1.0f };
 static vec4_t	colText		= { 0.94f, 0.965f, 0.97f, 1.0f };
 static vec4_t	colDim		= { 0.55f, 0.705f, 0.75f, 1.0f };
 static vec4_t	colGold		= { 0.94f, 0.82f, 0.29f, 1.0f };
+static vec4_t	colXP		= { 0.25f, 0.8f, 0.82f, 1.0f };	// the same in CG_DrawSkillBar
 static vec4_t	colWord		= { 1.0f, 0.84f, 0.04f, 1.0f };	// of the buttons in the other menus
 static vec4_t	colRed		= { 0.85f, 0.33f, 0.33f, 1.0f };
 static vec4_t	colWhite	= { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -80,6 +71,9 @@ typedef enum
 	BTN_BACK,
 	NUM_TREE_BUTTONS
 } treeButton_t;
+
+#define XP_ROOM			50.0f	// on the right of the wheel
+#define XP_WIDTH		10.0f
 
 #define HIT_NONE		-1
 #define HIT_BUTTON		100		// + treeButton_t, below it are the skills
@@ -107,6 +101,7 @@ static struct
 	float		width;				// of the screen in units as long as the vertical ones
 	treeRect_t	frame, panel, button[NUM_TREE_BUTTONS];
 	float		cx, cy, scale;		// the wheel
+	treeRect_t	xpBar;
 	float		x[NUM_SKILLS], y[NUM_SKILLS], r[NUM_SKILLS];
 
 	qhandle_t	icon[NUM_SKILLS];
@@ -293,9 +288,11 @@ static void ST_Layout( void )
 		h = st.frame.h;
 	}
 
-	st.cx = ( st.panel.x + st.panel.w + st.frame.x + w ) * 0.5f;
+	const float left = st.panel.x + st.panel.w, right = st.frame.x + w - ( st.tree.xpOn ? XP_ROOM : 0.0f );
+	st.cx = ( left + right ) * 0.5f;
 	st.cy = top + h * 0.5f;
-	st.scale = ( h - 6.0f ) * 0.5f / WHEEL_EDGE;
+	st.scale = ( Q_min( h, right - left ) - 6.0f ) * 0.5f / WHEEL_EDGE;
+	st.xpBar = { ( st.cx + WHEEL_EDGE * st.scale + st.frame.x + w - XP_WIDTH ) * 0.5f, top + 46.0f, XP_WIDTH, h - 92.0f };
 	ST_PlaceSkills();
 
 	const float low = st.panel.y + st.panel.h - 30.0f, half = ( panel - 30.0f ) * 0.5f;
@@ -537,7 +534,7 @@ static void ST_DrawSkill( int skill )
 {
 	const skillDef_t	*def = &skillDefs[skill];
 	const float			x = st.x[skill], y = st.y[skill], r = st.r[skill];
-	const float			*color = branchColors[def->branch];
+	const float			*color = skillBranchColors[def->branch];
 	const int			rank = st.tree.rank[skill];
 	const qboolean		open = (qboolean)( def->ready && BG_SkillOpen( &st.tree, skill ) );
 	const vec4_t		faded = { 1.0f, 1.0f, 1.0f, rank ? 1.0f : open ? 0.8f : 0.32f };
@@ -595,15 +592,14 @@ static void ST_DrawWheel( void )
 				{
 					continue;
 				}
-				ST_Link( parent, i, on ? 2.6f : 1.6f, on ? branchColors[def->branch] : way ? colGold : colLine, way );
+				ST_Link( parent, i, on ? 2.6f : 1.6f, on ? skillBranchColors[def->branch] : way ? colGold : colLine, way );
 			}
 		}
 	}
 
-	const int branch = ST_LookedBranch( looked );
-	ST_Text( st.cx, st.cy - 22.0f, 0.75f, branchColors[branch], skillBranchNames[branch], 0.5f );
-	ST_Text( st.cx, st.cy - 7.0f, 1.2f, colGold, va( "%d", BG_SkillPointsLeft( &st.tree ) ), 0.5f );
-	ST_Text( st.cx, st.cy + 15.0f, 0.45f, colDim, "POINTS LEFT", 0.5f );
+	const int	branch = ST_LookedBranch( looked );
+	ST_Text( st.cx, st.cy - 19.0f, 0.75f, skillBranchColors[branch], skillBranchNames[branch], 0.5f );
+	ST_Text( st.cx, st.cy - 4.0f, 1.4f, colGold, va( "%d", Q_max( 0, BG_SkillPointsLeft( &st.tree ) ) ), 0.5f );
 
 	for ( int i = 0; i < NUM_SKILLS; i++ )
 	{
@@ -616,16 +612,44 @@ static void ST_DrawWheel( void )
 		const float	w = ST_TextWidth( name, 0.8f ) + 10.0f, h = Text_Height( name, 0.8f, 0 ) + 4.0f;
 		treeRect_t	tip = { st.x[st.hover] - w * 0.5f, st.y[st.hover] - st.r[st.hover] - h - 5.0f, w, h };
 		ST_Fill( tip, colBack );
-		ST_Border( tip, 1.0f, branchColors[skillDefs[st.hover].branch] );
+		ST_Border( tip, 1.0f, skillBranchColors[skillDefs[st.hover].branch] );
 		ST_Text( tip.x + w * 0.5f, tip.y + 2.0f, 0.8f, skillDefs[st.hover].ready ? colText : colDim, name, 0.5f );
 	}
 }
 
+// XP to the next point. The same bar lies at the bottom of the screen during the game, see CG_DrawSkillBar.
+static void ST_DrawXP( void )
+{
+	if ( !st.tree.xpOn )
+	{
+		return;
+	}
+	const int			xp = BG_SkillXP( &st.tree );
+	const treeRect_t	&bar = st.xpBar;
+	const float			room = bar.h - 4.0f, height = room * xp / SKILL_XP_POINT, x = bar.x + bar.w * 0.5f;
+	const treeRect_t	done = { bar.x + 2.0f, bar.y + 2.0f + room - height, bar.w - 4.0f, height };
+
+	ST_Fill( bar, colBack );
+	ST_Fill( done, colXP );
+	for ( int i = 1; i < 4; i++ )
+	{
+		const treeRect_t line = { bar.x + 2.0f, bar.y + 2.0f + room * i / 4, bar.w - 4.0f, 1.0f };
+		ST_Fill( line, colBorderDim );
+	}
+	ST_Border( bar, 1.0f, colBorder );
+	ST_Text( x, bar.y - 25.0f, 0.7f, colText, va( "%d", xp ), 0.5f );
+	ST_Text( x, bar.y - 13.0f, 0.55f, colDim, va( "/ %d XP", SKILL_XP_POINT ), 0.5f );
+	ST_Text( x, bar.y + bar.h + 4.0f, 0.55f, colDim, "LEVEL", 0.5f );
+	ST_Text( x, bar.y + bar.h + 14.0f, 1.0f, colXP, va( "%d", BG_SkillLevel( &st.tree ) ), 0.5f );
+}
+
 static void ST_DrawHelp( void )
 {
-	static const char *const lines[] =
+	const char *const lines[] =
 	{
-		"You start with 3 points and get 2 for every completed mission.",
+		st.tree.xpOn ? "You start with 3 points and get 1 for every completed mission and 1 for every 1000 XP."
+			: "You start with 3 points and get 2 for every completed mission.",
+		st.tree.xpOn ? "XP comes from goals of the mission, planted and disarmed charges, enemies, secrets, ammo and supplies." : "",
 		"Left click takes a skill or its next rank. Right click gives it back.",
 		"One rank in a skill opens the ones connected to it, further from the middle.",
 		"Between missions everything can be given back for free. During a mission only what you have just taken.",
@@ -638,7 +662,10 @@ static void ST_DrawHelp( void )
 	y += 26.0f;
 	for ( size_t i = 0; i < ARRAY_LEN( lines ); i++ )
 	{
-		y += ST_TextBox( x, y, w, 0.75f, 14.0f, colText, lines[i] ) + 7.0f;
+		if ( lines[i][0] )
+		{
+			y += ST_TextBox( x, y, w, 0.75f, 14.0f, colText, lines[i] ) + 7.0f;
+		}
 	}
 }
 
@@ -646,7 +673,7 @@ static void ST_DrawInspector( void )
 {
 	const int			skill = st.hover >= 0 && st.hover < HIT_BUTTON ? st.hover : st.selected;
 	const skillDef_t	*def = &skillDefs[skill];
-	const float			*color = branchColors[def->branch];
+	const float			*color = skillBranchColors[def->branch];
 	const int			rank = st.tree.rank[skill], left = BG_SkillPointsLeft( &st.tree );
 	const float			x = st.panel.x + 10.0f, w = st.panel.w - 20.0f;
 	float				y = st.panel.y + 10.0f;
@@ -767,6 +794,10 @@ static void ST_Test( void )
 void UI_SkillTreeDraw( void )
 {
 	ST_Layout();
+	if ( !st.starting )
+	{//"skilltree points" can change it while the screen is open
+		BG_SkillTreeParse( &st.tree, Cvar_VariableString( "g_skillTreeData" ) );
+	}
 	ST_Test();
 
 	const int hover = ST_Hit( uiInfo.uiDC.cursorx / st.ratio, uiInfo.uiDC.cursory );
@@ -781,7 +812,7 @@ void UI_SkillTreeDraw( void )
 
 	const treeRect_t	&f = st.frame;
 	const treeRect_t	bar = { f.x, f.y, f.w, 32.0f };
-	const int			points = BG_SkillPoints( &st.tree ), left = BG_SkillPointsLeft( &st.tree );
+	const int			points = BG_SkillPoints( &st.tree ), left = Q_max( 0, BG_SkillPointsLeft( &st.tree ) );
 
 	if ( st.choosing )
 	{
@@ -795,6 +826,7 @@ void UI_SkillTreeDraw( void )
 
 	ST_Fill( st.panel, colPanel );
 	ST_Border( st.panel, 1.0f, colBorderDim );
+	ST_DrawXP();
 	ST_DrawWheel();
 	if ( st.help )
 	{

@@ -27,6 +27,7 @@ qboolean	G_OutcastArsenal( void );
 qboolean	G_OutcastArsenalHas( int weapon );
 void		G_OutcastRegisterArsenal( void );
 void		G_OutcastGiveArsenal( gentity_t *ent );
+void		G_OutcastShowArsenal( char *weapons );			// adds it to a list for the loading screen
 int			G_ObjectiveIndex( const char *name );
 const char	*G_ObjectiveName( int index );
 

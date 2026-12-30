@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "Q3_Interface.h"
 #include "g_local.h"
 #include "g_functions.h"
+#include "g_skilltree.h"
 extern void G_SetEnemy( gentity_t *self, gentity_t *enemy );
 
 //==========================================================
@@ -585,6 +586,7 @@ void target_counter_use( gentity_t *self, gentity_t *other, gentity_t *activator
 
 	//gi.Printf("target_counter %s used by %s, entnum %d\n", self->targetname, activator->targetname, activator->s.number );
 	self->count--;
+	G_SkillCounter( self );
 
 	if ( activator )
 	{
@@ -1013,7 +1015,6 @@ void set_mission_stats_cvars( void )
 }
 
 #include "../cgame/cg_media.h"	//access to cgs
-#include "g_skilltree.h"
 extern void G_ChangeMap (const char *mapname, const char *spawntarget, qboolean hub);	//g_utils
 void target_level_change_use(gentity_t *self, gentity_t *other, gentity_t *activator)
 {
@@ -1237,6 +1238,7 @@ void target_secret_use(gentity_t *self, gentity_t *other, gentity_t *activator)
 	//we'll assume that the activator is the player
 	gclient_t* const client = &level.clients[0];
 	client->sess.missionStats.secretsFound++;
+	G_SkillSecret();
 	if ( activator )
 	{
 		G_Sound( activator, self->noise_index );

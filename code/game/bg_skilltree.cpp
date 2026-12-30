@@ -22,6 +22,16 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 const char *const skillBranchNames[NUM_BRANCHES] = { "Saber", "Mercenary", "Dark Side", "Force", "Light Side", "Movement" };
 
+const vec4_t skillBranchColors[NUM_BRANCHES] =
+{
+	{ 0.47f, 0.78f, 0.51f, 1.0f },	// saber
+	{ 0.85f, 0.60f, 0.32f, 1.0f },	// mercenary
+	{ 0.82f, 0.32f, 0.38f, 1.0f },	// dark
+	{ 0.42f, 0.67f, 0.85f, 1.0f },	// force
+	{ 0.77f, 0.89f, 0.94f, 1.0f },	// light
+	{ 0.65f, 0.51f, 0.82f, 1.0f },	// movement
+};
+
 const skillDef_t skillDefs[NUM_SKILLS] =
 {
 	{//SKILL_STAFF
@@ -307,8 +317,9 @@ const skillDef_t skillDefs[NUM_SKILLS] =
 };
 
 // ==============================================================================================================
-// In the cvar and in saves:  1 <missions> <visited> <bonus> <applied> <styles> <ranks> <story levels>
-// The last two are a digit for each skill and each Force power. A shorter list is fine: the rest is 0.
+// In the cvar and in saves:  1 <missions> <visited> <bonus> <applied> <styles> <ranks> <story levels> <xp> <xp of this map> <xp on>
+// Ranks and story levels are a digit for each skill and each Force power. A shorter list is fine: the rest is 0, and no XP
+// means a save from before it.
 // ==============================================================================================================
 
 static void SkillTree_ParseDigits( const char *text, int *to, int count )
@@ -370,9 +381,13 @@ void BG_SkillTreeParse( skillTree_t *tree, const char *text )
 	char	ranks[NUM_SKILLS + 1] = { 0 }, story[NUM_FORCE_POWERS + 1] = { 0 };
 
 	memset( tree, 0, sizeof( *tree ) );
+	tree->xp = SKILL_XP_NONE;
+	tree->xpOn = qtrue;
 	if ( sscanf( text, "%d %d %d %d %d %d", &version, &tree->missions, &tree->visited, &tree->bonus, &applied, &tree->storyStyles ) != 6 || version != 1 )
 	{
 		memset( tree, 0, sizeof( *tree ) );
+		tree->xp = SKILL_XP_NONE;
+		tree->xpOn = qtrue;
 		return;
 	}
 	for ( int i = 0; i < 6 && text; i++ )
@@ -388,6 +403,18 @@ void BG_SkillTreeParse( skillTree_t *tree, const char *text )
 	if ( text )
 	{
 		Q_strncpyz( story, text + 1, sizeof( story ) );
+		text = strchr( text + 1, ' ' );
+	}
+	if ( text )
+	{
+		int xp, mapKills, xpOn;
+
+		if ( sscanf( text, "%d %d %d", &xp, &mapKills, &xpOn ) == 3 )
+		{
+			tree->xp = Q_max( SKILL_XP_NONE, xp );
+			tree->mapKills = mapKills;
+			tree->xpOn = (qboolean)( xpOn != 0 );
+		}
 	}
 	SkillTree_ParseDigits( ranks, tree->rank, NUM_SKILLS );
 	SkillTree_ParseDigits( story, tree->story, NUM_FORCE_POWERS );
@@ -413,7 +440,8 @@ const char *BG_SkillTreeText( const skillTree_t *tree )
 		story[i] = (char)( '0' + Com_Clampi( 0, 9, tree->story[i] ) );
 	}
 	ranks[NUM_SKILLS] = story[NUM_FORCE_POWERS] = '\0';
-	Com_sprintf( text, sizeof( text ), "1 %d %d %d %d %d %s %s", tree->missions, tree->visited, tree->bonus, tree->applied ? 1 : 0, tree->storyStyles, ranks, story );
+	Com_sprintf( text, sizeof( text ), "1 %d %d %d %d %d %s %s %d %d %d", tree->missions, tree->visited, tree->bonus, tree->applied ? 1 : 0,
+		tree->storyStyles, ranks, story, tree->xp, tree->mapKills, tree->xpOn ? 1 : 0 );
 	return text;
 }
 
@@ -423,7 +451,19 @@ const char *BG_SkillTreeText( const skillTree_t *tree )
 
 int BG_SkillPoints( const skillTree_t *tree )
 {
-	return SKILL_POINTS_START + tree->missions * SKILL_POINTS_MISSION + tree->bonus;
+	const int perMission = tree->xpOn && tree->xp != SKILL_XP_NONE ? 1 : SKILL_POINTS_MISSION;
+
+	return SKILL_POINTS_START + tree->missions * perMission + tree->bonus + ( tree->xpOn ? Q_max( 0, tree->xp ) / SKILL_XP_POINT : 0 );
+}
+
+int BG_SkillXP( const skillTree_t *tree )
+{
+	return Q_max( 0, tree->xp ) % SKILL_XP_POINT;
+}
+
+int BG_SkillLevel( const skillTree_t *tree )
+{
+	return Q_max( 0, tree->xp ) / SKILL_XP_POINT + 1;
 }
 
 int BG_SkillPointsSpent( const skillTree_t *tree )

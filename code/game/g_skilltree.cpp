@@ -16,7 +16,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// g_skilltree.cpp -- Path of Jedi in the game: levels of the Force, bonuses, points for missions
+// g_skilltree.cpp -- Path of Jedi in the game: levels of the Force, bonuses, points for missions and XP
 //
 // The ranks live in the cvar g_skillTreeData, which goes into every save and from map to map like the list of finished
 // missions. playerState_t only gets the usual levels of the Force powers and the saber styles. A save made without
@@ -30,6 +30,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_crouchslide.h"
 #include "bg_wallmove.h"
 #include "g_outcast.h"
+#include "g_vehicles.h"
+#include "objectives.h"
 #include "g_skilltree.h"
 
 #define SKILL_OFFER_WAIT		1000	// ms of playing before the points are offered
@@ -43,7 +45,21 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define SKILL_BUMP_REACH		14.0f
 #define SKILL_BUMP_PAUSE		1500	// ms before the same enemy falls again
 
+#define SKILL_XP_BOSS			100
+#define SKILL_XP_STRONG			30		// sabers, the Force, heavy armor
+#define SKILL_XP_ENEMY			10
+#define SKILL_XP_SMALL			5
+#define SKILL_XP_MAP_KILLS		2000	// most that enemies of one map give, some of them come back forever
+#define SKILL_XP_GOAL			100
+#define SKILL_XP_SECRET			50
+#define SKILL_XP_PICKUP			5
+#define SKILL_XP_SHOWN			50		// smaller amounts show no message
+#define SKILL_TOUCH_TIME		8000	// ms in which a fall or a trap still counts as the player's kill
+#define SKILL_MESSAGE_TIME		3000	// ms
+#define SKILL_MESSAGE_FADE		600
+
 extern cvar_t	*g_skillTree;
+extern cvar_t	*g_skillTreeXP;
 extern cvar_t	*g_skillTreeDebug;
 
 extern qboolean	player_locked;
@@ -69,6 +85,11 @@ static struct
 	int			offerTime;			// when the points can be offered
 	qboolean	leaving;			// the mission is over, the next menu offers them anyway
 
+	char		message[64];		// about XP and points
+	qboolean	messagePoint;
+	int			messageXP;			// the sum of what came while the message was on
+	int			messageTime;
+
 	qboolean	dashing;
 	int			dashStrike;			// the next strike is stronger until then
 	int			dashStrikeHit;		// when it began to hit
@@ -77,6 +98,7 @@ static struct
 		int		pullUntil, pullHit;
 		int		pushUntil;
 		int		bumpTime;
+		int		touchTime;			// when the player last hurt or pushed it
 		vec3_t	velocity;			// before this frame
 	} enemy[MAX_GENTITIES];
 } skills;
@@ -189,14 +211,267 @@ static int Skill_Missions( qboolean finished )
 
 void G_SkillTreeLevelDone( void )
 {
-	skills.leaving = qtrue;
 	if ( !g_skillTree->integer )
+	{
+		skills.leaving = qtrue;
+		return;
+	}
+	if ( !skills.leaving && player && player->client )
+	{//many goals are never marked as reached, leaving the map is the proof
+		for ( int i = 0; i < MAX_OBJECTIVES; i++ )
+		{
+			if ( player->client->sess.mission_objectives[i].display )
+			{
+				G_SkillGoal( i, qtrue );
+			}
+		}
+	}
+	skills.leaving = qtrue;
+	Skill_Read();
+	tree.missions = Q_max( tree.missions, Skill_Missions( qtrue ) );
+	tree.mapKills = 0;
+	Skill_Write();
+}
+
+// ==============================================================================================================
+// XP
+// ==============================================================================================================
+
+static void Skill_AddXP( int xp, const char *what )
+{
+	if ( xp <= 0 || !g_skillTree->integer || !g_skillTreeXP->integer )
 	{
 		return;
 	}
 	Skill_Read();
-	tree.missions = Q_max( tree.missions, Skill_Missions( qtrue ) );
+	if ( !tree.applied || tree.xp == SKILL_XP_NONE )
+	{//the first frame of the game
+		return;
+	}
+	const int points = tree.xp / SKILL_XP_POINT;
+	tree.xp += xp;
 	Skill_Write();
+	const int gained = tree.xp / SKILL_XP_POINT - points;
+
+	if ( g_skillTreeDebug->integer )
+	{
+		gi.Printf( "skills %d: %d XP for %s, %d now%s\n", level.time, xp, what, tree.xp, gained ? ", NEW POINT" : "" );
+	}
+	const qboolean shown = (qboolean)( skills.messageTime && level.time - skills.messageTime < SKILL_MESSAGE_TIME );
+	if ( gained )
+	{
+		Com_sprintf( skills.message, sizeof( skills.message ), "+%d SKILL POINT%s", gained, gained > 1 ? "S" : "" );
+		skills.messagePoint = qtrue;
+		skills.messageTime = level.time;
+		G_SoundOnEnt( player, CHAN_AUTO, "sound/interface/update.wav" );
+	}
+	else if ( xp >= SKILL_XP_SHOWN && !( shown && skills.messagePoint ) )
+	{
+		skills.messageXP = ( shown ? skills.messageXP : 0 ) + xp;
+		Com_sprintf( skills.message, sizeof( skills.message ), "+%d XP", skills.messageXP );
+		skills.messagePoint = qfalse;
+		skills.messageTime = level.time;
+	}
+}
+
+float G_SkillMessage( const char **text, qboolean *point )
+{
+	const int left = skills.messageTime ? SKILL_MESSAGE_TIME - ( level.time - skills.messageTime ) : 0;
+
+	if ( left <= 0 || left > SKILL_MESSAGE_TIME )
+	{
+		return 0.0f;
+	}
+	*text = skills.message;
+	*point = skills.messagePoint;
+	return Q_min( 1.0f, (float)left / SKILL_MESSAGE_FADE );
+}
+
+const skillTree_t *G_SkillProgress( void )
+{
+	return g_skillTree->integer && tree.applied && tree.xpOn && tree.xp != SKILL_XP_NONE ? &tree : NULL;
+}
+
+static qboolean Skill_NameIn( const char *name, const char *const *list, size_t count )
+{
+	for ( size_t i = 0; i < count; i++ )
+	{
+		if ( !Q_stricmp( name, list[i] ) )
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+// By name, because Outcast keeps its goals under the same numbers as Academy
+void G_SkillGoal( int objective, qboolean done )
+{
+	// "Four bombs left" stands for one that is done, so it counts when it appears
+	static const char *const steps[] =
+	{
+		"T1_FATAL_OBJ2", "T1_FATAL_OBJ3", "T1_FATAL_OBJ4", "T1_FATAL_OBJ5",
+		"T2_WEDGE_OBJ10", "T2_WEDGE_OBJ11", "T2_WEDGE_OBJ12",
+		"T3_BOUNTY_OBJ4", "T3_BOUNTY_OBJ5", "T3_BOUNTY_OBJ6", "T3_BOUNTY_OBJ7", "T3_BOUNTY_OBJ8",
+	};
+	static const char *const none[] =
+	{
+		"LIGHTSIDE_OBJ",							// a choice
+		"HOTH2_OBJ1",								// reached in the first scene
+		"T1_DANGER_OBJ5",							// a rule
+		"T2_RANCOR_OBJ5", "T2_RANCOR_OBJ5_2",		// a number of prisoners
+		"T2_WEDGE_OBJ9", "T3_BOUNTY_OBJ3",			// all of them left
+	};
+	const objectives_t	*state = &level.clients[0].sess.mission_objectives[objective];
+	const char			*name = G_ObjectiveName( objective );
+
+	if ( Skill_NameIn( name, none, ARRAY_LEN( none ) ) )
+	{
+		return;
+	}
+	if ( Skill_NameIn( name, steps, ARRAY_LEN( steps ) ) )
+	{
+		if ( !done && !state->display )
+		{
+			Skill_AddXP( SKILL_XP_GOAL, name );
+		}
+		return;
+	}
+	if ( !state->display && !Q_stricmpn( name, "YAVIN_CANYON", 12 ) )
+	{//the next map marks them once more
+		return;
+	}
+	if ( done && state->status == OBJECTIVE_STAT_PENDING )
+	{
+		Skill_AddXP( SKILL_XP_GOAL, name );
+	}
+}
+
+void G_SkillSecret( void )
+{
+	Skill_AddXP( SKILL_XP_SECRET, "a secret" );
+}
+
+void G_SkillCounter( const gentity_t *counter )
+{
+	// Charges on the cloak generator, the only ones without goals of their own
+	if ( !Q_stricmp( level.mapname, "t3_hevil" ) && counter->targetname && !Q_stricmp( counter->targetname, "destructionCounter" ) )
+	{
+		Skill_AddXP( SKILL_XP_GOAL, "a charge" );
+	}
+}
+
+void G_SkillPickup( const gentity_t *item, const gentity_t *other )
+{
+	if ( other->s.number || item->activator )
+	{//activator = dropped by someone, the kill gave XP already
+		return;
+	}
+	switch ( item->item->giType )
+	{
+	case IT_WEAPON:
+		if ( item->item->giTag == WP_SABER || item->item->giTag == WP_EMPLACED_GUN )
+		{//can be put down and picked up again
+			return;
+		}
+	case IT_AMMO:
+	case IT_ARMOR:
+	case IT_HEALTH:
+	case IT_HOLDABLE:
+	case IT_BATTERY:
+		Skill_AddXP( SKILL_XP_PICKUP, item->classname );
+		break;
+	default:
+		break;
+	}
+}
+
+static int Skill_EnemyXP( const gentity_t *targ )
+{
+	if ( targ->NPC->aiFlags & ( NPCAI_BOSS_CHARACTER | NPCAI_SUBBOSS_CHARACTER ) )
+	{
+		return SKILL_XP_BOSS;
+	}
+	switch ( targ->client->NPC_class )
+	{
+	case CLASS_BOBAFETT:
+	case CLASS_GALAKMECH:
+	case CLASS_RANCOR:
+	case CLASS_REELO:
+		return SKILL_XP_BOSS;
+	case CLASS_ASSASSIN_DROID:
+	case CLASS_ATST:
+	case CLASS_HAZARD_TROOPER:
+	case CLASS_MARK1:
+	case CLASS_MARK2:
+	case CLASS_REBORN:
+	case CLASS_ROCKETTROOPER:
+	case CLASS_SABER_DROID:
+	case CLASS_SHADOWTROOPER:
+	case CLASS_WAMPA:
+		return SKILL_XP_STRONG;
+	case CLASS_FISH:
+	case CLASS_FLIER2:
+	case CLASS_GLIDER:
+	case CLASS_HOWLER:
+	case CLASS_INTERROGATOR:
+	case CLASS_LIZARD:
+	case CLASS_MINEMONSTER:
+	case CLASS_PROBE:
+	case CLASS_REMOTE:
+	case CLASS_SAND_CREATURE:
+	case CLASS_SEEKER:
+	case CLASS_SENTRY:
+		return SKILL_XP_SMALL;
+	case CLASS_GONK:
+	case CLASS_MOUSE:
+	case CLASS_PROTOCOL:
+	case CLASS_R2D2:
+	case CLASS_R5D2:
+	case CLASS_VEHICLE:			// the rider counts
+		return 0;
+	default:
+		return targ->client->ps.weapon == WP_SABER ? SKILL_XP_STRONG : SKILL_XP_ENEMY;
+	}
+}
+
+static void Skill_KillXP( const gentity_t *targ, const gentity_t *attacker )
+{
+	const int touched = skills.enemy[targ->s.number].touchTime;
+
+	if ( !targ->client || !targ->NPC || !player || targ == player )
+	{
+		return;
+	}
+	if ( attacker && attacker->client && attacker->client->NPC_class == CLASS_VEHICLE && attacker->m_pVehicle && attacker->m_pVehicle->m_pPilot )
+	{
+		attacker = attacker->m_pVehicle->m_pPilot;
+	}
+	if ( attacker != player
+		&& !( ( !attacker || !attacker->client || attacker == targ ) && touched && level.time - touched < SKILL_TOUCH_TIME ) )
+	{//killed by someone else, or by a fall that is not the player's work
+		return;
+	}
+	if ( targ->client->playerTeam != TEAM_ENEMY && targ->client->playerTeam != TEAM_FREE
+		&& targ->NPC->charmedTime <= level.time && targ->NPC->darkCharmedTime <= level.time )
+	{
+		return;
+	}
+	Skill_Read();
+	const int xp = Q_min( Skill_EnemyXP( targ ), SKILL_XP_MAP_KILLS - tree.mapKills );
+	if ( xp > 0 && tree.applied && g_skillTreeXP->integer )
+	{
+		tree.mapKills += xp;
+		Skill_AddXP( xp, targ->NPC_type ? targ->NPC_type : targ->classname );
+	}
+}
+
+void G_SkillTouched( const gentity_t *self, const gentity_t *targ )
+{
+	if ( G_SkillTreeOn( self ) && targ && targ != self && targ->client )
+	{
+		skills.enemy[targ->s.number].touchTime = level.time;
+	}
 }
 
 // ==============================================================================================================
@@ -390,6 +665,7 @@ void Svcmd_SkillTree_f( void )
 		levels[NUM_FORCE_POWERS] = '\0';
 		gi.Printf( "skill tree %s: %d missions, %d points left of %d, data %s\n", g_skillTree->integer ? "on" : "off", tree.missions,
 			BG_SkillPointsLeft( &tree ), BG_SkillPoints( &tree ), treeText );
+		gi.Printf( "XP %s: %d, %d of it for enemies of this map\n", tree.xpOn ? "on" : "off", tree.xp, tree.mapKills );
 		gi.Printf( "Force levels %s, known %x, saber styles %x, style %d\n", levels, ps->forcePowersKnown, ps->saberStylesKnown, ps->saberAnimLevel );
 		return;
 	}
@@ -399,14 +675,18 @@ void Svcmd_SkillTree_f( void )
 		return;
 	}
 	if ( !Q_stricmp( gi.argv( 1 ), "points" ) )
-	{//for tests
-		if ( !g_cheats->integer )
-		{
-			gi.Printf( "Cheats are not enabled on this server.\n" );
-			return;
-		}
-		tree.bonus = atoi( gi.argv( 2 ) );
+	{//for tests: adds points, a number below 0 takes them away, but never the ones that are spent
+		const int add = Com_Clampi( -999, 999, atoi( gi.argv( 2 ) ) );
+
+		Skill_Read();
+		tree.bonus += Q_max( add, -Q_max( 0, BG_SkillPointsLeft( &tree ) ) );
 		Skill_Write();
+		gi.Printf( "%d skill points left of %d\n", BG_SkillPointsLeft( &tree ), BG_SkillPoints( &tree ) );
+		return;
+	}
+	if ( !Q_stricmp( gi.argv( 1 ), "xp" ) )
+	{//for tests
+		Skill_AddXP( Com_Clampi( 0, 99999, atoi( gi.argv( 2 ) ) ), "the console" );
 		return;
 	}
 	if ( Skill_CanOpen( player ) )
@@ -485,6 +765,7 @@ int G_SkillDamage( const gentity_t *targ, const gentity_t *inflictor, const gent
 	}
 	if ( targ != attacker && G_SkillTreeOn( attacker ) )
 	{
+		G_SkillTouched( attacker, targ );
 		const playerState_t	*ps = &attacker->client->ps;
 		const qboolean		saber = (qboolean)( mod == MOD_SABER );
 		const qboolean		reflected = (qboolean)( inflictor && inflictor->lastEnemy && inflictor->lastEnemy != attacker && inflictor->s.eType == ET_MISSILE );
@@ -542,6 +823,7 @@ int G_SkillDamage( const gentity_t *targ, const gentity_t *inflictor, const gent
 
 void G_SkillKill( const gentity_t *targ, gentity_t *attacker )
 {
+	Skill_KillXP( targ, attacker );
 	if ( targ != attacker && targ->client && G_SkillRank( attacker, SKILL_RAGE ) >= 2
 		&& ( attacker->client->ps.forcePowersActive & ( 1 << FP_RAGE ) ) && attacker->health > 0 )
 	{
@@ -569,6 +851,7 @@ int G_SkillMaxArmor( const gentity_t *ent )
 
 void G_SkillPushed( const gentity_t *self, const gentity_t *targ, qboolean pull )
 {
+	G_SkillTouched( self, targ );
 	if ( G_SkillRank( self, pull ? SKILL_PULL : SKILL_PUSH ) < 3 || !targ->client )
 	{
 		return;
@@ -711,6 +994,11 @@ void G_SkillTreeFrame( void )
 		Skill_TurnOn( player );
 	}
 	tree.missions = Q_max( tree.missions, Skill_Missions( qfalse ) );
+	tree.xpOn = (qboolean)( g_skillTreeXP->integer != 0 );
+	if ( tree.xpOn && tree.xp == SKILL_XP_NONE )
+	{//missions from before XP keep both of their points
+		tree.xp = tree.missions * ( SKILL_POINTS_MISSION - 1 ) * SKILL_XP_POINT;
+	}
 	Skill_Write();
 	Skill_Apply( player );
 	Skill_Offer( player );

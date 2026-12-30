@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cg_media.h"
 #include "../game/objectives.h"
 #include "../game/g_outcast.h"
+#include "../game/g_skilltree.h"
 
 
 // For printing objectives
@@ -663,69 +664,92 @@ static void CG_DrawLoadForcePowers( int forceBits )
 	cgi_R_SetColor( NULL );
 }
 
-// Get the player weapons and force power info 
-static void CG_GetLoadScreenInfo(char *weapons,int *forceBits)
+extern void G_LoadScreenWeapons( char *weapons );
+extern SavedGameJustLoaded_e g_eSavedGameJustLoaded;
+extern cvar_t *g_skillTree;
+
+// Force powers from a full save are already in place, the ones from the previous map wait in cvars
+static int CG_LoadScreenForce( void )
 {
 	char	s[MAX_STRING_CHARS];
-	int		iDummy,i;
-	float	fDummy;
-	const char	*var;
+	int		known = 0;
 
-	gi.Cvar_VariableStringBuffer( sCVARNAME_PLAYERSAVE, s, sizeof(s) );
-
-	// Get player weapons and force powers known
-	if (s[0])
+	memset( loadForcePowerLevel, 0, sizeof( loadForcePowerLevel ) );
+	if ( g_eSavedGameJustLoaded == eFULL )
 	{
-	//				|general info				  |-force powers 
-		sscanf( s, "%i %i %i %i %i %i %f %f %f %i %i",
-				&iDummy,	//	&client->ps.stats[STAT_HEALTH],
-				&iDummy,	//	&client->ps.stats[STAT_ARMOR],
-				&iDummy,	//	&client->ps.stats[STAT_ITEMS],
-				&iDummy,	//	&client->ps.weapon,
-				&iDummy,	//	&client->ps.weaponstate,
-				&iDummy,	//	&client->ps.batteryCharge,
-				&fDummy,	//	&client->ps.viewangles[0],
-				&fDummy,	//	&client->ps.viewangles[1],
-				&fDummy,	//	&client->ps.viewangles[2],
-							//force power data
-				&*forceBits,	//	&client->ps.forcePowersKnown,
-				&iDummy		//	&client->ps.forcePower,
-
-				);
-	}
-	
-	gi.Cvar_VariableStringBuffer( "playerweaps", s, sizeof(s) );
-	i=0;
-	if (s[0])
-	{
-		var = strtok( s, " " );
-		while( var != NULL )
+		if ( g_entities[0].client )
 		{
-			/* While there are tokens in "s" */
-			weapons[i++] = atoi(var);
-			/* Get next token: */
-			var = strtok( NULL, " " );
+			const playerState_t &ps = g_entities[0].client->ps;
+			memcpy( loadForcePowerLevel, ps.forcePowerLevel, sizeof( loadForcePowerLevel ) );
+			known = ps.forcePowersKnown;
 		}
-		assert (i==WP_NUM_WEAPONS);
+		return known;
 	}
-	else
+	gi.Cvar_VariableStringBuffer( sCVARNAME_PLAYERSAVE, s, sizeof( s ) );
+	if ( sscanf( s, "%*i %*i %*i %*i %*i %*i %*f %*f %*f %i", &known ) != 1 )	// see SV_Player_EndOfLevelSave
 	{
-		weapons[0] = -1;
+		return 0;
+	}
+	gi.Cvar_VariableStringBuffer( "playerfplvl", s, sizeof( s ) );
+	int i = 0;
+	for ( const char *var = strtok( s, " " ); var && i < NUM_FORCE_POWERS; var = strtok( NULL, " " ) )
+	{
+		loadForcePowerLevel[i++] = atoi( var );
+	}
+	return known;
+}
+
+// With the skill tree its skills take the place of the Force powers. qfalse = the game goes without it.
+static qboolean CG_DrawLoadSkills( void )
+{
+	const int	perRow = 14;
+	const float	left = 20.0f, width = 540.0f, middle = 392.0f;	// the free part of the frame below the weapons
+	char		text[256];
+	skillTree_t	tree;
+	int			taken[NUM_SKILLS], count = 0;
+
+	gi.Cvar_VariableStringBuffer( "g_skillTreeData", text, sizeof( text ) );
+	if ( !g_skillTree->integer || !text[0] )
+	{
+		return qfalse;
+	}
+	BG_SkillTreeParse( &tree, text );
+	for ( int i = 0; i < NUM_SKILLS; i++ )
+	{
+		if ( tree.rank[i] > 0 )
+		{
+			taken[count++] = i;
+		}
 	}
 
+	static const vec4_t	back = { 0.016f, 0.07f, 0.094f, 0.8f }, empty = { 0.17f, 0.35f, 0.41f, 1.0f };
+	const int	rows = ( count + perRow - 1 ) / perRow, inRow = rows ? ( count + rows - 1 ) / rows : 0;
+	const float	ratio = cgs.widthRatioCoef, size = rows > 1 ? 28.0f : 36.0f, w = size * ratio;
+	const float	stepX = Q_min( ( size + 8.0f ) * ratio, width / perRow ), stepY = size + 11.0f;
 
-	// the new JK2 stuff - force powers, etc...
-	//
-	gi.Cvar_VariableStringBuffer( "playerfplvl", s, sizeof(s) );
-	i=0;
-	var = strtok( s, " " );
-	while( var != NULL )
-	{
-		/* While there are tokens in "s" */
-		loadForcePowerLevel[i++] = atoi(var);
-		/* Get next token: */
-		var = strtok( NULL, " " );
+	for ( int i = 0; i < count; i++ )
+	{//framed, because some of them have the picture of a weapon
+		const skillDef_t	&def = skillDefs[taken[i]];
+		const float			*color = skillBranchColors[def.branch];
+		const int			row = i / inRow, here = Q_min( inRow, count - row * inRow );
+		const float			x = left + ( width - stepX * here + stepX - w ) * 0.5f + stepX * ( i - row * inRow );
+		const float			y = middle + ( row - rows * 0.5f ) * stepY;
+		const float			pip = w / SKILL_MAX_RANKS;
+
+		CG_FillRect( x, y, w, size, back );
+		cgi_R_SetColor( colorTable[CT_WHITE] );
+		CG_DrawPic( x + 3.0f * ratio, y + 3.0f, w - 6.0f * ratio, size - 6.0f, cgi_R_RegisterShaderNoMip( def.icon ) );
+		CG_FillRect( x, y, w, 1.0f, color );
+		CG_FillRect( x, y + size - 1.0f, w, 1.0f, color );
+		CG_FillRect( x, y + 1.0f, ratio, size - 2.0f, color );
+		CG_FillRect( x + w - ratio, y + 1.0f, ratio, size - 2.0f, color );
+		for ( int k = 0; k < def.ranks; k++ )
+		{
+			CG_FillRect( x + ( w - pip * def.ranks ) * 0.5f + pip * k + ratio, y + size + 2.0f, pip - 2.0f * ratio, 3.0f, k < tree.rank[taken[i]] ? color : empty );
+		}
 	}
+	cgi_R_SetColor( NULL );
+	return qtrue;
 }
 
 /*
@@ -740,8 +764,7 @@ static void CG_DrawLoadingScreen( qhandle_t	levelshot ,const char *mapName)
 	int xPos,yPos,width,height;
 	vec4_t	color;
 	qhandle_t	background;
-	int forcepowers=0;
-	char weapons[WP_NUM_WEAPONS];
+	char weapons[MAX_WEAPONS];
 
 	// Get mission briefing for load screen
 	if (cgi_SP_GetStringTextString( va("BRIEFINGS_%s",mapName), NULL, 0 ) == 0)
@@ -791,19 +814,12 @@ static void CG_DrawLoadingScreen( qhandle_t	levelshot ,const char *mapName)
 		}
 	}
 
-	// Get player weapons and force power info
-	CG_GetLoadScreenInfo(weapons,&forcepowers);
+	G_LoadScreenWeapons( weapons );
+	CG_DrawLoadWeapons( weapons );
 
-	// Print weapon icons
-	if (weapons[0] > -1)
+	if ( !CG_DrawLoadSkills() )
 	{
-		CG_DrawLoadWeapons(weapons);
-	}
-
-	// Print force power icons
-	if (forcepowers)
-	{
-		CG_DrawLoadForcePowers(forcepowers);
+		CG_DrawLoadForcePowers( CG_LoadScreenForce() );
 	}
 }
 

@@ -92,6 +92,17 @@ void G_OutcastRegisterArsenal( void )
 	}
 }
 
+void G_OutcastShowArsenal( char *weapons )
+{
+	for ( size_t i = 0; i < ARRAY_LEN( arsenal ); i++ )
+	{
+		if ( G_OutcastArsenalHas( arsenal[i] ) )
+		{
+			weapons[arsenal[i]] = 1;
+		}
+	}
+}
+
 void G_OutcastGiveArsenal( gentity_t *ent )
 {
 	static const int powers[] = { FP_LEVITATION, FP_SPEED, FP_PUSH, FP_PULL, FP_SABERTHROW, FP_SABER_DEFENSE, FP_SABER_OFFENSE };

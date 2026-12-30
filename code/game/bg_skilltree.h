@@ -27,7 +27,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #define SKILL_MAX_RANKS			3
 #define SKILL_MAX_PARENTS		3
 #define SKILL_POINTS_START		3
-#define SKILL_POINTS_MISSION	2
+#define SKILL_POINTS_MISSION	2		// without XP
+#define SKILL_XP_NONE			-1		// a new game or a save from before XP: each finished mission counts as one more point
+#define SKILL_XP_POINT			1000	// XP for a point, a mission gives only one point then
 
 typedef enum
 {
@@ -112,6 +114,10 @@ typedef struct
 	int		visited;				// missions + 1 when the points were last offered, 0 = never
 	int		bonus;					// points from the console command
 
+	int			xp;					// SKILL_XP_NONE = not counted yet
+	int			mapKills;			// XP for the enemies of this map
+	qboolean	xpOn;				// g_skillTreeXP, kept here because the engine does not see changes of it in time
+
 	// What the story gave. The tree puts its own levels in playerState_t, turning it off brings these back.
 	qboolean	applied;
 	int			story[NUM_FORCE_POWERS];
@@ -120,12 +126,15 @@ typedef struct
 
 extern const skillDef_t	skillDefs[NUM_SKILLS];
 extern const char		*const skillBranchNames[NUM_BRANCHES];
+extern const vec4_t		skillBranchColors[NUM_BRANCHES];
 
 void		BG_SkillTreeParse( skillTree_t *tree, const char *text );
 const char	*BG_SkillTreeText( const skillTree_t *tree );		// static buffer
 
 int			BG_SkillPoints( const skillTree_t *tree );			// all that were earned
 int			BG_SkillPointsSpent( const skillTree_t *tree );
+int			BG_SkillXP( const skillTree_t *tree );				// on the way to the next point, 0 to SKILL_XP_POINT - 1
+int			BG_SkillLevel( const skillTree_t *tree );				// 1 and one more for every point from XP
 int			BG_SkillPointsLeft( const skillTree_t *tree );
 
 qboolean	BG_SkillOpen( const skillTree_t *tree, int skill );	// is there a way to it?

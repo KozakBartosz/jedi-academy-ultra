@@ -26,6 +26,15 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 void		G_SkillTreeInit( void );										// a map starts
 void		G_SkillTreeFrame( void );
 void		G_SkillTreeLevelDone( void );
+
+// XP. A point for every SKILL_XP_POINT, next to the ones for missions.
+void		G_SkillGoal( int objective, qboolean done );					// a goal of the mission is reached (done) or shown, before its state changes
+void		G_SkillSecret( void );
+void		G_SkillCounter( const gentity_t *counter );						// a target_counter that goes on
+void		G_SkillPickup( const gentity_t *item, const gentity_t *other );
+void		G_SkillTouched( const gentity_t *self, const gentity_t *targ );	// if the enemy falls to its death now, it is the player's kill
+float		G_SkillMessage( const char **text, qboolean *point );			// for the HUD: how visible it is, 0 = nothing to show
+const skillTree_t	*G_SkillProgress( void );								// for the HUD, NULL = without XP
 void		Svcmd_SkillTree_f( void );
 
 // The story gives a power or a saber style. qtrue = only remembered, the tree decides about it now.
