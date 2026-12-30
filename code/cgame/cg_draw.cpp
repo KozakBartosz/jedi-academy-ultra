@@ -28,6 +28,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "cg_media.h"
 #include "../game/objectives.h"
+#include "../game/bg_playerguns.h"
 #include "../game/g_vehicles.h"
 
 extern vmCvar_t	cg_debugHealthBars;
@@ -313,6 +314,34 @@ static void CG_DrawSaberStyle(const centity_t	*cent,const int xPos,const int yPo
 
 }
 
+// What a gun fires: a stroke for single shots, three for automatic fire, a thick one for charged shots and
+// a bolt that jumps off the floor for bouncing ones
+static void CG_DrawFireMode( float x, float y, float height, float ratio, gunMode_t mode )
+{
+	const int	steps = 9;
+
+	for ( int shadow = 1; shadow >= 0; shadow-- )
+	{
+		const float	*color = colorTable[shadow ? CT_BLACK : CT_HUD_ORANGE];
+		const float	left = x + shadow * 0.7f * ratio, top = y + shadow * 0.7f;
+
+		if ( mode == GUNMODE_BOUNCE )
+		{
+			for ( int i = 0; i < steps * 2; i++ )
+			{//down to the floor and up again
+				const int	down = i < steps ? i : steps * 2 - 1 - i;
+				CG_FillRect( left + i * 0.6f * ratio, top + down * ( height - 3.0f ) / steps, 1.5f * ratio, height / steps + 0.6f, color );
+			}
+			CG_FillRect( left, top + height - 1.2f, ( steps * 1.2f + 0.9f ) * ratio, 1.2f, color );
+			continue;
+		}
+		for ( int i = 0; i < ( mode == GUNMODE_AUTO ? 3 : 1 ); i++ )
+		{
+			CG_FillRect( left + i * 3 * ratio, top, ( mode == GUNMODE_CHARGED ? 5.0f : 1.6f ) * ratio, height, color );
+		}
+	}
+}
+
 /*
 ================
 CG_DrawAmmo
@@ -386,6 +415,28 @@ static void CG_DrawAmmo(const centity_t	*cent,const int xPos,const int yPos,cons
 		}
 	}
 
+	int			left = ps->ammo[weaponData[cent->currentState.weapon].ammoIndex], rest;
+	gunMode_t	mode;
+
+	if ( PM_PlayerGunMagazine( ps, &left, &rest, &mode ) )
+	{//the number is the magazine then, the rest stands to the right of it, on the metal part of the HUD
+		const int	digits = rest > 99 ? 3 : rest > 9 ? 2 : 1;
+		const float	width = otherHUDBits[OHB_AMMOAMOUNT].width, y = otherHUDBits[OHB_AMMOAMOUNT].yPos;
+		const float	x = otherHUDBits[OHB_AMMOAMOUNT].xPos + width * 4 + 2;
+
+		for ( i = 1; i >= 0; i-- )
+		{//a shadow first, the metal is bright
+			cgi_R_SetColor( colorTable[i ? CT_BLACK : CT_HUD_ORANGE] );
+			CG_DrawNumField( SCREEN_WIDTH - ( SCREEN_WIDTH - x - i ) * hudRatio, y + i, digits, rest,
+				width * hudRatio, otherHUDBits[OHB_AMMOAMOUNT].height, NUM_FONT_SMALL, qfalse );
+		}
+		CG_DrawFireMode( SCREEN_WIDTH - ( SCREEN_WIDTH - x - width * digits - 8 ) * hudRatio, y, otherHUDBits[OHB_AMMOAMOUNT].height, hudRatio, mode );
+		if ( left <= 3 )
+		{
+			memcpy( calcColor, colorTable[CT_RED], sizeof( vec4_t ) );
+		}
+	}
+
 	// Print number amount
 	cgi_R_SetColor( calcColor );
 
@@ -393,7 +444,7 @@ static void CG_DrawAmmo(const centity_t	*cent,const int xPos,const int yPos,cons
 		SCREEN_WIDTH - (SCREEN_WIDTH - otherHUDBits[OHB_AMMOAMOUNT].xPos) * hudRatio,
 		otherHUDBits[OHB_AMMOAMOUNT].yPos,
 		3,
-		ps->ammo[weaponData[cent->currentState.weapon].ammoIndex],
+		left,
 		otherHUDBits[OHB_AMMOAMOUNT].width * hudRatio,
 		otherHUDBits[OHB_AMMOAMOUNT].height,
 		NUM_FONT_SMALL,
@@ -1773,9 +1824,22 @@ static void CG_DrawSimpleAmmo( const centity_t *cent )
 		}
 	}
 
-	Com_sprintf( num, sizeof( num ), "%i", currValue );
+	int			left, rest;
+	gunMode_t	mode;
+	float		x = 16 + 32;		// from the right edge
 
-	SimpleHud_DrawString( SCREEN_WIDTH - cgs.widthRatioCoef * (16 + 32), (SCREEN_HEIGHT - 80) + 40, num, colorTable[calcColor] );
+	if ( PM_PlayerGunMagazine( ps, &left, &rest, &mode ) )
+	{
+		Com_sprintf( num, sizeof( num ), "%i / %i", left, rest );
+		x = Q_max( x, cgi_R_Font_StrLenPixels( num, cgs.media.qhFontSmall ) + 22 );
+		CG_DrawFireMode( SCREEN_WIDTH - cgs.widthRatioCoef * 14, (SCREEN_HEIGHT - 80) + 47.5f, 11, cgs.widthRatioCoef, mode );
+	}
+	else
+	{
+		Com_sprintf( num, sizeof( num ), "%i", currValue );
+	}
+
+	SimpleHud_DrawString( SCREEN_WIDTH - cgs.widthRatioCoef * x, (SCREEN_HEIGHT - 80) + 40, num, colorTable[calcColor] );
 }
 
 static void CG_DrawSimpleForcePower( const centity_t *cent )

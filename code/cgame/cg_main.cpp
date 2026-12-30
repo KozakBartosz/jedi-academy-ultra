@@ -371,6 +371,11 @@ vmCvar_t    cg_gunMomentumInterval;
 
 
 vmCvar_t	cg_trueguns;
+vmCvar_t	cg_gunHands;
+vmCvar_t	cg_gunClose;
+vmCvar_t	cg_gunAside;
+vmCvar_t	cg_gunAimZoom;
+vmCvar_t	cg_gunTilt;
 vmCvar_t	cg_fpls;
 
 vmCvar_t	cg_drawRadar;
@@ -533,6 +538,11 @@ static cvarTable_t cvarTable[] = {
 	
 	//True View Control cvars
 	{ &cg_trueguns, "cg_trueguns", "0", CVAR_ARCHIVE },
+	{ &cg_gunHands, "cg_gunHands", "1", CVAR_ARCHIVE },//hands of your character on the guns seen through the eyes, 0 = the guns float as in the original
+	{ &cg_gunClose, "cg_gunClose", "1.4", CVAR_ARCHIVE },//how much of the screen the guns take, 1 = as in the original
+	{ &cg_gunAside, "cg_gunAside", "1", CVAR_ARCHIVE },//how far a gun rests from the middle of the screen until you aim, 0 = always in the place for aiming
+	{ &cg_gunAimZoom, "cg_gunAimZoom", "1.5", CVAR_ARCHIVE },//how much closer everything looks while aiming a gun, 1 = no zoom
+	{ &cg_gunTilt, "cg_gunTilt", "1", CVAR_ARCHIVE },//how much a gun turns to the side while crouching and sliding, 0 = as in the original
 	{ &cg_fpls, "cg_fpls", "0", CVAR_ARCHIVE },
 	{ &cg_trueroll,	"cg_trueroll",	"0", CVAR_ARCHIVE },
 	{ &cg_trueflip,	"cg_trueflip",	"0", CVAR_ARCHIVE },
@@ -2483,6 +2493,7 @@ CG_Shutdown
 Called before every level change or subsystem restart
 =================
 */
+extern void CG_FreeViewHands( void );
 void CG_Shutdown( void )
 {
 	in_camera = false;
@@ -2491,6 +2502,7 @@ void CG_Shutdown( void )
 	for (int i = 0; i < WP_NUM_WEAPONS; i++) {
 		CG_DeregisterWeapon(i);
 	}
+	CG_FreeViewHands();
 }
 
 //// DEBUG STUFF

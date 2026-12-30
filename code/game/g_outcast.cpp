@@ -34,6 +34,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 extern cvar_t	*g_outcastArsenal;
 extern cvar_t	*g_saber;
 extern void RegisterItem( gitem_t *item );
+extern qboolean WP_ExtraWeaponAllowed( int weapon );
 
 static const char *const outcastMaps[] = {
 	"kejim_post", "kejim_base", "artus_mine", "artus_detention", "artus_topside", "valley", "yavin_temple", "yavin_trial",
@@ -66,12 +67,17 @@ qboolean G_OutcastArsenal( void )
 
 qboolean G_OutcastArsenalHas( int weapon )
 {
-	return (qboolean)( ( g_outcastArsenal->integer & ( 1 << weapon ) ) && G_OutcastMap() );
+	if ( weapon >= WP_E5_CARBINE && !WP_ExtraWeaponAllowed( weapon ) )
+	{
+		return qfalse;
+	}
+	return (qboolean)( ( g_outcastArsenal->integer & OUTCAST_ARSENAL_BIT( weapon ) ) && G_OutcastMap() );
 }
 
 static const int arsenal[] = {
 	WP_SABER, WP_BLASTER_PISTOL, WP_BLASTER, WP_DISRUPTOR, WP_BOWCASTER, WP_REPEATER, WP_DEMP2, WP_FLECHETTE,
 	WP_ROCKET_LAUNCHER, WP_CONCUSSION, WP_THERMAL, WP_TRIP_MINE, WP_DET_PACK,
+	WP_IMP_PISTOL, WP_DH17_PISTOL, WP_E5_CARBINE, WP_DC15S_CARBINE, WP_DC15A_RIFLE, WP_Z6_ROTARY,
 };
 
 // has to run before cgame starts, otherwise the models and sounds load in the middle of a fight

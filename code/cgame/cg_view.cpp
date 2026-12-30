@@ -1544,6 +1544,9 @@ static qboolean	CG_CalcFov( void ) {
 		}
 	}
 
+	CG_MoveGunPose();
+	fov_x = RAD2DEG( 2.0f * atanf( tanf( DEG2RAD( fov_x * 0.5f ) ) / CG_GunZoom() ) );
+
 //	g_fov = fov_x;
 	return ( CG_CalcFOVFromX( fov_x ) );
 }

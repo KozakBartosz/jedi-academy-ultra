@@ -293,6 +293,7 @@ void UI_Init( int apiVersion, uiimport_t *uiimport, qboolean inGameLoad )
 	Cvar_Set( "ui_outcast", outcastMap ? "1" : "0" );
 	Cvar_Set( "ui_story", "academy" );
 	ui.Cvar_Create( "g_outcastArsenal", "-1", CVAR_ARCHIVE|CVAR_SAVEGAME|CVAR_NORESTART );	// see g_main.cpp
+	ui.Cvar_Create( "g_extraWeapons", "1", CVAR_ARCHIVE );
 
 	ui.Cvar_Create( "g_char_model",			"jedi_tf",	CVAR_ARCHIVE|CVAR_SAVEGAME|CVAR_NORESTART );
 	ui.Cvar_Create( "g_char_skin_head",		"head_a1",	CVAR_ARCHIVE|CVAR_SAVEGAME|CVAR_NORESTART );

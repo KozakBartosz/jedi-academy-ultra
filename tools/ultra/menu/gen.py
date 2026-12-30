@@ -1,5 +1,5 @@
 """Makes zZz_ultra_menu.pk3 from the menus in the game folder: the main menu with a map behind it, the other menus in light blue,
-and the tabs Ultra, Light & Materials, Gameplay and Combat.
+and the tabs Ultra, Light & Materials, Gameplay, Combat and Guns.
 
 gen.py            -> build/ultra/zZz_ultra_menu.pk3
 gen.py test [n]   -> build/ultra/test.pk3, opens straight on tab number n (from 0)
@@ -80,7 +80,24 @@ COMBAT=[
 ("Saber Locks:","How often lightsabers lock in a duel.","m","g_saberLockRandomNess",'{ "Often" 0 "Normal" 2 "Rare" 8 }'),
 ("Force Recharge:","How fast the Force comes back.","m","g_forceRegenTime",'{ "Slow" 200 "Normal" 100 "Fast" 50 "Very Fast" 20 }'),
 ("Dark Side Saber:","Your lightsaber turns red when you join the dark side.","m","g_saberDarkSideSaberColor",OFF)]
-TABS=[("ultra","Ultra","Configure reflections, shadows and picture effects.",ROWS),("materials","Light & Materials","Configure light, glow and the depth and shine of walls and objects.",MATERIAL),("gameplay","Gameplay","Configure the camera and the way the game plays.",GAME),("combat","Combat","Configure blocking, combat keys and lightsabers.",COMBAT)]
+GUNS=[
+("Right Button:","Aim: brings the gun closer to the middle and zooms in a little, the second fire is on the special attack key. Original: second fire.","m","g_gunAim",'{ "Original" 0 "Aim" 1 }'),
+("Second Fire, Reload:","Key for the second fire. With rifles, pistols and the bowcaster a tap reloads and holding it switches the kind of shots.","b","+saber_special",""),
+("Aiming Zoom:","How much closer everything looks while you aim. 1 is no zoom.","s","cg_gunAimZoom","1.5 1 2.5"),
+("Speed While Aiming:","How fast you move while you aim a gun.","m","g_gunAimWalk",'{ "Run" 0 "Walk" 1 }'),
+("Spread Without Aim:","How much further from the crosshair shots can land when you do not aim. Pistols get half of it. Zero is the original.","s","g_gunHipSpread","2.2 0 5"),
+("Pistol Shooting:","Quick Clicks: every click fires, on both pistols. Original: slower, and both have the charged shot.","m","g_pistolClickTime",'{ "Original" 0 "Quick Clicks" 140 }'),
+("Rifle Shooting:","Quick Clicks: every click fires. Original: a fixed speed.","m","g_rifleClickTime",'{ "Original" 0 "Quick Clicks" 200 }'),
+("Rifle Fire Mode:","Single shots or automatic fire. In the game hold the special attack key to change it.","m","g_rifleAuto",'{ "Single" 0 "Automatic" 1 }'),
+("Rifle Magazine:","Shots before a reload. Off: rifles never need one, as in the original.","m","g_rifleMagazine",'{ @MENUS_OFF 0 "20 Shots" 20 "30 Shots" 30 "50 Shots" 50 }'),
+("Pistol Magazine:","Shots before a reload. A charged shot uses up to five. Off: never a reload, as in the original.","m","g_pistolMagazine",'{ @MENUS_OFF 0 "10 Shots" 10 "15 Shots" 15 "20 Shots" 20 }'),
+("Bowcaster Magazine:","Bolts before a reload. A charged shot uses up to five. Off: never a reload, as in the original.","m","g_bowcasterMagazine",'{ @MENUS_OFF 0 "5 Bolts" 5 "10 Bolts" 10 "15 Bolts" 15 }'),
+("Extra Weapons:","More pistols, carbines and clone guns, to pick before a mission or always with you. Press the number of a weapon again to switch. Works from the next map.","m","g_extraWeapons",'{ @MENUS_OFF 0 "Pick Them" 1 "All of Them" 2 }'),
+("Gun Size:","How close to your eyes guns are when you look through the eyes. 1 is the original.","s","cg_gunClose","1.4 1 2"),
+("Gun to the Side:","How far from the middle of the screen the gun rests until you aim. Zero keeps it in the middle.","s","cg_gunAside","1 0 3"),
+("Gun Tilt:","How much the gun turns to the side while you crouch or slide. Zero is the original.","s","cg_gunTilt","1 0 2"),
+("Hands on Guns:","Your hands hold the guns that have new models when you look through the eyes.","m","cg_gunHands",OFF)]
+TABS=[("ultra","Ultra","Configure reflections, shadows and picture effects.",ROWS),("materials","Light & Materials","Configure light, glow and the depth and shine of walls and objects.",MATERIAL),("gameplay","Gameplay","Configure the camera and the way the game plays.",GAME),("combat","Combat","Configure blocking, combat keys and lightsabers.",COMBAT),("guns","Guns","Configure aiming, fire modes and how guns look in your hands.",GUNS)]
 def items(GLOW,tab,ROWS):
     STEP=min(16,222//len(ROWS))  # the panel is 225 high
     o="//----------------------------------------------------------------------------------------------\n//\t"+tab.upper()+"\n//----------------------------------------------------------------------------------------------\n"
@@ -169,6 +186,10 @@ for f,last,y,warn in (("ingamesetup","cheatsmenubutton",374,1),("setup","jkenhan
         btn=re.sub(r"^([ \t]*)setitemcolor(\s+)"+tab+r"menubutton forecolor.*$",lambda m:"\n".join(f"{m[1]}setitemcolor{m[2]}{n} forecolor 1 .682 0 1 ;" for n in oth)+f"\n{m[1]}setitemcolor{m[2]}{tab}menubutton forecolor 1 1 1 1 ;",btn,flags=re.M)
         btns.append(btn)
     a,b=block(s,last); s=s[:b]+"".join("\n\n\t\t"+x for x in btns)+s[b:]
+    # all buttons of the column closer together, so the last one stays above BACK and EXIT
+    ys=sorted({int(v) for v in re.findall(r"\b80 (\d{3}) 1[78]0 24\b",s)}); row={v:185+20*i for i,v in enumerate(ys)}
+    s=re.sub(r"\b80 (\d{3})(?= 1[78]0 24\b)",lambda m:f"80 {row[int(m[1])]}",s)
+    s=re.sub(r"\b40 (\d{3})(?= 220 26\b)",lambda m:f"40 {row[int(m[1])+1]-1}",s)
     if TEST: btn=btns[int(sys.argv[2]) if len(sys.argv)>2 else 0]
     m=re.search(r"^//-+\n//\s*JKENHANCED\s*\n",s,re.M)
     s=s[:m.start()]+"".join(items('button_glow' if f=='ingamesetup' else 'highlight15',t[0],t[3]) for t in TABS)+s[m.start():]
@@ -244,6 +265,54 @@ def story_menu(main):
     return m+"\t}\n"
 # name in the weapon menu of Academy, number in the game (weapons.h)
 WEAPONS=(("saber",1),("bpistol",2),("brifle",3),("disruptor",4),("bowcaster",5),("repeater",6),("demp",7),("flechette",8),("rocket",9),("thermal",10),("tripmine",11),("detpack",12),("concussion",13))
+# weapons the menu of Academy does not have: name, number, ammo index and amount, column, icon, what the game says about it
+EXTRA=(("imp",34,2,300,28,"w_icon_imp_pistol","Imperial pistol. The sidearm of Imperial officers: a light blaster that fires one exact shot at a time."),
+    ("dh17",35,2,300,137,"w_icon_dh-17","DH-17 blaster pistol. Rebel troops carried it on their ships. It hits like the Imperial pistol."),
+    ("e5",30,2,300,224,"w_icon_droid_blaster","E-5 blaster carbine. The gun of the battle droids of the Clone Wars. Fires fast, but not very exact."),
+    ("dc15s",31,2,300,312,"w_icon_dc15s","DC-15S blaster carbine. The short gun of the clone troopers, good at a small distance."),
+    ("dc15a",32,2,300,400,"w_icon_dc15a","DC-15A blaster rifle. The long rifle of the clone troopers, for exact shots at a long distance."),
+    ("z6",33,2,300,506,"w_icon_repeater","Z-6 rotary cannon. Heavy clone troopers used it against whole groups. It eats ammunition very fast."))
+def extra_weapons(s):
+    """A third row in the weapon choice of Academy. The big picture and the text below move down to make place."""
+    head="\t\titemDef\n\t\t{\n"; o=""
+    test='\t\t\tcvarTest\t\tg_extraWeapons\n\t\t\thideCvar\t\t{ "0" }\n'
+    def picture(name,rect,bg,color,seen): return head+f'\t\t\tname\t\t\t{name}\n\t\t\tgroup\t\t\tnormal_icon\n\t\t\tstyle\t\t\tWINDOW_STYLE_SHADER\n\t\t\trect\t\t\t{rect}\n\t\t\tbackground\t\t"{bg}"\n\t\t\tforecolor\t\t{color}\n\t\t\tvisible\t\t\t{seen}\n\t\t\tdecoration\n{test}\t\t}}\n\n'
+    for n,wp,ammo,amount,x,icon,desc in EXTRA:
+        icon="gfx/hud/"+icon
+        o+=picture(n+"_hex_background",f"{x-1} 184 88 120","gfx/menus/hex_pattern_gray","0 .5 0 1",1)
+        o+=picture(n+"_icon",f"{x-2} 174 80 80",icon+"_na","1 1 1 1",1)+picture(n+"_icon_lit",f"{x-2} 174 80 80",icon,"1 1 1 1",0)
+        o+=head+f'''			name			{n}_button
+			group			weapon_button
+			type			ITEM_TYPE_BUTTON
+			rect			{x} 184 79 64
+			forecolor		1 1 1 1
+			desctext		@MENUS_CLICKSELECT
+			visible			1
+{test}			mouseEnter
+			{{
+				hide		{n}_icon
+				show		{n}_icon_lit
+				show		weapon_icon
+				setitembackground	weapon_icon	"{icon}_na"
+				show		weapon_desc
+				setitemtext	weapon_desc	"{desc}"
+			}}
+			mouseExit
+			{{
+				show		{n}_icon
+				hide		{n}_icon_lit
+			}}
+			action
+			{{
+				uiScript	"addweaponselection" "{wp}" "{ammo}" "{amount}" "{n}_icon" "{n}_icon_lit" "{n}_hex_background" "sound/weapons/blaster/select.wav"
+			}}
+		}}
+
+'''
+    for name,old,new in (("weapon_icon","20 200 128 128","20 247 110 110"),("weapon_desc","130 187 490 175","130 254 490 102")):
+        a,b=block(s,name); t=s[a:b]; assert old in t,name; s=s[:a]+t.replace(old,new)+s[b:]
+    a,_=block(s,"setup_background")   # first, so that the window with instructions covers the row
+    return s[:a]+o.replace("\n","\r\n").lstrip()+"\t\t"+s[a:]
 def outcast_weapons(s):
     """What to start Jedi Outcast with. Made from the weapon choice of Academy, but any number can be on, the lightsaber too.
     The game keeps the choice in g_outcastArsenal, ui_outcast_weapon<number> only say which pictures are lit."""
@@ -312,8 +381,9 @@ def outcast_weapons(s):
 			decoration
 ''')
     o+="\t\t"+old("button_glow")+"\n\n"
-    for name,n in WEAPONS:
+    for name,n in WEAPONS+tuple(e[:2] for e in EXTRA):
         hexagon,icon,lit,but=(old(name+e) for e in ("_hex_background","_icon","_icon_lit","_button"))
+        desc=re.search(r'setitemtext\s+weapon_desc\s+(@\w+|"[^"]+")',but)[1]
         off,on=(f'\t\t\tcvarTest\t\tui_outcast_weapon{n}\n\t\t\tshowCvar\t\t{{ "{v}" }}\n' for v in (0,1))
         o+=picture(name+"_hex_off",get(hexagon,"rect"),get(hexagon,"background"),".25 .32 .36 1",off)
         o+=picture(name+"_hex_on",get(hexagon,"rect"),get(hexagon,"background"),"1 .84 .04 1",on)
@@ -327,7 +397,7 @@ def outcast_weapons(s):
 				show		weapon_icon
 				setitembackground	weapon_icon	{get(icon,"background")}
 				show		weapon_desc
-				setitemtext	weapon_desc	{re.search("@SP_INGAME_[A-Z0-9_]+",but)[0]}
+				setitemtext	weapon_desc	{desc}
 			}}
 			action
 			{{
@@ -418,6 +488,7 @@ def blue_menus():
     k="ui/character.menu"; r[k],n=re.subn(rb"setcvar\s+saber_menu\s+0\b",b'uiScript "newgamesaber"',r[k]); assert n==1
     def kinds(m): return m[1]+{b'"0"':b'"0" "3"',b'"2"':b'"2" "3"'}.get(m[2],m[2])+m[3]
     k="ui/saber.menu"; r[k],n=re.subn(rb'(?i)(cvarTest\s+saber_menu\s+(?:show|hide)Cvar\s*\{\s*)([^}]*?)(\s*\})',kinds,r[k]); assert n==13,n
+    k="ui/ingamewpnselect.menu"; r[k]=extra_weapons(r[k].decode("latin1")).encode("latin1")
     r|=kyle(read)
     # the gauges in the corners of the game
     r["ui/hud.menu"]=blue_theme.hud_menu(read("ui/hud.menu").decode("latin1")).encode("latin1")

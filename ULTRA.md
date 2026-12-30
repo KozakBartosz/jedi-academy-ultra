@@ -22,7 +22,7 @@ The repo holds only code and scripts. The game is not here, you need your own co
 
 **Camera** (the Gameplay tab): over-the-shoulder view, field of view, distance, switching shoulders.
 
-**Combat** (the Combat tab)
+**Combat** (the Combat and Guns tabs)
 - manual saber block on the right mouse button, best just before the hit,
 - a perfect block also reaches for shots that would fly past (`g_saberBlockReach`); with a normal one the saber and the body turn towards the shot or the enemy's blade,
 - a shot stopped without a perfect block costs Force: 8, 7 or 6 points by Saber Defense level, and the Force does not come back for half a second (`g_saberBlockForce`, 0 = free); without the Force the block stops only what hits the blade itself, shots and sabers alike (`g_saberBlockEmpty`, % of the rest that is still stopped); a perfect block gives 5 points and a dodged attack 3 (`g_saberBlockReward`, `g_dodgeReward`),
@@ -50,7 +50,14 @@ The repo holds only code and scripts. The game is not here, you need your own co
 - saber throw with a wind-up: the saber leaves the hand after 300 ms, blocking before that cancels the throw (`g_saberThrowWindup`, 0 = as in the original),
 - a double-bladed saber can be thrown too (`g_saberThrowStaff`),
 - a kick with any weapon, and a separate key for the special attack,
-- a pistol in the left hand on its own key (T): works with every saber and style, draws and holsters itself.
+- a pistol in the left hand on its own key (T): works with every saber and style, draws and holsters itself,
+- the pistols of the player fire with every click, at most once in 140 ms; holding the button fires at the old speed, and only the Bryar keeps the charged shot (`g_pistolClickTime`, 0 = as in the original),
+- with a gun in the hand the right button aims: the gun comes closer to the middle and the view zooms in a little (`cg_gunAimZoom`), but you only walk (`g_gunAimWalk`). Without aiming shots spread more (`g_gunHipSpread`, degrees on top of the usual spread, half for pistols; not for the flechette, the rocket launcher and the concussion rifle). The second fire is on the special attack key (R). The disruptor keeps its scope and explosives keep their second throw on the right button (`g_gunAim`, 0 = the original buttons),
+- rifles (E-11, E-5, DC-15S, DC-15A) fire with every click, at most once in 200 ms (`g_rifleClickTime`, 0 = off), and have a magazine of 30 shots (`g_rifleMagazine`, 0 = no reloading; `g_reloadTime`). A tap of the special attack key reloads, an empty magazine reloads by itself, holding the key switches between single shots and automatic fire (`g_rifleAuto`). Both modes use one unit of ammo for a shot, hit equally hard and have the same spread (`g_rifleSpread`). The code is in `code/game/bg_playerguns.cpp`,
+- pistols and the bowcaster have magazines and use the special attack key in the same way (`g_pistolMagazine`, 15 shots; `g_bowcasterMagazine`, 10 bolts; 0 = no reloading). Holding the key switches the pistol of Kyle between normal and charged shots (`g_pistolCharged`) and the bowcaster between normal and bouncing ones (`g_bowcasterBounce`), and the left button fires them. A charged shot uses up to 5 shots of the magazine,
+- the HUD shows the magazine, the rest of the ammo to the right of it, both in shots, and what the gun fires: one stroke for single shots, three for automatic fire, a thick one for charged shots, a bolt jumping off the floor for bouncing ones,
+- extra weapons: the Bryar always comes with the pistol, and the weapon choice before a mission has a third row with the Imperial pistol, DH-17, E-5, DC-15S, DC-15A and Z-6. The number key pressed again goes through the pistols, the carbines or the heavy guns (`g_extraWeapons`, 0 = original weapons only, 2 = you always have them all). The Imperial pistol and the DH-17 need `zZz_ultra_weapons.pk3`,
+- through the eyes the guns are closer and larger (`cg_gunClose`, 1 = as in the original) and rest a little to the side until the player aims (`cg_gunAside`, 0 = always in the middle). While crouching and sliding they point lower and turn to the left (`cg_gunTilt`, 0 = off). The hands of the character hold the guns that have our own models: DL-44, Bryar and E-11 (`cg_gunHands`, 0 = as in the original; the places are in `viewGrips` in `code/cgame/cg_weapons.cpp`).
 
 **Path of Jedi, the skill tree** (the Combat tab, `g_skillTree`, 1 = on, the default; 0 = the original Force powers)
 - the player starts with 3 points and gets 2 for each finished mission; an older save gets the points for the missions it has behind it. One rank in a skill opens the skills connected to it. The design is in `docs/path-of-jedi.html`,
@@ -86,6 +93,10 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `tools/ultra/textures/textures.py` | picks HD textures from the Texture Overhaul where there is no PBR |
 | `tools/ultra/textures/pbr.py` | uses an AI model to compute normal and roughness maps for textures without PBR |
 | `tools/ultra/textures/outcast.py` | makes HD textures with PBR maps for the Outcast maps, with the materials of Academy where the pattern is the same |
+| `tools/ultra/textures/weapons.py` | brings the original weapon models back in place of the ones from the Ultimate Weapons mod, with sharper textures and PBR maps, and puts in detailed models of the Bryar, the DL-44 and the E-11 (authors and licences at the top of the file) |
+| `tools/ultra/textures/gltf.py` | turns a glTF model into the formats of the game (.md3, .glm) |
+| `tools/ultra/textures/guns.py` | model work for weapons.py: pistols from the ground turned into the hand, a painted picture for the DC-15S, icons |
+| `tools/ultra/textures/upscale.py` | enlarges a picture with an AI model, for weapons.py |
 | `tools/ultra/outcast/probes.py` | picks the places where the Outcast maps take their reflections from |
 | `tools/ultra/textures/ground.py` | parallax for the leafy ground on Yavin (its height has the wrong scale in the PBR pack) |
 | `tools/ultra/launcher` | a small program that starts the game and picks the external monitor |
@@ -109,6 +120,7 @@ python3 tools/ultra/textures/textures.py ~/Downloads/JKA_Tex_Overhaul_0.3.pk3.zi
 python3 tools/ultra/textures/pbr.py     # maps for textures without PBR, after textures.py, about 5 min; pip install torch torchvision spandrel packaging
 python3 tools/ultra/outcast/probes.py   # reflections on the Outcast maps, after build_pack.py, about 2 min
 python3 tools/ultra/textures/outcast.py # HD textures for Outcast, after the ones above; the first run takes a few hours, --minutes=60 does a part
+python3 tools/ultra/textures/weapons.py # original weapons in HD, after textures.py and build_pack.py, about 20 min the first time
 python3 tools/ultra/textures/ground.py  # leafy ground, only after a change to ground.py
 ```
 

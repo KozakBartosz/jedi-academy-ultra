@@ -39,6 +39,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_local.h"
 #include "bg_wallmove.h"
 #include "bg_crouchslide.h"
+#include "bg_playerguns.h"
 #include "g_local.h"
 #include "g_functions.h"
 #include "anims.h"
@@ -13795,6 +13796,7 @@ static void PM_Weapon( void )
 	{
 		return;
 	}
+	PM_PlayerGunClicks();
 
 	// make weapon function
 	if ( pm->ps->weaponTime > 0 ) {
@@ -13844,6 +13846,8 @@ static void PM_Weapon( void )
 			{
 			case WP_BRYAR_PISTOL:
 			case WP_BLASTER_PISTOL:
+			case WP_IMP_PISTOL:
+			case WP_DH17_PISTOL:
 				if ( pm->gent
 					&& pm->gent->weaponModel[1] > 0 )
 				{//dual pistols
@@ -14022,6 +14026,8 @@ static void PM_Weapon( void )
 	*/
 			case WP_BRYAR_PISTOL://1-handed
 			case WP_BLASTER_PISTOL://1-handed
+			case WP_IMP_PISTOL://1-handed
+			case WP_DH17_PISTOL://1-handed
 				if ( pm->gent && pm->gent->weaponModel[1] > 0 )
 				{//dual pistols
 					PM_SetAnim(pm,SETANIM_TORSO,BOTH_GUNSIT1,SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_RESTART|SETANIM_FLAG_HOLD);
@@ -14321,6 +14327,8 @@ static void PM_Weapon( void )
 		}
 	}
 
+	PM_PlayerGunFired( pm->ps, amount );
+
 	if ( pm->gent && pm->gent->client && pm->gent->client->fireDelay > 0 )
 	{//FIXME: this is going to fire off one frame before you expect, actually
 		// Clear these out since we're not actually firing yet
@@ -14377,7 +14385,7 @@ static void PM_Weapon( void )
 			return;
 		}
 		PM_AddEvent( EV_FIRE_WEAPON );
-		addTime = weaponData[pm->ps->weapon].fireTime;
+		addTime = PM_PlayerGunFireTime( pm->ps, weaponData[pm->ps->weapon].fireTime );
 
 		switch( pm->ps->weapon)
 		{

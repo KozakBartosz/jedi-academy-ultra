@@ -1706,7 +1706,7 @@ void ClientTimerActions( gentity_t *ent, int msec ) {
 	{
 		client->timeResidual -= 1000;
 
-		if ( ent->s.weapon != WP_NONE )
+		if ( ent->s.weapon != WP_NONE && ent->s.weapon < WP_SAVED_STATS )
 		{
 			ent->client->sess.missionStats.weaponUsed[ent->s.weapon]++;
 		}
@@ -5646,6 +5646,12 @@ void ClientThink( int clientNum, usercmd_t *ucmd ) {
 	usercmd_t sav_ucmd = {0};
 
 	ent = g_entities + clientNum;
+
+	if ( ent->s.number == 0 )
+	{
+		extern void WP_ExtraWeaponsUpdate( gentity_t *self );
+		WP_ExtraWeaponsUpdate( ent );
+	}
 
 	if ( ent->s.number<MAX_CLIENTS )
 	{

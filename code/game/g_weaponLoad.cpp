@@ -168,6 +168,9 @@ qboolean playerUsableWeapons[WP_NUM_WEAPONS] =
 	qtrue,//WP_DC15A_RIFLE,
 	qtrue,//WP_Z6_ROTARY,
 
+	qtrue,//WP_IMP_PISTOL,
+	qtrue,//WP_DH17_PISTOL,
+
 	//# #eol
 	//WP_NUM_WEAPONS
 };
@@ -283,6 +286,8 @@ const int defaultDamage[] = {
 	BLASTER_DAMAGE,				// WP_DC15S_CARBINE,
 	BRYAR_PISTOL_DAMAGE,		// WP_DC15A_RIFLE,
 	REPEATER_DAMAGE,			// WP_Z6_ROTARY,
+	BRYAR_PISTOL_DAMAGE,		// WP_IMP_PISTOL,
+	BRYAR_PISTOL_DAMAGE,		// WP_DH17_PISTOL,
 };
 
 const int defaultAltDamage[] = {
@@ -326,6 +331,8 @@ const int defaultAltDamage[] = {
 	BLASTER_DAMAGE,			// WP_DC15S_CARBINE,
 	0,						// WP_DC15A_RIFLE,
 	0,						// WP_Z6_ROTARY,
+	0,						// WP_IMP_PISTOL,
+	0,						// WP_DH17_PISTOL,
 };
 
 const int defaultSplashDamage[] = {
@@ -369,6 +376,8 @@ const int defaultSplashDamage[] = {
 	0,								// WP_DC15S_CARBINE,
 	0,								// WP_DC15A_RIFLE,
 	0,								// WP_Z6_ROTARY,
+	0,								// WP_IMP_PISTOL,
+	0,								// WP_DH17_PISTOL,
 };
 
 const float defaultSplashRadius[] = {
@@ -412,6 +421,8 @@ const float defaultSplashRadius[] = {
 	0.0f,							// WP_DC15S_CARBINE,
 	0.0f,							// WP_DC15A_RIFLE,
 	0.0f,							// WP_Z6_ROTARY,
+	0.0f,							// WP_IMP_PISTOL,
+	0.0f,							// WP_DH17_PISTOL,
 };
 
 const int defaultAltSplashDamage[] = {
@@ -455,6 +466,8 @@ const int defaultAltSplashDamage[] = {
 	0,								// WP_DC15S_CARBINE,
 	0,								// WP_DC15A_RIFLE,
 	0,								// WP_Z6_ROTARY,
+	0,								// WP_IMP_PISTOL,
+	0,								// WP_DH17_PISTOL,
 };
 
 const float defaultAltSplashRadius[] = {
@@ -498,6 +511,8 @@ const float defaultAltSplashRadius[] = {
 	0.0f,							// WP_DC15S_CARBINE,
 	0.0f,							// WP_DC15A_RIFLE,
 	0.0f,							// WP_Z6_ROTARY,
+	0.0f,							// WP_IMP_PISTOL,
+	0.0f,							// WP_DH17_PISTOL,
 };
 
 wpnParms_t WpnParms[] =
@@ -645,6 +660,10 @@ void WPN_WeaponType( const char **holdBuf)
 		weaponNum = WP_DC15A_RIFLE;
 	else if (!Q_stricmp(tokenStr,"WP_Z6_ROTARY"))
 		weaponNum = WP_Z6_ROTARY;
+	else if (!Q_stricmp(tokenStr,"WP_IMP_PISTOL"))
+		weaponNum = WP_IMP_PISTOL;
+	else if (!Q_stricmp(tokenStr,"WP_DH17_PISTOL"))
+		weaponNum = WP_DH17_PISTOL;
 	else
 	{
 		weaponNum = 0;
@@ -1638,6 +1657,58 @@ static void WP_ParseParms(const char *buffer)
 
 }
 
+// Not in the weapons.dat of the game. Read first, so weapons.dat can change them.
+// The models for the hand come from zZz_ultra_weapons.pk3 (weapons.py), without it these two do not appear.
+// The Imperial one is quick and weak, the DH-17 is in the middle and keeps firing while the button is held.
+static const char extraWeapons[] = R"(
+{
+weapontype WP_IMP_PISTOL
+weaponclass weapon_imp_pistol
+weaponmodel models/weapons2/imp_pistol/pistol_held.md3
+worldmodel models/weapons2/imp_pistol/pistol_w.glm
+weaponIcon gfx/hud/w_icon_imp_pistol
+missileFuncName blaster_func
+altmissileFuncName blaster_func
+ammotype 2
+ammolowcount 15
+energypershot 1
+firetime 220
+range 8192
+altenergypershot 1
+altfiretime 220
+altrange 8192
+damage 10
+altdamage 10
+muzzleEffect blaster/muzzle_flash
+altmuzzleEffect blaster/muzzle_flash
+selectSound sound/weapons/bryar/select.wav
+selectforce fffx/weapons/bryar/select
+}
+{
+weapontype WP_DH17_PISTOL
+weaponclass weapon_dh17
+weaponmodel models/weapons2/dh-17/dh-17_held.md3
+worldmodel models/weapons2/dh-17/dh-17_w.glm
+weaponIcon gfx/hud/w_icon_dh-17
+missileFuncName blaster_func
+altmissileFuncName blaster_func
+ammotype 2
+ammolowcount 15
+energypershot 1
+firetime 280
+range 8192
+altenergypershot 1
+altfiretime 280
+altrange 8192
+damage 14
+altdamage 14
+muzzleEffect blaster/muzzle_flash
+altmuzzleEffect blaster/muzzle_flash
+selectSound sound/weapons/blaster/select.wav
+selectforce fffx/weapons/blaster/select
+}
+)";
+
 //--------------------------------------------
 void WP_LoadWeaponParms (void)
 {
@@ -1665,6 +1736,7 @@ void WP_LoadWeaponParms (void)
 		weaponData[i].altSplashRadius = defaultAltSplashRadius[i];
 	}
 
+	WP_ParseParms(extraWeapons);
 	WP_ParseParms(buffer);
 
 	gi.FS_FreeFile( buffer );	//let go of the buffer

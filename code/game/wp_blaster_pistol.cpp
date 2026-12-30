@@ -24,6 +24,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "b_local.h"
 #include "wp_saber.h"
 #include "w_local.h"
+#include "bg_playerguns.h"
+#include "g_skilltree.h"
 
 
 //---------------
@@ -44,6 +46,17 @@ void WP_FireBryarPistol( gentity_t *ent, qboolean alt_fire )
 		|| ent->client->ps.forcePowerLevel[FP_SEE] < FORCE_LEVEL_2 )
 	{//force sight 2+ gives perfect aim
 		//FIXME: maybe force sight level 3 autoaims some?
+		const float	spread = PM_PlayerGunSpread( ent ) * G_SkillGunSpread( ent );	// the DC-15A
+
+		if ( spread > 0.0f )
+		{
+			vec3_t	angs;
+
+			vectoangles( forwardVec, angs );
+			angs[PITCH] += Q_flrand(-1.0f, 1.0f) * spread;
+			angs[YAW]	+= Q_flrand(-1.0f, 1.0f) * spread;
+			AngleVectors( angs, forwardVec, NULL, NULL );
+		}
 		if ( ent->NPC && ent->NPC->currentAim < 5 )
 		{
 			vec3_t	angs;
@@ -89,6 +102,11 @@ void WP_FireBryarPistol( gentity_t *ent, qboolean alt_fire )
 	{
 		missile->s.weapon = WP_DC15A_RIFLE;
 		damage = weaponData[WP_DC15A_RIFLE].damage;
+	}
+	else if ( ent->s.weapon == WP_IMP_PISTOL || ent->s.weapon == WP_DH17_PISTOL )
+	{
+		missile->s.weapon = ent->s.weapon;
+		damage = weaponData[ent->s.weapon].damage;
 	}
 	else if ( ent->s.weapon == WP_BLASTER_PISTOL
 		|| ent->s.weapon == WP_JAWA )

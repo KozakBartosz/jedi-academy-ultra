@@ -223,6 +223,8 @@ gentity_t *TossClientItems( gentity_t *self )
 				{
 				case WP_BRYAR_PISTOL:
 				case WP_BLASTER_PISTOL:
+				case WP_IMP_PISTOL:
+				case WP_DH17_PISTOL:
 					dropped->count = 20;
 					break;
 				case WP_BLASTER:

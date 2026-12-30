@@ -5999,6 +5999,8 @@ void PM_TorsoAnimation( void )
 				// ********************************************************
 
 				case WP_BRYAR_PISTOL:
+				case WP_IMP_PISTOL:
+				case WP_DH17_PISTOL:
 					//FIXME: if recently fired, hold the ready!
 					if ( pm->ps->weaponstate == WEAPON_CHARGING_ALT || weaponBusy )
 					{
@@ -6321,6 +6323,8 @@ void PM_TorsoAnimation( void )
 				// ********************************************************
 
 				case WP_BRYAR_PISTOL:
+				case WP_IMP_PISTOL:
+				case WP_DH17_PISTOL:
 					if ( pm->ps->weaponstate == WEAPON_CHARGING_ALT || weaponBusy )
 					{
 						PM_SetAnim(pm,SETANIM_TORSO,TORSO_WEAPONREADY2,SETANIM_FLAG_NORMAL);

@@ -1266,8 +1266,13 @@ static qboolean UI_NewGameSaberMenu( void )
 // "0" = only refresh the pictures, "5" = take or leave weapon 5, "5 only", "all", "none"
 static void UI_OutcastWeapon( const char *what )
 {
-	const int	everything = ( 1 << ( WP_CONCUSSION + 1 ) ) - ( 1 << WP_SABER );
 	const int	weapon = atoi( what );
+	const auto	inMenu = []( int wp ) { return ( wp >= WP_SABER && wp <= WP_CONCUSSION ) || wp >= WP_E5_CARBINE; };
+	int			everything = 0;
+	for ( int i = WP_SABER; i < WP_NUM_WEAPONS; i++ )
+	{
+		everything |= inMenu( i ) ? OUTCAST_ARSENAL_BIT( i ) : 0;
+	}
 	int			taken = Cvar_VariableIntegerValue( "g_outcastArsenal" ) & everything;
 
 	if ( !Q_stricmp( what, "all" ) )
@@ -1278,14 +1283,18 @@ static void UI_OutcastWeapon( const char *what )
 	{
 		taken = 0;
 	}
-	else if ( weapon >= WP_SABER && weapon <= WP_CONCUSSION )
+	else if ( weapon < WP_NUM_WEAPONS && inMenu( weapon ) )
 	{
-		taken = strstr( what, "only" ) ? ( 1 << weapon ) : ( taken ^ ( 1 << weapon ) );
+		taken = strstr( what, "only" ) ? OUTCAST_ARSENAL_BIT( weapon ) : ( taken ^ OUTCAST_ARSENAL_BIT( weapon ) );
 	}
 	Cvar_Set( "g_outcastArsenal", va( "%d", taken ) );
-	for ( int i = WP_SABER; i <= WP_CONCUSSION; i++ )
+	for ( int i = WP_SABER; i < WP_NUM_WEAPONS; i++ )
 	{
-		Cvar_Set( va( "ui_outcast_weapon%d", i ), ( taken & ( 1 << i ) ) ? "1" : "0" );
+		if ( inMenu( i ) )
+		{//an empty value hides the picture
+			const qboolean	off = (qboolean)( i >= WP_E5_CARBINE && !Cvar_VariableIntegerValue( "g_extraWeapons" ) );
+			Cvar_Set( va( "ui_outcast_weapon%d", i ), off ? "" : ( taken & OUTCAST_ARSENAL_BIT( i ) ) ? "1" : "0" );
+		}
 	}
 }
 

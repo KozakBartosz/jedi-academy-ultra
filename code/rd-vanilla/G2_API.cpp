@@ -2066,6 +2066,10 @@ char *G2API_GetSurfaceName(CGhoul2Info *ghlInfo, int surfNumber)
 		mdxmSurface_t		*surf = 0;
 		mdxmSurfHierarchy_t	*surfInfo = 0;
 
+		if (surfNumber < 0 || surfNumber >= ghlInfo->currentModel->mdxm->numSurfaces)
+		{//the caller may walk through the surfaces until the name is empty
+			return noSurface;
+		}
 
 		surf = (mdxmSurface_t *)G2_FindSurface(ghlInfo->currentModel, surfNumber, 0);
 		if (surf)

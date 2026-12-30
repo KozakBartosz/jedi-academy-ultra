@@ -25,6 +25,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "g_functions.h"
 #include "wp_saber.h"
 #include "w_local.h"
+#include "bg_playerguns.h"
 #include "g_skilltree.h"
 
 
@@ -139,8 +140,14 @@ void WP_FireBlaster( gentity_t *ent, qboolean alt_fire )
 	{//force sight 2+ gives perfect aim
 		//FIXME: maybe force sight level 3 autoaims some?
 		const float	skill = G_SkillGunSpread( ent );
+		const float	spread = PM_PlayerGunSpread( ent ) * skill;
 
-		if ( alt_fire )
+		if ( spread > 0.0f )
+		{
+			angs[PITCH] += Q_flrand(-1.0f, 1.0f) * spread;
+			angs[YAW]	+= Q_flrand(-1.0f, 1.0f) * spread;
+		}
+		else if ( alt_fire )
 		{
 			// add some slop to the alt-fire direction
 			angs[PITCH] += Q_flrand(-1.0f, 1.0f) * BLASTER_ALT_SPREAD * skill;

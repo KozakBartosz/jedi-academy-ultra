@@ -655,6 +655,11 @@ extern	vmCvar_t		cg_smoothPlayerPlatAccel;
 
 extern	vmCvar_t		cg_smoothCamera;
 extern	vmCvar_t		cg_speedTrail;
+extern	vmCvar_t		cg_gunHands;
+extern	vmCvar_t		cg_gunClose;
+extern	vmCvar_t		cg_gunAside;
+extern	vmCvar_t		cg_gunAimZoom;
+extern	vmCvar_t		cg_gunTilt;
 extern	vmCvar_t		cg_fovViewmodel;
 extern	vmCvar_t		cg_fovViewmodelAdjust;
 
@@ -850,6 +855,8 @@ void CG_RegisterItemSounds( int itemNum );
 void CG_FireWeapon( centity_t *cent, qboolean alt_fire );
 
 void CG_AddViewWeapon (playerState_t *ps);
+void CG_MoveGunPose( void );
+float CG_GunZoom( void );
 void CG_DrawWeaponSelect( void );
 
 void CG_OutOfAmmoChange( void );	// should this be in pmove?

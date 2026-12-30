@@ -24,6 +24,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cg_headers.h"
 
 #include "cg_media.h"
+#include "../game/bg_playerguns.h"
+#include "../game/bg_crouchslide.h"
 #include "FxScheduler.h"
 #include "../game/wp_saber.h"
 #include "../game/g_vehicles.h"
@@ -663,6 +665,8 @@ void CG_RegisterWeapon( int weaponNum ) {
 		break;
 			
 	case WP_E5_CARBINE:
+	case WP_IMP_PISTOL:
+	case WP_DH17_PISTOL:
 		cgs.effects.blasterShotEffect			= theFxScheduler.RegisterEffect( "blaster/shot" );
 		theFxScheduler.RegisterEffect( "blaster/NPCshot" );
 		cgs.effects.blasterWallImpactEffect		= theFxScheduler.RegisterEffect( "blaster/wall_impact" );
@@ -1315,6 +1319,240 @@ void CG_AnimateViewmodel( centity_t* cent, playerState_t *ps ) {
 
 /*
 ==============
+CG_AddViewHands
+
+The hands of the character on a gun seen through the eyes.
+They are a copy of the player's own model with everything but the arms switched off, so the gloves and sleeves always fit.
+The copy stands in the pose for the kind of gun and is moved so that its right hand closes on the grip. It hangs on the gun,
+not on the body, so it follows every kick and sway of the gun. The left hand gets to the front by itself, the pose puts it there.
+==============
+*/
+typedef struct
+{
+	int		weapon;
+	vec3_t	grip;		// where the gun of the world model has its zero point, x forward, y left, z up from the eyes
+	float	size;		// the gun in the view compared to the world model
+	int		pose;
+} viewGrip_t;
+
+// Only for guns with our own models. TORSO_WEAPONIDLE4 for two-handed ones: in the pose for rifles the left elbow is high and covers half of the view
+static const viewGrip_t viewGrips[] =
+{
+	{ WP_BRYAR_PISTOL,     { 8.1f, -4.3f, -6.5f },     0.79f,	BOTH_ATTACK2 },
+	{ WP_BLASTER_PISTOL,   { 9.6f, -4.4f, -7.7f },     0.85f,	BOTH_ATTACK2 },
+	{ WP_BLASTER,          { 11.2f, -4.8f, -8.2f },    1.0f,	TORSO_WEAPONIDLE4 },
+};
+
+// Draws a part of the gun twice as large and twice as far away. It looks the same, but the edge that cuts off everything
+// right in front of the eyes (r_znear) then takes away only half as much of the arms and the stock.
+static void CG_AddViewPart( refEntity_t ent )
+{
+	const float	far_ = 2.0f;
+
+	for ( int i = 0; i < 3; i++ )
+	{
+		ent.origin[i] = cg.refdef.vieworg[i] + ( ent.origin[i] - cg.refdef.vieworg[i] ) * far_;
+		VectorScale( ent.axis[i], far_, ent.axis[i] );
+	}
+	ent.nonNormalizedAxes = qtrue;
+	cgi_R_AddRefEntityToScene( &ent );
+}
+
+static CGhoul2Info_v	viewHands;
+static int				viewHandsWeapon, viewHandsModel, viewHandsSkin;
+
+void CG_FreeViewHands( void )
+{
+	if ( gi.G2API_HaveWeGhoul2Models( viewHands ) )
+	{
+		gi.G2API_CleanGhoul2Models( viewHands );
+	}
+	viewHandsWeapon = WP_NONE;
+}
+
+static qboolean CG_MakeViewHands( gentity_t *gent, const viewGrip_t *grip )
+{
+	CGhoul2Info	*from = &gent->ghoul2[gent->playerModel];
+
+	if ( viewHandsWeapon == grip->weapon && viewHandsModel == from->mModelindex && viewHandsSkin == from->mCustomSkin
+		&& gi.G2API_HaveWeGhoul2Models( viewHands ) )
+	{
+		return qtrue;
+	}
+	CG_FreeViewHands();
+	gi.G2API_CopyGhoul2Instance( gent->ghoul2, viewHands, -1 );
+	for ( int i = viewHands.size() - 1; i > gent->playerModel; i-- )
+	{//the guns of the world model
+		gi.G2API_RemoveGhoul2Model( viewHands, i );
+	}
+	if ( viewHands.size() <= gent->playerModel )
+	{
+		return qfalse;
+	}
+
+	CGhoul2Info	*arms = &viewHands[gent->playerModel];
+	for ( int i = 0; ; i++ )
+	{
+		const char		*name = gi.G2API_GetSurfaceName( arms, i );
+		const qboolean	right = (qboolean)( !Q_stricmpn( name, "r_arm", 5 ) || !Q_stricmpn( name, "r_hand", 6 ) );
+		const qboolean	left = (qboolean)( !Q_stricmpn( name, "l_arm", 5 ) || !Q_stricmpn( name, "l_hand", 6 ) );
+
+		if ( !name[0] )
+		{
+			break;
+		}
+		if ( name[0] != '*' && !right && !( left && grip->pose == TORSO_WEAPONIDLE4 ) )
+		{
+			gi.G2API_SetSurfaceOnOff( arms, name, 0x2 );//G2SURFACEFLAG_OFF, the ones below it stay
+		}
+	}
+
+	const animation_t	*pose = &level.knownAnimFileSets[gent->client->clientInfo.animFileIndex].animations[grip->pose];
+	for ( boneInfo_t &bone : arms->mBlist )
+	{//what the arms were doing at this moment, such as drawing the gun, would stay for good
+		bone.flags = 0;
+	}
+	const int			bones[] = { gent->rootBone, gent->lowerLumbarBone };
+	for ( const int bone : bones )
+	{
+		if ( bone >= 0 )
+		{
+			gi.G2API_SetBoneAnimIndex( arms, bone, pose->firstFrame, pose->firstFrame + 1, BONE_ANIM_OVERRIDE_FREEZE, 1.0f, cg.time, pose->firstFrame, 0 );
+		}
+	}
+	viewHandsWeapon = grip->weapon;
+	viewHandsModel = from->mModelindex;
+	viewHandsSkin = from->mCustomSkin;
+	return qtrue;
+}
+
+static void CG_AddViewHands( gentity_t *gent, const refEntity_t *gun, const weaponInfo_t *weapon )
+{
+	const viewGrip_t	*grip = NULL;
+
+	for ( const viewGrip_t &g : viewGrips )
+	{
+		if ( g.weapon == gent->s.weapon )
+		{
+			grip = &g;
+		}
+	}
+	if ( !grip || !cg_gunHands.integer || gent->playerModel < 0 || gent->handRBolt < 0 || !gent->ghoul2.IsValid()
+		|| gent->ghoul2.size() <= gent->playerModel || !CG_MakeViewHands( gent, grip ) )
+	{
+		return;
+	}
+
+	orientation_t	tag;		// where the gun lies in the view while nothing moves it
+	mdxaBone_t		hand;		// the columns are the axes of the gun in the hand (its barrel points to -y) and its place
+	vec3_t			view[3], from;
+	refEntity_t		ent;
+
+	cgi_R_LerpTag( &tag, weapon->handsModel, 0, 0, 1.0f, "tag_weapon" );
+	gi.G2API_GetBoltMatrix( viewHands, gent->playerModel, gent->handRBolt, &hand, vec3_origin, vec3_origin, cg.time, NULL, vec3_origin );
+
+	memset( &ent, 0, sizeof( ent ) );
+	VectorSubtract( grip->grip, tag.origin, from );
+	VectorCopy( gun->origin, ent.origin );
+	for ( int i = 0; i < 3; i++ )
+	{//forward, left and up of the view the way the gun turns them now
+		VectorClear( view[i] );
+		for ( int j = 0; j < 3; j++ )
+		{
+			VectorMA( view[i], tag.axis[j][i], gun->axis[j], view[i] );
+		}
+	}
+	for ( int i = 0; i < 3; i++ )
+	{
+		VectorMA( ent.origin, from[i], view[i], ent.origin );
+		VectorScale( view[0], -hand.matrix[i][1] * grip->size, ent.axis[i] );
+		VectorMA( ent.axis[i], hand.matrix[i][0] * grip->size, view[1], ent.axis[i] );
+		VectorMA( ent.axis[i], hand.matrix[i][2] * grip->size, view[2], ent.axis[i] );
+	}
+	for ( int i = 0; i < 3; i++ )
+	{
+		VectorMA( ent.origin, -hand.matrix[i][3], ent.axis[i], ent.origin );
+	}
+	ent.ghoul2 = &viewHands;
+	ent.radius = 200;
+	ent.renderfx = gun->renderfx;
+	memcpy( ent.shaderRGBA, gent->client->renderInfo.customRGBA, sizeof( ent.shaderRGBA ) );
+	CG_AddViewPart( ent );
+}
+
+// All of them from 0 to 1, moved once a frame
+static float	gunAim, gunLow;
+
+void CG_MoveGunPose( void )
+{
+	const playerState_t	*ps = &cg.snap->ps;
+	const float			step = cg.frametime / 160.0f;
+	const qboolean		low = (qboolean)( ( ps->pm_flags & PMF_DUCKED ) || PM_CrouchSlideActive( ps ) );
+
+	gunAim = Com_Clamp( 0.0f, 1.0f, gunAim + ( PM_PlayerGunAims() ? step : -step ) );
+	gunLow = Com_Clamp( 0.0f, 1.0f, gunLow + ( low ? step : -step ) );
+}
+
+static float CG_Smooth( float part )
+{
+	return part * part * ( 3.0f - 2.0f * part );
+}
+
+// How much closer everything looks now
+float CG_GunZoom( void )
+{
+	return cg.zoomMode ? 1.0f : 1.0f + Q_max( 0.0f, cg_gunAimZoom.value - 1.0f ) * CG_Smooth( gunAim );
+}
+
+// Turns the gun around its own middle, otherwise it would swing around the eyes
+static void CG_TurnViewGun( vec3_t origin, vec3_t angles, float down, float left )
+{
+	const vec3_t	middle = { 10.0f, -4.0f, -7.0f };	// forward, left, up
+	vec3_t			axis[3];
+
+	AnglesToAxis( angles, axis );
+	for ( int i = 0; i < 3; i++ )
+	{
+		VectorMA( origin, middle[i], axis[i], origin );
+	}
+	angles[PITCH] += down;
+	angles[ROLL] -= left;
+	AnglesToAxis( angles, axis );
+	for ( int i = 0; i < 3; i++ )
+	{
+		VectorMA( origin, -middle[i], axis[i], origin );
+	}
+}
+
+static void CG_PoseViewGun( int weapon, vec3_t origin, vec3_t angles )
+{
+	const float	aim = CG_Smooth( gunAim );
+	const float	low = CG_Smooth( gunLow ) * cg_gunTilt.value * ( 1.0f - 0.7f * aim );
+	const float	reload = PM_PlayerGunReload( cg.time );
+
+	if ( !PM_PlayerGunCanAim( weapon ) && weapon != WP_DISRUPTOR )
+	{
+		return;
+	}
+	VectorMA( origin, -1.6f * cg_gunAside.value * ( 1.0f - aim ), cg.refdef.viewaxis[1], origin );
+	if ( weapon != WP_BLASTER_PISTOL && weapon != WP_BRYAR_PISTOL )
+	{//lower, but the hand on the pistols would leave the screen
+		VectorMA( origin, -0.8f * cg_gunAside.value * ( 1.0f - aim ), cg.refdef.viewaxis[2], origin );
+	}
+	CG_TurnViewGun( origin, angles, 5.0f * low, 20.0f * low );
+
+	if ( reload >= 0.0f )
+	{//down and to the side, a push when the new magazine goes in, and back
+		const float	away = CG_Smooth( Com_Clamp( 0.0f, 1.0f, Q_min( reload / 0.25f, ( 1.0f - reload ) / 0.25f ) ) );
+		const float	push = Q_max( 0.0f, 1.0f - fabsf( reload - 0.6f ) / 0.07f );
+
+		CG_TurnViewGun( origin, angles, 22.0f * away - 6.0f * push, 35.0f * away );
+		VectorMA( origin, -3.5f * away + 0.8f * push, cg.refdef.viewaxis[2], origin );
+	}
+}
+
+/*
+==============
 CG_AddViewWeapon
 
 Add the weapon, and flash for the player's view
@@ -1481,8 +1719,21 @@ void CG_AddViewWeapon( playerState_t *ps )
 	//VectorMA( hand.origin, (0+leanOffset), cg.refdef.viewaxis[1], hand.origin );
 	//VectorMA( hand.origin, (0+fovOffset), cg.refdef.viewaxis[2], hand.origin );
 
+	CG_PoseViewGun( ps->weapon, hand.origin, angles );
 	AnglesToAxis( angles, hand.axis );
 
+	if ( cg_gunClose.value > 0.0f && ps->weapon != WP_SABER && ps->weapon != WP_MELEE )
+	{//the view of the gun gets narrower, the tip of the barrel stays where it was on the screen, a bit higher to show the hands
+		const float	aside = 1.0f - 1.0f / cg_gunClose.value;
+		const float	up = ( ps->weapon == WP_E5_CARBINE || ps->weapon == WP_DISRUPTOR || ps->weapon == WP_DEMP2
+						|| ps->weapon == WP_ROCKET_LAUNCHER ) ? 5.0f : 10.0f;	// tall guns would cover the crosshair
+
+		VectorMA( hand.origin, 4.0f * aside, cg.refdef.viewaxis[1], hand.origin );
+		VectorMA( hand.origin, up * aside, cg.refdef.viewaxis[2], hand.origin );
+		VectorScale( hand.axis[0], 1.0f / cg_gunClose.value, hand.axis[0] );
+	}
+
+	VectorScale( hand.axis[0], CG_GunZoom(), hand.axis[0] );	// the zoom is not for the gun
 
 	if ( cg_fovViewmodel.integer )
 	{
@@ -1599,7 +1850,11 @@ void CG_AddViewWeapon( playerState_t *ps )
 		//---------
 
 		//	CG_AddRefEntityWithPowerups( &gun, cent->currentState.powerups, cent->gent );
-			cgi_R_AddRefEntityToScene( &gun );
+			CG_AddViewPart( gun );
+			if ( !weapon->bUsesGhoul2 && !wData->bNoHandModel && saberNum == 0 )
+			{
+				CG_AddViewHands( cent->gent, &gun, weapon );
+			}
 
 	/*	if ( ps->weapon == WP_STUN_BATON )
 		{
@@ -1639,7 +1894,7 @@ void CG_AddViewWeapon( playerState_t *ps )
 					CG_PositionRotatedEntityOnTag( &barrel, &hand, weapon->handsModel, va("tag_barrel%d",i+1), NULL );
 				}
 
-				cgi_R_AddRefEntityToScene( &barrel );
+				CG_AddViewPart( barrel );
 			}
 		}
 
@@ -1872,7 +2127,37 @@ const char *weaponDesc[WP_NUM_WEAPONS - 1] =
 "DC15S_CARBINE_DESC",
 "DC15A_RIFLE_DESC",
 "Z6_ROTARY_DESC",
+
+"IMP_PISTOL_DESC",
+"DH17_PISTOL_DESC",
 };
+
+// the string files belong to the game and to JAEnhanced, so the texts of our own weapons are here
+static qboolean CG_WeaponText( const char *name, char *text, int size )
+{
+	static const char *const ours[][2] =
+	{
+		{ "weapon_imp_pistol", "Imperial Blaster Pistol" },
+		{ "weapon_dh17", "BlasTech DH-17 Blaster Pistol" },
+		{ "IMP_PISTOL_DESC", "Imperial Blaster Pistol  \nA light sidearm of Imperial officers. Weak, but quick.\nBoth fire buttons - Single shots, repeated while the button is held.\nAmmo Type - Blaster Pack" },
+		{ "DH17_PISTOL_DESC", "BlasTech DH-17 Blaster Pistol  \nA sidearm of the Rebel Alliance. Slower than the Imperial pistol, with a stronger shot.\nBoth fire buttons - Single shots, repeated while the button is held.\nAmmo Type - Blaster Pack" },
+	};
+
+	if ( cgi_SP_GetStringTextString( va( "SP_INGAME_%s", name ), text, size )
+		|| cgi_SP_GetStringTextString( va( "SPMOD_INGAME_%s", name ), text, size ) )
+	{
+		return qtrue;
+	}
+	for ( const char *const (&row)[2] : ours )
+	{
+		if ( !Q_stricmp( name, row[0] ) )
+		{
+			Q_strncpyz( text, row[1], size );
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
 
 /*
 ===================
@@ -2112,10 +2397,7 @@ void CG_DrawDataPadWeaponSelect( void )
 	}
 
 	// Print the weapon description
-	if (!cgi_SP_GetStringTextString( va("SP_INGAME_%s",weaponDesc[cg.DataPadWeaponSelect-1]), text, sizeof(text) ))
-	{
-		cgi_SP_GetStringTextString( va("SPMOD_INGAME_%s",weaponDesc[cg.DataPadWeaponSelect-1]), text, sizeof(text) );
-	}
+	CG_WeaponText( weaponDesc[cg.DataPadWeaponSelect-1], text, sizeof(text) );
 
 	if (text[0])
 	{
@@ -2500,7 +2782,7 @@ void CG_DrawWeaponSelect( void )
 			int x = ( SCREEN_WIDTH - w ) / 2;
 			cgi_R_Font_DrawString(x, (SCREEN_HEIGHT - 24)+yOffset, text, textColor, cgs.media.qhFontSmall, -1, 1.0f, cgs.widthRatioCoef);
 		}
-		else if ( cgi_SP_GetStringTextString( va("SPMOD_INGAME_%s",item->classname), text, sizeof( text )))
+		else if ( CG_WeaponText( item->classname, text, sizeof( text )))
 		{
 			int w = cgi_R_Font_StrLenPixels(text, cgs.media.qhFontSmall, 1.0f, cgs.widthRatioCoef);
 			int x = ( SCREEN_WIDTH - w ) / 2;
@@ -2965,6 +3247,7 @@ void CG_ChangeWeapon( int num )
 CG_Weapon_f
 ===============
 */
+extern const int *WP_WeaponFamily( int weapon );
 void CG_Weapon_f( void )
 {
 	int		num;
@@ -3106,39 +3389,41 @@ void CG_Weapon_f( void )
 			i++;
 		}
 	}
-    else if (num == WP_BLASTER_PISTOL ||
-			 num == WP_BRYAR_PISTOL)
-    {
-		int weap, i = 0;
+	else if ( const int *family = WP_WeaponFamily( num ) )
+	{//the key brings back the last weapon of its row, the next presses go through the row
+		static int	lastUsed[WP_NUM_WEAPONS];
+		int			at = 0;
 
-		weap = cg.snap->ps.weapon;
-
-		while (i < 2)
+		for ( int i = 0; i < 4; i++ )
 		{
-			if (weap == WP_BLASTER_PISTOL)
+			if ( family[i] != WP_NONE && family[i] == cg.snap->ps.weapon )
 			{
-				weap = WP_BRYAR_PISTOL;
+				at = i + 1;
 			}
-			else if (weap == WP_BRYAR_PISTOL)
-			{
-				weap = WP_BLASTER_PISTOL;
-			}
-			else
-			{
-				weap = num;
-			}
-
-			if (cg.snap->ps.ammo[weaponData[weap].ammoIndex] > 0)
-			{
-				if (CG_WeaponSelectable(weap, cg.snap->ps.weapon, qfalse))
-				{
-					num = weap;
-					break;
-				}
-			}
-			i++;
 		}
-    }
+		if ( !at && lastUsed[family[0]] )
+		{
+			at = lastUsed[family[0]];
+		}
+		else if ( !at )
+		{
+			while ( at < 3 && family[at] != num )
+			{
+				at++;
+			}
+		}
+		for ( int i = 0; i < 4; i++, at++ )
+		{
+			const int weap = family[at % 4];
+
+			if ( weap != WP_NONE && CG_WeaponSelectable( weap, cg.snap->ps.weapon, qfalse ) )
+			{
+				num = weap;
+				lastUsed[family[0]] = at % 4;
+				break;
+			}
+		}
+	}
 
 	if (!CG_WeaponSelectable(num, cg.snap->ps.weapon, qfalse))
 	{
@@ -3530,6 +3815,8 @@ void CG_MissileHitWall( centity_t *cent, int weapon, vec3_t origin, vec3_t dir, 
 		break;
 			
 	case WP_E5_CARBINE:
+	case WP_IMP_PISTOL:
+	case WP_DH17_PISTOL:
 		FX_BlasterWeaponHitWall( origin, dir );
 		break;
 
@@ -3687,6 +3974,8 @@ void CG_MissileHitPlayer( centity_t *cent, int weapon, vec3_t origin, vec3_t dir
 		break;
 			
 	case WP_E5_CARBINE:
+	case WP_IMP_PISTOL:
+	case WP_DH17_PISTOL:
 		FX_BlasterWeaponHitPlayer( other, origin, dir, humanoid );
 		break;
 			

@@ -167,6 +167,10 @@ static void IT_Name(const char **holdBuf)
 		itemNum = ITM_DC15A_PICKUP;
 	else if (!Q_stricmp(tokenStr,"ITM_Z6_PICKUP"))
 		itemNum = ITM_Z6_PICKUP;
+	else if (!Q_stricmp(tokenStr,"ITM_IMP_PISTOL_PICKUP"))
+		itemNum = ITM_IMP_PISTOL_PICKUP;
+	else if (!Q_stricmp(tokenStr,"ITM_DH17_PISTOL_PICKUP"))
+		itemNum = ITM_DH17_PISTOL_PICKUP;
 
 	//ammo
 	else if (!Q_stricmp(tokenStr,"ITM_AMMO_FORCE_PICKUP"))
@@ -395,6 +399,10 @@ static void IT_Tag(const char **holdBuf)
 		tag = WP_DC15A_RIFLE;
 	else if (!Q_stricmp(tokenStr,"WP_Z6_ROTARY"))
 		tag = WP_Z6_ROTARY;
+	else if (!Q_stricmp(tokenStr,"WP_IMP_PISTOL"))
+		tag = WP_IMP_PISTOL;
+	else if (!Q_stricmp(tokenStr,"WP_DH17_PISTOL"))
+		tag = WP_DH17_PISTOL;
 	else if (!Q_stricmp(tokenStr,"AMMO_FORCE"))
 		tag = AMMO_FORCE;
 	else if (!Q_stricmp(tokenStr,"AMMO_BLASTER"))
@@ -711,9 +719,19 @@ static void IT_ParseParms(const char *buffer)
 }
 
 
+// Not in the items.dat of the game. Read first, so items.dat can change them.
+static const char extraItems[] = R"(
+{ itemname ITM_IMP_PISTOL_PICKUP classname weapon_imp_pistol worldmodel models/weapons2/imp_pistol/pistol_w.glm icon gfx/hud/w_icon_imp_pistol
+count 10 type IT_WEAPON tag WP_IMP_PISTOL min -10 -10 -2 max 10 10 12 }
+{ itemname ITM_DH17_PISTOL_PICKUP classname weapon_dh17 worldmodel models/weapons2/dh-17/dh-17_w.glm icon gfx/hud/w_icon_dh-17
+count 10 type IT_WEAPON tag WP_DH17_PISTOL min -10 -10 -2 max 10 10 12 }
+)";
+
 void IT_LoadItemParms (void)
 {
 	char *buffer;
+
+	IT_ParseParms(extraItems);
 
 	gi.FS_ReadFile("ext_data/items.dat",(void **) &buffer);
 

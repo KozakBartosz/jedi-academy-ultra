@@ -26,6 +26,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "bg_local.h"
 #include "bg_wallmove.h"
 #include "bg_crouchslide.h"
+#include "bg_playerguns.h"
 #include "g_functions.h"
 #include "wp_saber.h"
 #include "g_vehicles.h"
@@ -2917,6 +2918,7 @@ extern cvar_t	*g_saberBlockTire;
 extern cvar_t	*g_saberBlockSpread;
 extern cvar_t	*g_saberBlockTap;
 extern cvar_t	*g_saberBlockPose;
+extern cvar_t	*g_extraWeapons;
 extern cvar_t	*g_saberBlockFade;
 extern cvar_t	*g_saberBlockStart;
 extern cvar_t	*g_saberBlockEnd;
@@ -3037,6 +3039,7 @@ void WP_PlayerActionKey( playerAction_t action, qboolean down )
 		}
 		break;
 	case PLAYERACTION_SPECIAL:
+		PM_PlayerGunSpecialKey( down );
 		if ( down )
 		{
 			playerAction.specialUntil = level.time + PLAYERSPECIAL_BUFFER;
@@ -4435,11 +4438,15 @@ void WP_PlayerActionInput( gentity_t *self, usercmd_t *ucmd )
 		playerAction.pressTime = playerAction.tapUntil = 0;
 		playerAction.kickUntil = 0;
 		playerAction.specialUntil = 0;
+		PM_PlayerGunKeys( self, ucmd, qfalse );
 		return;
 	}
 
 	const qboolean zoomed = (qboolean)( cg.zoomMode == 1 || cg.zoomMode == 2 );
 	const qboolean saberLocked = (qboolean)( ps->saberLockTime > level.time );
+
+	PM_PlayerGunKeys( self, ucmd, (qboolean)!zoomed );
+	PM_PlayerGunWalk( self, ucmd );
 
 	if ( playerAction.kickUntil > level.time )
 	{
@@ -10311,8 +10318,8 @@ void WP_SaberUpdate( gentity_t *self, usercmd_t *ucmd )
 	}
 
 	// Check if we want to fire the pistol
-	if ( !self->s.number && !self->client->ps.weapons[WP_BRYAR_PISTOL] )
-	{//the player starts with the other pistol
+	if ( !self->s.number && ( !self->client->ps.weapons[WP_BRYAR_PISTOL] || g_extraWeapons->integer ) )
+	{//the player starts with the other pistol, and with g_extraWeapons has both
 		WP_SaberFireGun(self, ucmd, WP_BLASTER_PISTOL);
 	}
 	else

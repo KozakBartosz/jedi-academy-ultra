@@ -241,6 +241,20 @@ cvar_t	*g_saberBlockTire;
 cvar_t	*g_saberBlockSpread;
 cvar_t	*g_saberBlockTap;
 cvar_t	*g_saberBlockPose;
+cvar_t	*g_pistolClickTime;
+cvar_t	*g_extraWeapons;
+cvar_t	*g_gunAim;
+cvar_t	*g_rifleClickTime;
+cvar_t	*g_rifleSpread;
+cvar_t	*g_gunHipSpread;
+cvar_t	*g_gunAimWalk;
+cvar_t	*g_rifleMagazine;
+cvar_t	*g_rifleAuto;
+cvar_t	*g_pistolMagazine;
+cvar_t	*g_pistolCharged;
+cvar_t	*g_bowcasterMagazine;
+cvar_t	*g_bowcasterBounce;
+cvar_t	*g_reloadTime;
 cvar_t	*g_saberBlockFade;
 cvar_t	*g_saberBlockStart;
 cvar_t	*g_saberBlockEnd;
@@ -819,6 +833,20 @@ void G_InitCvars( void ) {
 	g_dodgeReward = gi.cvar( "g_dodgeReward", "3", 0, "" );//Force points for an attack dodged by a roll, a flip or on a wall, 0 = none
 	g_saberBlockSpread = gi.cvar( "g_saberBlockSpread", "60", 0, "" );//degrees off the enemy that a shot can go when the block was not perfect
 	g_saberBlockTap = gi.cvar( "g_saberBlockTap", "500", 0, "" );//ms that a short click keeps blocking
+	g_pistolClickTime = gi.cvar( "g_pistolClickTime", "140", CVAR_ARCHIVE, "" );//shortest ms between two shots of the pistol when clicking, 0 = original pistols, with the charged shot
+	g_extraWeapons = gi.cvar( "g_extraWeapons", "1", CVAR_ARCHIVE, "" );//more pistols, carbines and heavy guns: 0 = original weapons only, 1 = to choose before a mission, 2 = you always have them
+	g_gunAim = gi.cvar( "g_gunAim", "1", CVAR_ARCHIVE, "" );//the second button aims guns and the special attack key has their second fire, 0 = original buttons
+	g_rifleClickTime = gi.cvar( "g_rifleClickTime", "200", CVAR_ARCHIVE, "" );//shortest ms between two single shots of a rifle when clicking, 0 = original
+	g_rifleSpread = gi.cvar( "g_rifleSpread", "0.9", CVAR_ARCHIVE, "" );//degrees a rifle shot can miss by, single or automatic, 0 = original (0.5 and 1.5)
+	g_gunHipSpread = gi.cvar( "g_gunHipSpread", "2.2", CVAR_ARCHIVE, "" );//degrees added to the spread of guns when not aiming, half of it for pistols, 0 = original
+	g_gunAimWalk = gi.cvar( "g_gunAimWalk", "1", CVAR_ARCHIVE, "" );//aiming slows the player down to a walk
+	g_rifleMagazine = gi.cvar( "g_rifleMagazine", "30", CVAR_ARCHIVE, "" );//shots of a rifle before a reload, 0 = original, no reloading
+	g_rifleAuto = gi.cvar( "g_rifleAuto", "0", CVAR_ARCHIVE, "" );//fire mode of the rifles, holding the special attack key changes it
+	g_pistolMagazine = gi.cvar( "g_pistolMagazine", "15", CVAR_ARCHIVE, "" );//the same for all pistols
+	g_pistolCharged = gi.cvar( "g_pistolCharged", "0", CVAR_ARCHIVE, "" );//the pistol of Kyle fires charged shots
+	g_bowcasterMagazine = gi.cvar( "g_bowcasterMagazine", "10", CVAR_ARCHIVE, "" );//bolts, a charged shot uses up to 5
+	g_bowcasterBounce = gi.cvar( "g_bowcasterBounce", "0", CVAR_ARCHIVE, "" );//the bowcaster fires bouncing bolts
+	g_reloadTime = gi.cvar( "g_reloadTime", "1500", CVAR_ARCHIVE, "" );//ms
 	g_saberBlockPose = gi.cvar( "g_saberBlockPose", "100", 0, "" );//ms of holding before the guard pose and the walking start, so a click does not slow the player down
 	g_saberBlockFade = gi.cvar( "g_saberBlockFade", "1000", 0, "" );//ms after the press when the block is at its weakest
 	g_saberBlockStart = gi.cvar( "g_saberBlockStart", "80", 0, "" );//% chance right after the perfect time
@@ -988,6 +1016,8 @@ void InitGame(  const char *mapname, const char *spawntarget, int checkSum, cons
 	IT_LoadItemParms ();
 
 	ClearRegisteredItems();
+	extern void WP_ExtraWeaponsRegister( void );
+	WP_ExtraWeaponsRegister();
 
 	// clear out old nav info, attempt to load from file
 	NAV::LoadFromFile(level.mapname, giMapChecksum);

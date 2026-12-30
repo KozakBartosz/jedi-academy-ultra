@@ -85,11 +85,20 @@ typedef enum //# weapon_e
 	WP_DC15S_CARBINE,
 	WP_DC15A_RIFLE,
 	WP_Z6_ROTARY,
-	
+
+	WP_IMP_PISTOL,		// the pistols are for the player, see WP_ExtraWeapons in g_weapon.cpp
+	WP_DH17_PISTOL,
+
 
 	//# #eol
 	WP_NUM_WEAPONS
 } weapon_t;
+
+// g_outcastArsenal has a bit for each weapon number. Those from WP_E5_CARBINE on would not fit, so they are kept lower
+#define OUTCAST_ARSENAL_BIT( wp )	( 1 << ( (wp) >= WP_E5_CARBINE ? (wp) - 10 : (wp) ) )
+
+// the statistics in a saved game have a place for this many weapons, so the number cannot grow
+#define WP_SAVED_STATS		(WP_Z6_ROTARY + 1)
 
 #define FIRST_WEAPON		WP_SABER		// this is the first weapon for next and prev weapon switching
 

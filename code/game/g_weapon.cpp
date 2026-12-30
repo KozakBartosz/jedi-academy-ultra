@@ -31,6 +31,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "wp_saber.h"
 #include "g_vehicles.h"
 #include "w_local.h"
+#include "bg_playerguns.h"
 #include "../cgame/cg_local.h"
 
 vec3_t	forwardVec, vrightVec, up;
@@ -81,6 +82,8 @@ float weaponSpeed[WP_NUM_WEAPONS][2] =
 	{ BLASTER_VELOCITY,BLASTER_VELOCITY },//WP_DC15S_CARBINE,
 	{ BRYAR_PISTOL_VEL,BRYAR_PISTOL_VEL },//WP_DC15A_RIFLE,
 	{ REPEATER_VELOCITY,REPEATER_VELOCITY },//WP_Z6_ROTARY,
+	{ BRYAR_PISTOL_VEL,BRYAR_PISTOL_VEL },//WP_IMP_PISTOL,
+	{ BRYAR_PISTOL_VEL,BRYAR_PISTOL_VEL },//WP_DH17_PISTOL,
 
 };
 
@@ -388,6 +391,8 @@ qboolean W_AccuracyLoggableWeapon( int weapon, qboolean alt_fire, int mod )
 		{
 		case WP_BRYAR_PISTOL:
 		case WP_BLASTER_PISTOL:
+		case WP_IMP_PISTOL:
+		case WP_DH17_PISTOL:
 		case WP_BLASTER:
 		case WP_DISRUPTOR:
 		case WP_BOWCASTER:
@@ -476,6 +481,8 @@ void CalcMuzzlePoint( gentity_t *const ent, vec3_t forwardVec, vec3_t right, vec
 	{
 	case WP_BRYAR_PISTOL:
 	case WP_BLASTER_PISTOL:
+	case WP_IMP_PISTOL:
+	case WP_DH17_PISTOL:
 		ViewHeightFix(ent);
 		muzzlePoint[2] += ent->client->ps.viewheight;//By eyes
 		muzzlePoint[2] -= 16;
@@ -1384,6 +1391,7 @@ void FireWeapon( gentity_t *ent, qboolean alt_fire )
 		{
 			CalcMuzzlePoint ( ent, forwardVec, vrightVec, up, muzzle , 0);
 		}
+		PM_PlayerGunHip( ent, forwardVec );
 	}
 
 	// fire the specific weapon
@@ -1557,6 +1565,8 @@ void FireWeapon( gentity_t *ent, qboolean alt_fire )
 		break;
 			
 	case WP_DC15A_RIFLE:
+	case WP_IMP_PISTOL:
+	case WP_DH17_PISTOL:
 		WP_FireBryarPistol( ent, qfalse );
 		break;
 			
@@ -1731,5 +1741,94 @@ void SP_misc_weapon_shooter( gentity_t *self )
 	if ( !self->wait )
 	{
 		self->wait = 500;
+	}
+}
+
+// Extra weapons. The first of a row is a weapon of the original game, the number keys go through the row.
+// g_extraWeapons 1 = the Bryar comes with the pistol and leaves with it, so scripts that give or take guns still work,
+// the others are chosen before a mission. 2 = all of them come with the first one of their row.
+extern cvar_t	*g_extraWeapons;
+
+static const int weaponFamilies[][4] = {
+	{ WP_BLASTER_PISTOL, WP_BRYAR_PISTOL, WP_IMP_PISTOL, WP_DH17_PISTOL },
+	{ WP_BLASTER, WP_E5_CARBINE, WP_DC15S_CARBINE, WP_NONE },
+	{ WP_REPEATER, WP_DC15A_RIFLE, WP_Z6_ROTARY, WP_NONE },
+};
+
+const int *WP_WeaponFamily( int weapon )
+{
+	for ( const int (&family)[4] : weaponFamilies )
+	{
+		for ( int member : family )
+		{
+			if ( member != WP_NONE && member == weapon )
+			{
+				return family;
+			}
+		}
+	}
+	return NULL;
+}
+
+// Some models come from other mods and may be missing. Asked only at the start of a map, in extraFound.
+static qboolean extraFound[WP_NUM_WEAPONS];
+
+qboolean WP_ExtraWeaponAllowed( int weapon )
+{
+	return (qboolean)( g_extraWeapons->integer && extraFound[weapon] );
+}
+
+// has to run before cgame starts, otherwise the models load in the middle of a fight
+void WP_ExtraWeaponsRegister( void )
+{
+	memset( extraFound, 0, sizeof( extraFound ) );
+	for ( const int (&family)[4] : weaponFamilies )
+	{
+		for ( int i = 1; i < 4; i++ )
+		{
+			const int		wp = family[i];
+			fileHandle_t	file = 0;
+
+			if ( wp == WP_NONE || gi.FS_FOpenFile( weaponData[wp].weaponMdl, &file, FS_READ ) <= 0 )
+			{
+				continue;
+			}
+			gi.FS_FCloseFile( file );
+			extraFound[wp] = qtrue;
+			if ( g_extraWeapons->integer )
+			{
+				RegisterItem( FindItemForWeapon( (weapon_t)wp ) );
+			}
+		}
+	}
+}
+
+void WP_ExtraWeaponsUpdate( gentity_t *self )
+{
+	static qboolean	had[ARRAY_LEN( weaponFamilies )];
+	char			*weapons = self->client->ps.weapons;
+
+	for ( size_t f = 0; f < ARRAY_LEN( weaponFamilies ); f++ )
+	{
+		const qboolean	has = (qboolean)( g_extraWeapons->integer && weapons[weaponFamilies[f][0]] );
+
+		for ( int i = 1; i < 4; i++ )
+		{
+			const int	wp = weaponFamilies[f][i];
+
+			if ( wp == WP_NONE || ( !has && !had[f] ) || ( g_extraWeapons->integer == 1 && wp != WP_BRYAR_PISTOL ) )
+			{//one taken from an enemy or chosen before the mission stays
+				continue;
+			}
+			if ( has && extraFound[wp] )
+			{
+				weapons[wp] = 1;
+			}
+			else if ( !has )
+			{
+				weapons[wp] = 0;
+			}
+		}
+		had[f] = has;
 	}
 }
