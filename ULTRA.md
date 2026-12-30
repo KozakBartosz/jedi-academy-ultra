@@ -93,10 +93,12 @@ The repo holds only code and scripts. The game is not here, you need your own co
 | `tools/ultra/textures/textures.py` | picks HD textures from the Texture Overhaul where there is no PBR |
 | `tools/ultra/textures/pbr.py` | uses an AI model to compute normal and roughness maps for textures without PBR |
 | `tools/ultra/textures/outcast.py` | makes HD textures with PBR maps for the Outcast maps, with the materials of Academy where the pattern is the same |
+| `tools/ultra/textures/looks.py` | how smooth, deep and metallic each Outcast texture is; change the look of a wall or floor here |
+| `tools/ultra/textures/shapes.py` | the relief of the Outcast walls and doors where a model took the painted shadows for depth, described by hand |
 | `tools/ultra/textures/weapons.py` | brings the original weapon models back in place of the ones from the Ultimate Weapons mod, with sharper textures and PBR maps, and puts in detailed models of the Bryar, the DL-44 and the E-11 (authors and licences at the top of the file) |
 | `tools/ultra/textures/gltf.py` | turns a glTF model into the formats of the game (.md3, .glm) |
 | `tools/ultra/textures/guns.py` | model work for weapons.py: pistols from the ground turned into the hand, a painted picture for the DC-15S, icons |
-| `tools/ultra/textures/upscale.py` | enlarges a picture with an AI model, for weapons.py |
+| `tools/ultra/textures/upscale.py` | enlarges a picture with an AI model, for outcast.py and weapons.py |
 | `tools/ultra/outcast/probes.py` | picks the places where the Outcast maps take their reflections from |
 | `tools/ultra/textures/ground.py` | parallax for the leafy ground on Yavin (its height has the wrong scale in the PBR pack) |
 | `tools/ultra/launcher` | a small program that starts the game and picks the external monitor |

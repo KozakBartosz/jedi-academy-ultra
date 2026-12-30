@@ -1,4 +1,4 @@
-"""Enlarges a picture four times with an AI model. Used by weapons.py."""
+"""Enlarges a picture four times with an AI model. Used by outcast.py and weapons.py."""
 import subprocess,time
 import numpy as np
 from PIL import Image

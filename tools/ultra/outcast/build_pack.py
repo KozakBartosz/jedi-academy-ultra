@@ -19,6 +19,11 @@ These things need converting:
   shows a briefing before each mission, there it gets the first objective of the map.
 - Shaders. A file with the same name in both games would hide the Outcast one, so the missing shaders are
   collected in their own file.
+- Sounds. Academy recorded new lines under the old file names, so Kyle talked about Rosh in Kejim. The sounds
+  that Outcast maps and scripts name go into folders of their own, sound/chars/jo_kyle, when Academy has another one.
+- Skies. Academy painted other pictures under the names of two of them, so the dim brown sky of the Artus mine
+  was a bright blue one. These get names of their own, textures/skies/jo_*.
+- Music. The list of Academy does not know the Outcast maps, they were silent outside the scenes.
 """
 import collections, glob, os, re, struct, sys, zipfile
 import numpy as np
@@ -36,6 +41,8 @@ ns_hideout ns_starpad bespin_undercity bespin_streets bespin_platform cairn_bay 
 doom_comm doom_detention doom_shields yavin_swamp yavin_canyon yavin_courtyard yavin_final pit""".split()
 # multiplayer, menus and settings of Outcast
 SKIP = ("ui/", "menu/", "vm/", "demos/", "botfiles/", "botroutes/", "ext_data/", "forcecfg/", "eagle/", "cfg/", "strip/")
+# The PBR pack describes these with pictures that do not exist, so the engine drew its gray placeholder instead
+BROKEN = "textures/impdetention/512_512lights", "textures/tests/light_test"
 ANIM = re.compile(rb"(?:BOTH|TORSO|LEGS|FACE)_\w+")
 
 
@@ -186,6 +193,72 @@ def scripts_of(files, name):
     return found
 
 
+# ---- sounds
+
+def entities(bsp):
+    offset, size = struct.unpack_from("<ii", bsp, 8)
+    return bsp[offset:offset + size]
+
+
+def with_entities(bsp, new):
+    """the map with other entities, which go to its end, so nothing else moves"""
+    bsp += b"\0" * (-len(bsp) % 4)
+    return bsp[:8] + struct.pack("<ii", len(bsp), len(new)) + bsp[16:] + new
+
+
+def own_skies(jo, ja):
+    """{shader: whole definition under its new name}, {new file: the Outcast one}, for skies that Academy painted anew"""
+    shaders, files = {}, {}
+    for name, text in split_shaders(read(jo, "shaders/skies.shader").decode("latin1")).items():
+        box = re.search(r"(?i)skyparms\s+(\S+)", text)
+        sides = [k for k in jo if box and re.fullmatch(re.escape(box[1].lower()) + r"_(up|dn|lf|rt|ft|bk)\.\w+", k)]
+        if any(k in ja and read(jo, k) != read(ja, k) for k in sides):
+            def own(p): return p.replace("skies/", "skies/jo_")
+            shaders[name.lower()] = text.replace(box[1], own(box[1])).replace(name, own(name), 1)
+            files |= {own(k): k for k in sides}
+    return shaders, files
+
+
+def with_skies(bsp, skies):
+    """the map with these skies under their new names, each name has 64 bytes in the table of shaders"""
+    bsp = bytearray(bsp)
+    at, size = struct.unpack_from("<ii", bsp, 16)
+    for i in range(at, at + size, 72):
+        name = bsp[i:i + 64].split(b"\0")[0].decode("latin1").lower()
+        if name in skies:
+            bsp[i:i + 64] = name.replace("skies/", "skies/jo_").encode().ljust(64, b"\0")
+    return bytes(bsp)
+
+
+def own_sounds(jo, ja, sources):
+    """{text in a map or a script: the new one}, {new file: the Outcast one}, for sounds that Academy replaced"""
+    change, files = {}, {}
+    for text in {t for data in sources for t in re.findall(rb"(?i)sound[/\\][\w/\\.-]+", data)}:
+        path = text.decode().replace("\\", "/")
+        name = re.sub(r"\.\w+$", "", path.lower())
+        old = next((name + e for e in (".mp3", ".wav") if name + e in jo), None)
+        if not old or old not in ja or read(jo, old) == read(ja, old):
+            continue
+        def own(p): return re.sub(r"(?i)^(sound/(?:ch\w+/)?)", r"\1jo_", p)
+        change[text] = own(path).encode()
+        for voice in ("chars", "chr_d", "chr_f"):  # English, German, French
+            k = old.replace("/chars/", f"/{voice}/")
+            if k in jo:
+                files[own(k)] = k
+    assert all(len(n) < 64 for n in files)
+    return change, files
+
+
+def music(jo, ja):
+    """the list of Academy with the maps of Outcast, the pieces themselves are the same in both games"""
+    old, new = (read(f, "ext_data/dms.dat").decode("latin1") for f in (jo, ja))
+    levels = re.search(r"(?s)\blevelmusic\s*\{(.*)\}\s*$", old)[1]
+    for piece in set(re.findall(r"\b(?:explore|action|boss)\s+(\w+)", levels)) - {"placeholder"}:
+        # the game compares upper and lower case, the lists do not agree on it
+        levels = levels.replace(piece, re.search(rf"(?mi)^\s*({piece})\s*$", new)[1])
+    return re.sub(r"\}\s*$", lambda _: levels + "}\r\n", new).encode("latin1")
+
+
 # ---- shaders
 
 def split_shaders(text):
@@ -257,10 +330,29 @@ def main():
     names = {k: {a.decode() for a in ANIM.findall(read(jo, k))} for k in set().union(*scripts.values())}
     missing = {m: {a for k in scripts[m] for a in names[k] if a in old and a not in new} for m in maps}
     slot = {}
-    for a in sorted(set().union(*missing.values()), key=lambda a: -sum(a in s for s in missing.values())):
+    for a in sorted(set().union(*missing.values()), key=lambda a: (-sum(a in s for s in missing.values()), a)):  # the same numbers each time, saves know them
         taken = {slot[b] for s in missing.values() if a in s for b in s if b in slot}
         slot[a] = min(set(range(1, SLOTS + 1)) - taken)
     change = {a.encode(): f"BOTH_CIN_{n}".encode() for a, n in slot.items()}
+    texts_with_sounds = [read(jo, k) for k in jo if k.endswith(".ibi") and k not in ja] + [entities(read(jo, f"maps/{m}.bsp")) for m in maps]
+    new_sounds, own_files = own_sounds(jo, ja, texts_with_sounds)
+    change |= new_sounds
+    for k, original_name in own_files.items():
+        made[k] = read(jo, original_name)
+    skies, sky_files = own_skies(jo, ja)
+    for k, original_name in sky_files.items():
+        made[k] = read(jo, original_name)
+    print("own skies:", *skies)
+    for m in maps:
+        original_map = read(jo, f"maps/{m}.bsp")
+        bsp = with_skies(original_map, skies)
+        new_entities = re.sub(rb"(?i)sound[/\\][\w/\\.-]+", lambda t: new_sounds.get(t[0], t[0]), entities(bsp))
+        if new_entities != entities(bsp):
+            bsp = with_entities(bsp, new_entities)
+        if bsp != original_map:
+            made[f"maps/{m}.bsp"] = bsp
+    made["ext_data/dms.dat"] = music(jo, ja)
+    print(len(own_files), "sounds under new names")
     for k in jo:
         if k.endswith(".ibi") and k not in ja:
             script = read(jo, k)
@@ -288,6 +380,9 @@ def main():
     known = {n.lower() for k in ja if k.endswith(".npc") for n in npcs(read(ja, k).decode("latin1"))}
     extra = {n: text for n, text in npcs(read(jo, "ext_data/npcs.cfg").decode("latin1")).items() if n.lower() not in known}
     made["ext_data/npcs/outcast.npc"] = "\n\n".join(extra.values()).encode("latin1")
+    # Academy names this skin but does not have it, so every second prisoner was gray
+    skin = read(ja, "models/players/prisoner/model_default.skin").decode("latin1")
+    made["models/players/prisoner/model_prisoner2.skin"] = re.sub(r"(?m)^(heada\w*),[^\r\n]*", r"\1,*off", skin).encode("latin1")
     print("characters added:", *extra)
 
     known = {n for k in ja if k.startswith("shaders/") and k.endswith(".shader") for n in split_shaders(read(ja, k).decode("latin1"))}
@@ -297,8 +392,11 @@ def main():
             for n, text in split_shaders(read(jo, k).decode("latin1")).items():
                 if n not in known:
                     extra.setdefault(n, text)
-    made["shaders/outcast.shader"] = "\n\n".join(extra.values()).encode("latin1")
+    made["shaders/outcast.shader"] = "\n\n".join([*extra.values(), *skies.values()]).encode("latin1")
     print(len(extra), "shaders")
+    # the engine prefers shaders from files named ultra_*, also to the ones of the PBR pack
+    original = split_shaders(read(jo, "shaders/test.shader").decode("latin1"))
+    made["shaders/ultra_outcast_maps.shader"] = "\n\n".join(original[n] for n in BROKEN).encode("latin1")
 
     text = texts(jo, ja)
     made |= text
@@ -308,7 +406,7 @@ def main():
     copied = 0
     with zipfile.ZipFile(path + ".new", "w", zipfile.ZIP_DEFLATED, compresslevel=4) as out:
         for k, data in made.items():
-            out.writestr(k, data)
+            out.writestr(k, data, zipfile.ZIP_STORED if k.endswith(".mp3") else None)
         for k in jo:
             if k in ja or k in made or k.startswith(SKIP) or k.startswith("shaders/") or "/" not in k:
                 continue
