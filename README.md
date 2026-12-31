@@ -2,9 +2,120 @@
 
 A modern-looking version with faster fights of the *Star Wars Jedi Knight: Jedi Academy* (2003) single player campaign, built for Apple Silicon Macs.
 
-It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhanced) with a heavily extended Rend2 renderer, reworked saber combat and new movement. Everything can be tuned in the in-game menus.
+It is a fork of [Jedi Academy: Enhanced](https://github.com/JAEnhanced/JAEnhanced) with a heavily extended Rend2 renderer, reworked saber combat, new shooting and movement, a skill tree and the Jedi Outcast campaign. Most of it can be tuned in the in-game menus.
+
+**[Compare the graphics: drag-to-compare page](https://kozakbartosz.github.io/jedi-academy-ultra/)**
 
 ![An empty hangar on Vjun with the title Jedi Academy Ultra reflected in the polished floor](docs/images/hero.jpg)
+
+## New in Ultra
+
+Everything here was made for this project.
+
+**Lightsaber combat**
+- Manual block on its own button, with guard poses for one saber, two sabers and a staff
+- Perfect block: press just before the hit and the shot flies straight back at the shooter
+- Normal block: a different swing each time, and the shot flies off at random
+- Holding the block tires the character, and imperfect blocks cost Force
+- Perfect blocks and dodges give some Force back
+- Blocking Force lightning, with arcs that wind around the blade
+- Saber throw with a wind-up, also for the double-bladed saber
+- Kick with any weapon, and a separate key for the special attack
+- Off-hand pistol on its own key while you hold a lightsaber
+- Sparks and impact sounds on walls and enemies, rounder saber trails
+- Sliders for blade thickness, trail length and blaster damage
+
+**Shooting**
+- Aiming on the right button, with a small zoom and less spread
+- Magazines and reloading for rifles, pistols and the bowcaster
+- Pistols and rifles fire as fast as you click
+- Fire modes: single or automatic, normal or charged, normal or bouncing bolts
+- Imperial pistol and DH-17 as new weapons
+- E-5, DC-15S, DC-15A and Z-6 can be picked before a mission, without cheats
+- Detailed models of the DL-44, Bryar and E-11, held by visible hands in first person
+- Magazine, spare ammo and fire mode on the HUD
+
+**Movement and camera**
+- Smooth wall running: level, diagonal or straight up
+- Jumping from wall to wall, holding on to a wall and climbing over ledges
+- Dash in any direction, also in mid-air
+- Roll on a tap of crouch, in eight directions, steered all the way
+- Slide when you hold crouch, faster downhill
+- Dodging: rolls, flips and wall runs let shots pass by
+- Over-the-shoulder camera with a key that swaps the shoulder
+- Sliders for camera distance, side, height, field of view and running speed
+
+**Path of Jedi skill tree**
+- Six branches: Saber, Mercenary, Dark Side, Force, Light Side and Movement
+- XP for goals, secrets, enemies and supplies, and points for finished missions
+- Its own tab in the datapad, and free changes between missions
+- XP bar during the game, and your weapons and skills on the loading screen
+- Works with older saves, and can be turned off to get the original Force powers back
+- Still in progress: skills that are not ready yet are crossed out in the game
+
+**Jedi Outcast campaign**
+- The whole Jedi Outcast campaign with the combat, movement and graphics of Ultra (needs your own copy of the game)
+- Single, dual and double-bladed lightsabers from the start
+- Choice of weapons before the campaign
+- Kyle as a playable character, in Academy as well
+- HD textures with PBR maps for the Outcast maps
+
+**Graphics**
+- Reflections on water, wet floors, metal, glass and stone that follow the relief of each surface
+- Lightsabers that light up the whole room and show in reflections
+- Light in the air from windows, lamps, the sun and lightsabers
+- Light bouncing off walls and floors, ambient occlusion, bloom and eye adaptation
+- Soft shadows from lightsabers and other moving lights
+- Temporal anti-aliasing and upscaling, so a lower 3D resolution stays sharp
+- Parallax mapping with clean edges
+- New water and lava, and smoke that fades out softly near walls
+- New look of Force lightning, Protect, Absorb, Rage and Heal
+- Extra HD textures and PBR maps where the texture packs have none
+- Colour styles, sharpening and separate resolutions for the 3D world and the effects
+
+**Menus and Mac**
+- Main menu with a live 3D scene, and all menus in a new blue style
+- New settings tabs: Ultra, Light & Materials, Gameplay, Combat and Guns
+- Many changes can be switched back to the original behaviour
+- Built for Apple Silicon Macs
+
+The full list with all the settings is in [ULTRA.md](ULTRA.md).
+
+## Already in the mod
+
+<details open>
+<summary><b>From Jedi Academy: Enhanced, not made by us</b></summary>
+
+These come from [Jedi Academy: Enhanced](https://jkhub.org/files/file/2550-jedi-academy-enhanced), the mod that Ultra is built on. [Full feature list](README-JAEnhanced.md).
+
+**Lightsabers**
+- RGB lightsaber colours
+- SFX saber blades and ignition flare
+- Lightsabers holstered on the belt or back
+- Build your own lightsaber, and extra hilts
+- First person lightsaber with TrueView
+
+**Force and weapons**
+- New Force powers: Insanity, Destruction, Repulse and Stasis
+- Saber throw as a Force power
+- Adjustable Force recharge speed
+- Usable Tusken rifle and Noghri stick, and the base for the E-5 and DC-15 blasters
+- Switching between the DL-44 and the Bryar
+- E-Web gun that can be taken off its mount
+
+**Characters**
+- Head swapping
+- RGB colours for every player species
+- Extra Jedi and stormtrooper models
+
+**Game and screen**
+- Movement closer to multiplayer, with bunny hopping
+- Radar and minimap
+- AI workshop for controlling enemy behaviour
+- Widescreen HUD, and cutscenes without black bars
+- All features and fixes of OpenJK
+
+</details>
 
 ## Before and after
 
@@ -30,32 +141,6 @@ In plain Rend2 the depth from the PBR pack leaves saw teeth along every edge. Ul
 | ![](docs/images/floor-original.jpg) | ![](docs/images/floor-pbr.jpg) | ![](docs/images/floor-ultra.jpg) |
 
 "Original" is the untouched game data with the classic renderer, running on the Enhanced engine, because the 32-bit Steam build no longer starts on current macOS. "Ultra" runs at 2560x1440 with everything at maximum and the mods listed below. Fights are not scripted, so poses differ.
-
-## What this fork adds
-
-**Graphics**
-- Screen-space reflections on water, wet floors, metal, glass and stone that follow the relief and roughness of each surface
-- Light in the air: shafts from windows, lamps, the sun and lightsabers
-- Light bouncing off walls and floors, ambient occlusion, bloom and eye adaptation
-- Soft shadows from lightsabers and other moving lights, and sabers that light up the whole room
-- Temporal anti-aliasing, colour styles, sharpening
-- Separate resolution for the 3D world, reflections and occlusion, so the menus stay sharp
-- Temporal upscaling: below the full 3D resolution several frames are joined at the size of the screen, so the picture stays sharp
-- New water and lava, and a fix for parallax mapping that Rend2 lost on some surfaces
-
-**Combat**
-- Manual saber block with several guard poses, and a perfect block that sends the shot straight back
-- Dodge, including once in mid-air
-- Wind-up on the saber throw, and a throw for the double-bladed saber
-- Sparks and impact sounds on walls and enemies, rounder saber trails
-- Off-hand pistol on its own key, kick with any weapon, blocking Force lightning
-
-**Movement and camera**
-- Fluid wall running in any direction, wall jumps and smooth ledge climbing
-- Roll on a tap of crouch, slide when you hold it
-- Over-the-shoulder camera with adjustable distance, side and field of view
-
-New *Ultra*, *Light & Materials*, *Gameplay* and *Combat* tabs in the settings control most of this, and many options go back to the original behaviour.
 
 ## Mods and projects used
 
